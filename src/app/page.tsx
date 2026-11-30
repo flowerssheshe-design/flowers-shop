@@ -3,6 +3,7 @@ import { Storefront } from "@/components/Storefront";
 import { createClient } from "@/lib/supabase/server";
 import { getSessionUser, getUserOrderStats } from "@/lib/auth";
 import { SUPABASE_CONFIGURED } from "@/lib/constants";
+import { PUBLIC_PRODUCT_COLUMNS } from "@/lib/public-product";
 import type { Product } from "@/types";
 
 export const dynamic = "force-dynamic";
@@ -13,7 +14,7 @@ async function loadProducts(): Promise<Product[]> {
     const supabase = await createClient();
     const { data, error } = await supabase
       .from("products")
-      .select("*")
+      .select(PUBLIC_PRODUCT_COLUMNS)
       .eq("is_active", true)
       .order("sort_order", { ascending: true });
     if (error) {
@@ -21,7 +22,7 @@ async function loadProducts(): Promise<Product[]> {
       return [];
     }
     // Bouquets made by the supply runner stay off the website until a manager turns them on.
-    return ((data as Product[]) ?? []).filter((p) => p.show_on_site !== false);
+    return ((data as unknown as Product[]) ?? []).filter((p) => p.show_on_site !== false);
   } catch (e) {
     console.error(e);
     return [];
