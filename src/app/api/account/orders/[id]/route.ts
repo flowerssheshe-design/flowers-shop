@@ -20,6 +20,26 @@ const PatchSchema = z.object({
 });
 
 const EDITABLE_STATUSES: string[] = ["pending_payment", "approved"];
+// Same rule as the profile screen: once approved (paid, or cash pickup) the
+// customer calls the shop instead of cancelling online.
+const CANCELLABLE_STATUS = "pending_payment";
+const CANCEL_APPROVED_MESSAGE = "ההזמנה כבר אושרה. לביטול יש להתקשר לחנות.";
+
+/** Returns the order's bouquets to stock, after the order was cancelled. */
+async function restoreIfDeducted(order: {
+  items?: unknown;
+  inventory_deducted?: boolean | null;
+  pickup_stall_id?: string | null;
+  stall_stock_deducted?: boolean | null;
+}) {
+  const items = (order.items ?? []) as CartItem[];
+  if (order.inventory_deducted !== true || items.length === 0) return;
+  try {
+    await restoreStockForOrder(items, order);
+  } catch (e) {
+    console.error("customer cancel: stock return failed", e);
+  }
+}
 
 async function restoreStockForOrder(
   items: { productId: string; qty: number }[],
@@ -82,35 +102,35 @@ export async function PATCH(
       );
     }
 
-    const existingItems = (existing.items ?? []) as CartItem[];
     const isCancelling = parsed.data.status === "cancelled";
-    const shouldRestore = isCancelling && existing.inventory_deducted === true;
-
-    if (shouldRestore && existingItems.length > 0) {
-      await restoreStockForOrder(existingItems, existing);
+    if (isCancelling && existing.status !== CANCELLABLE_STATUS) {
+      return NextResponse.json({ error: CANCEL_APPROVED_MESSAGE }, { status: 403 });
     }
 
     const updatePayload: Record<string, unknown> = { ...parsed.data };
-    if (shouldRestore) {
-      updatePayload.inventory_deducted = false;
-    }
+    if (isCancelling) updatePayload.inventory_deducted = false;
 
     // Writes go through the service role: customers have no UPDATE policy on
-    // orders, so ownership is enforced by the user_id filter here.
+    // orders, so ownership is enforced by the user_id filter here. The status
+    // filter makes the change conditional, so two cancels at once update (and
+    // return stock) only once.
     const { data, error } = await createAdminClient()
       .from("orders")
       .update(updatePayload)
       .eq("id", id)
       .eq("user_id", user.id)
+      .eq("status", existing.status)
       .select("*")
-      .single();
+      .maybeSingle();
 
     if (error || !data) {
       return NextResponse.json(
-        { error: "עדכון ההזמנה נכשל או שאינך בעל ההזמנה" },
-        { status: 404 },
+        { error: "ההזמנה השתנתה בינתיים. רעננו את הדף ונסו שוב." },
+        { status: 409 },
       );
     }
+
+    if (isCancelling) await restoreIfDeducted(existing);
 
     return NextResponse.json({ order: data });
   } catch (e) {
@@ -157,23 +177,18 @@ export async function DELETE(
       );
     }
 
-    if (!EDITABLE_STATUSES.includes(existing.status)) {
-      return NextResponse.json(
-        { error: "לא ניתן לבטל הזמנה זו" },
-        { status: 403 },
-      );
+    if (existing.status !== CANCELLABLE_STATUS) {
+      return NextResponse.json({ error: CANCEL_APPROVED_MESSAGE }, { status: 403 });
     }
 
-    const existingItems = (existing.items ?? []) as CartItem[];
-    if (existing.inventory_deducted === true && existingItems.length > 0) {
-      await restoreStockForOrder(existingItems, existing);
-    }
-
-    const { error } = await createAdminClient()
+    const { data, error } = await createAdminClient()
       .from("orders")
       .update({ status: "cancelled", inventory_deducted: false })
       .eq("id", id)
-      .eq("user_id", user.id);
+      .eq("user_id", user.id)
+      .eq("status", CANCELLABLE_STATUS)
+      .select("id")
+      .maybeSingle();
 
     if (error) {
       return NextResponse.json(
@@ -181,6 +196,11 @@ export async function DELETE(
         { status: 500 },
       );
     }
+    if (!data) {
+      return NextResponse.json({ error: "ההזמנה כבר בוטלה או אושרה" }, { status: 409 });
+    }
+
+    await restoreIfDeducted(existing);
 
     return NextResponse.json({ ok: true });
   } catch (e) {
