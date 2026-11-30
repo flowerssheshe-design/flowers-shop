@@ -445,30 +445,14 @@ export function Storefront({
         hasSubmittedOrder={!!submittedOrder}
       />
 
-      {/* Hero */}
-      <section className="border-b border-primary/10 bg-gradient-to-b from-cream/70 via-background to-background">
-        <div className="container max-w-3xl py-10 text-center sm:py-14">
-          <div className="mb-4 flex items-center justify-center gap-2">
-            <h2 className="brand-serif text-3xl font-bold leading-tight text-primary sm:text-4xl">
-              זרים וסידורי פרחים לכבוד שבת קודש
-            </h2>
-          </div>
-          <p className="mx-auto mb-5 max-w-xl text-balance text-sm text-muted-foreground sm:text-base">
-            בחרו את הזר המועדף, הזמינו מראש, ואנו נדאג להכין הכל ברביעי/חמישי לקראת
-            שבת קודש. איסוף עצמי או משלוח עד הבית.
-          </p>
-        </div>
-      </section>
-
-      {/* Store / Products */}
-      <section id="store" className="container scroll-mt-32 py-10">
-        <div className="mb-6 text-center">
-          <h3 className="brand-serif text-2xl font-bold text-primary sm:text-3xl">
-            חנות
-          </h3>
-          <div className="divider-gold mx-auto mt-2 h-px w-24" />
-          <p className="mt-2 text-sm text-muted-foreground">
-            כל הזרים הפעילים. בחרו כמות והמשיכו להזמנה.
+      {/* Store / Products (short intro so the first bouquet shows right away) */}
+      <section id="store" className="container scroll-mt-32 pb-10 pt-5 sm:pt-8">
+        <div className="mb-5 text-center">
+          <h1 className="brand-serif text-2xl font-bold leading-tight text-primary sm:text-3xl">
+            זרים לכבוד שבת קודש
+          </h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            הזמנה מראש · איסוף עצמי או משלוח עד הבית
           </p>
         </div>
         <ProductGrid
