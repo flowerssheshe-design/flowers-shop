@@ -21,7 +21,7 @@ const PatchSchema = z.object({
   notification_opt_in: z.boolean(),
 });
 
-type Ctx = { params: { id: string } | Promise<{ id: string }> };
+type Ctx = { params: Promise<{ id: string }> };
 
 /** One customer: profile, effective discount, signup source and orders. */
 export async function GET(_req: Request, ctx: Ctx) {

@@ -2,6 +2,7 @@
 
 import { NotificationToggle } from "@/components/staff/marketing/PushPrompt";
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   Bell,
@@ -360,12 +361,12 @@ export function ProfileView({
           {orders.length === 0 ? (
             <p className="rounded-xl border border-dashed border-primary/20 bg-cream/40 p-6 text-center text-sm text-muted-foreground">
               עדיין לא ביצעתם הזמנות.{" "}
-              <a
+              <Link
                 href="/#store"
                 className="font-medium text-primary underline-offset-2 hover:underline"
               >
                 לחנות
-              </a>
+              </Link>
             </p>
           ) : (
             <div className="overflow-x-auto">
