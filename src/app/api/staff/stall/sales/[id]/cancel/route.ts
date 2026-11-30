@@ -9,11 +9,11 @@ export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
 /** Undo a stall sale made today: cancel the order and put the flowers back in the stall's stock. */
-export async function POST(_req: Request, ctx: { params: { id: string } }) {
+export async function POST(_req: Request, ctx: { params: Promise<{ id: string }> }) {
   const guard = await requireStaff("stall");
   if (!guard.ok) return guard.response;
   const me = guard.session.employee;
-  const id = ctx.params.id;
+  const id = (await ctx.params).id;
   if (!/^[0-9a-f-]{36}$/i.test(id)) return jsonError("מכירה לא נמצאה", 404);
 
   try {

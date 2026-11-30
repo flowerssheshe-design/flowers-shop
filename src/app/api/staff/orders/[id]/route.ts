@@ -17,12 +17,12 @@ export const revalidate = 0;
  * Prices and items are never editable here. Stock moves follow the admin
  * orders route (see planStockChange).
  */
-export async function PATCH(req: Request, ctx: { params: { id: string } }) {
+export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const guard = await requireStaff("orders");
   if (!guard.ok) return guard.response;
   const nc = notConfigured();
   if (nc) return nc;
-  const id = ctx.params.id;
+  const id = (await ctx.params).id;
   if (!UUID_RE.test(id)) return jsonError("ההזמנה לא נמצאה", 404);
   const body = await parseBody(req, OrderActionSchema);
   if (!body.ok) return body.response;
@@ -123,13 +123,13 @@ export async function PATCH(req: Request, ctx: { params: { id: string } }) {
  * duplicate. Stock taken for it goes back. A stall sale's stall stock is not
  * touched here: undo it from the stall screen instead.
  */
-export async function DELETE(_req: Request, ctx: { params: { id: string } }) {
+export async function DELETE(_req: Request, ctx: { params: Promise<{ id: string }> }) {
   // Main managers and the orders manager (everyone with the orders page).
   const guard = await requireStaff("orders");
   if (!guard.ok) return guard.response;
   const nc = notConfigured();
   if (nc) return nc;
-  const id = ctx.params.id;
+  const id = (await ctx.params).id;
   if (!UUID_RE.test(id)) return jsonError("ההזמנה לא נמצאה", 404);
 
   try {

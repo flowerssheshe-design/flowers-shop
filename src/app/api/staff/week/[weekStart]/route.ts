@@ -12,7 +12,8 @@ export const dynamic = "force-dynamic";
 const WEEK_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** The week edit window: saved pay, one-off payments and corrections of one week. */
-export async function GET(_req: Request, { params }: { params: { weekStart: string } }) {
+export async function GET(_req: Request, props: { params: Promise<{ weekStart: string }> }) {
+  const params = await props.params;
   const guard = await requireStaff("money");
   if (!guard.ok) return guard.response;
   const nc = notConfigured();
@@ -27,7 +28,8 @@ export async function GET(_req: Request, { params }: { params: { weekStart: stri
 }
 
 /** Saves the week edit window: each person's pay (closed weeks) and the corrections. */
-export async function PUT(req: Request, { params }: { params: { weekStart: string } }) {
+export async function PUT(req: Request, props: { params: Promise<{ weekStart: string }> }) {
+  const params = await props.params;
   const guard = await requireStaff("money");
   if (!guard.ok) return guard.response;
   const nc = notConfigured();
@@ -54,7 +56,8 @@ type Action = (typeof ACTIONS)[number];
  *   remove  – "מחק מהכסף": the week is no longer counted on the money pages.
  *   restore – "החזר": counted again.
  */
-export async function PATCH(req: Request, { params }: { params: { weekStart: string } }) {
+export async function PATCH(req: Request, props: { params: Promise<{ weekStart: string }> }) {
+  const params = await props.params;
   const guard = await requireStaff("money");
   if (!guard.ok) return guard.response;
   const nc = notConfigured();

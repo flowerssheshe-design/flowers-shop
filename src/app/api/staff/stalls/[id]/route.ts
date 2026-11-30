@@ -13,12 +13,12 @@ export const revalidate = 0;
 const STALL_COLUMNS = "*";
 
 /** Edit a stall or flip "open now". */
-export async function PATCH(req: Request, ctx: { params: { id: string } }) {
+export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const guard = await requireStaff("stalls");
   if (!guard.ok) return guard.response;
   const nc = notConfigured();
   if (nc) return nc;
-  const id = ctx.params.id;
+  const id = (await ctx.params).id;
   if (!UUID_RE.test(id)) return jsonError("הדוכן לא נמצא", 404);
   const body = await parseBody(req, StallUpdateSchema);
   if (!body.ok) return body.response;
@@ -51,12 +51,12 @@ export async function PATCH(req: Request, ctx: { params: { id: string } }) {
 }
 
 /** Delete a stall that was never used. Used stalls are deactivated instead, so history stays intact. */
-export async function DELETE(_req: Request, ctx: { params: { id: string } }) {
+export async function DELETE(_req: Request, ctx: { params: Promise<{ id: string }> }) {
   const guard = await requireStaff("stalls");
   if (!guard.ok) return guard.response;
   const nc = notConfigured();
   if (nc) return nc;
-  const id = ctx.params.id;
+  const id = (await ctx.params).id;
   if (!UUID_RE.test(id)) return jsonError("הדוכן לא נמצא", 404);
 
   try {

@@ -11,7 +11,7 @@ export async function PUT(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const denied = requireAdmin();
+  const denied = await requireAdmin();
   if (denied) return denied;
   if (!SUPABASE_CONFIGURED) {
     return NextResponse.json({ error: "לא מוגדר" }, { status: 500 });
@@ -51,7 +51,7 @@ export async function DELETE(
   _request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const denied = requireAdmin();
+  const denied = await requireAdmin();
   if (denied) return denied;
   if (!SUPABASE_CONFIGURED) {
     return NextResponse.json({ error: "לא מוגדר" }, { status: 500 });

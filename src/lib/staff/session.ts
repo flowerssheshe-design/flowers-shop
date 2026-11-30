@@ -30,7 +30,7 @@ export type StaffSession = {
 export async function getStaffSession(): Promise<StaffSession | null> {
   let raw: string | undefined;
   try {
-    raw = cookies().get(STAFF_SESSION_COOKIE)?.value;
+    raw = (await cookies()).get(STAFF_SESSION_COOKIE)?.value;
   } catch {
     return null;
   }

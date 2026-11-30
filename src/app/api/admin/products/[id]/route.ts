@@ -43,7 +43,7 @@ export async function GET(
   ctx: { params: Promise<{ id: string }> },
 ) {
   const { id } = await ctx.params;
-  const denied = requireAdmin();
+  const denied = await requireAdmin();
   if (denied) return denied;
   if (!SUPABASE_CONFIGURED) {
     return NextResponse.json({ error: "המערכת אינה מוגדרת" }, { status: 503 });
@@ -70,7 +70,7 @@ export async function PATCH(
   ctx: { params: Promise<{ id: string }> },
 ) {
   const { id } = await ctx.params;
-  const denied = requireAdmin();
+  const denied = await requireAdmin();
   if (denied) return denied;
   if (!SUPABASE_CONFIGURED) {
     return NextResponse.json({ error: "המערכת אינה מוגדרת" }, { status: 503 });
@@ -111,7 +111,7 @@ export async function DELETE(
   ctx: { params: Promise<{ id: string }> },
 ) {
   const { id } = await ctx.params;
-  const denied = requireAdmin();
+  const denied = await requireAdmin();
   if (denied) return denied;
   if (!SUPABASE_CONFIGURED) {
     return NextResponse.json({ error: "המערכת אינה מוגדרת" }, { status: 503 });

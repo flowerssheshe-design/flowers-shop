@@ -12,7 +12,8 @@ export const dynamic = "force-dynamic";
  * flowers_ref cookie (30 days) so visits, signups and orders are attributed
  * to it, then sends the visitor to the store.
  */
-export async function GET(req: Request, { params }: { params: { slug: string } }) {
+export async function GET(req: Request, props: { params: Promise<{ slug: string }> }) {
+  const params = await props.params;
   const url = new URL(req.url);
   const target = safeRedirectPath(url.searchParams.get("to")) ?? "/";
   const res = NextResponse.redirect(new URL(target, url.origin), 302);

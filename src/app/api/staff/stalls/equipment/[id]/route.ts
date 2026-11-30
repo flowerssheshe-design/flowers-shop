@@ -10,12 +10,12 @@ export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
 /** Rename or (de)activate an equipment item. Items are never deleted, old checklists point at them. */
-export async function PATCH(req: Request, ctx: { params: { id: string } }) {
+export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const guard = await requireStaff("stalls");
   if (!guard.ok) return guard.response;
   const nc = notConfigured();
   if (nc) return nc;
-  const id = ctx.params.id;
+  const id = (await ctx.params).id;
   if (!UUID_RE.test(id)) return jsonError("הפריט לא נמצא", 404);
   const body = await parseBody(req, EquipmentUpdateSchema);
   if (!body.ok) return body.response;

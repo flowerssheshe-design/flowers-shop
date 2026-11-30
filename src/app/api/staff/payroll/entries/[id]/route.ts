@@ -8,12 +8,12 @@ export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
 /** Deletes a one-off payment (also one moved from the old salary expenses). */
-export async function DELETE(_req: Request, ctx: { params: { id: string } }) {
+export async function DELETE(_req: Request, ctx: { params: Promise<{ id: string }> }) {
   const guard = await requireStaff("payroll");
   if (!guard.ok) return guard.response;
   const nc = notConfigured();
   if (nc) return nc;
-  const id = ctx.params.id;
+  const id = (await ctx.params).id;
   if (!UUID_RE.test(id)) return jsonError("התשלום לא נמצא", 404);
 
   try {

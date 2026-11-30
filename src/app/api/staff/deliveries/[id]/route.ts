@@ -12,11 +12,11 @@ export const revalidate = 0;
  * delivered_at = now. Stock is not touched (live orders took it when placed
  * or approved; pre-orders were bought from the supplier for the customer).
  */
-export async function POST(_req: Request, ctx: { params: { id: string } }) {
+export async function POST(_req: Request, ctx: { params: Promise<{ id: string }> }) {
   const guard = await requireStaff("deliveries");
   if (!guard.ok) return guard.response;
   const me = guard.session.employee;
-  const id = ctx.params.id;
+  const id = (await ctx.params).id;
   if (!/^[0-9a-f-]{36}$/i.test(id)) return jsonError("ההזמנה לא נמצאה", 404);
 
   try {

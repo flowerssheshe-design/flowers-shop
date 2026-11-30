@@ -32,12 +32,12 @@ export const revalidate = 0;
  * set on the pay page (/staff/payroll).
  * Owners: anyone. Shift managers: only stall sellers and couriers, never role.
  */
-export async function PATCH(req: Request, ctx: { params: { id: string } }) {
+export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const guard = await requireStaff("team");
   if (!guard.ok) return guard.response;
   const nc = notConfigured();
   if (nc) return nc;
-  const id = ctx.params.id;
+  const id = (await ctx.params).id;
   if (!UUID_RE.test(id)) return jsonError("עובד לא נמצא", 404);
   const body = await parseBody(req, EmployeeUpdateSchema);
   if (!body.ok) return body.response;
@@ -158,12 +158,12 @@ export async function PATCH(req: Request, ctx: { params: { id: string } }) {
  * history. Owners may delete anyone but themselves and the last owner; shift
  * managers only stall sellers and couriers.
  */
-export async function DELETE(_req: Request, ctx: { params: { id: string } }) {
+export async function DELETE(_req: Request, ctx: { params: Promise<{ id: string }> }) {
   const guard = await requireStaff("team");
   if (!guard.ok) return guard.response;
   const nc = notConfigured();
   if (nc) return nc;
-  const id = ctx.params.id;
+  const id = (await ctx.params).id;
   if (!UUID_RE.test(id)) return jsonError("עובד לא נמצא", 404);
   const me = guard.session.employee;
   if (id === me.id) return jsonError("אי אפשר למחוק את עצמך.", 409);

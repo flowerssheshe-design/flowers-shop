@@ -11,10 +11,10 @@ export const revalidate = 0;
  * Stock is not touched here: live orders took it when they were placed or
  * approved, and pre-orders were ordered from the supplier for the customer.
  */
-export async function POST(_req: Request, ctx: { params: { id: string } }) {
+export async function POST(_req: Request, ctx: { params: Promise<{ id: string }> }) {
   const guard = await requireStaff("stall");
   if (!guard.ok) return guard.response;
-  const id = ctx.params.id;
+  const id = (await ctx.params).id;
   if (!/^[0-9a-f-]{36}$/i.test(id)) return jsonError("ההזמנה לא נמצאה", 404);
 
   try {
@@ -37,10 +37,10 @@ export async function POST(_req: Request, ctx: { params: { id: string } }) {
 }
 
 /** Undo "נמסר ללקוח" (pressed by mistake): the order is waiting at the stall again. */
-export async function DELETE(_req: Request, ctx: { params: { id: string } }) {
+export async function DELETE(_req: Request, ctx: { params: Promise<{ id: string }> }) {
   const guard = await requireStaff("stall");
   if (!guard.ok) return guard.response;
-  const id = ctx.params.id;
+  const id = (await ctx.params).id;
   if (!/^[0-9a-f-]{36}$/i.test(id)) return jsonError("ההזמנה לא נמצאה", 404);
 
   try {

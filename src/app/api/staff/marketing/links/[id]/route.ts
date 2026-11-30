@@ -16,7 +16,8 @@ const Body = z
   .refine((b) => Object.keys(b).length > 0, "אין מה לשמור");
 
 /** Rename / change source / activate or deactivate. The slug never changes (printed QR codes). */
-export async function PATCH(req: Request, { params }: { params: { id: string } }) {
+export async function PATCH(req: Request, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const guard = await requireStaff("marketing_links");
   if (!guard.ok) return guard.response;
   if (!isUuid(params.id)) return NextResponse.json({ error: "קישור לא נמצא" }, { status: 404 });

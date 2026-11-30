@@ -23,9 +23,9 @@ export {
   STAFF_SESSION_COOKIE,
 };
 
-function readCookie(name: string): string | undefined {
+async function readCookie(name: string): Promise<string | undefined> {
   try {
-    const store = cookies();
+    const store = await cookies();
     return store.get(name)?.value;
   } catch {
     // cookies() may be unavailable in some edge runtimes.
@@ -34,52 +34,52 @@ function readCookie(name: string): string | undefined {
 }
 
 /** Verified token from a cookie, or null. Legacy cookies must carry the matching kind. */
-function readToken(name: string, expectedKind: TokenPayload["k"]): TokenPayload | null {
-  const p = verifyToken(readCookie(name));
+async function readToken(name: string, expectedKind: TokenPayload["k"]): Promise<TokenPayload | null> {
+  const p = verifyToken(await readCookie(name));
   return p && p.k === expectedKind ? p : null;
 }
 
-function staffToken(): TokenPayload | null {
+function staffToken(): Promise<TokenPayload | null> {
   return readToken(STAFF_SESSION_COOKIE, "staff");
 }
 
-export function hasAdminAccess(): boolean {
-  return grantsAdmin(readToken(ADMIN_AUTH_COOKIE, "admin")) || grantsAdmin(staffToken());
+export async function hasAdminAccess(): Promise<boolean> {
+  return grantsAdmin(await readToken(ADMIN_AUTH_COOKIE, "admin")) || grantsAdmin(await staffToken());
 }
 
-export function hasStallAccess(): boolean {
-  return grantsStall(readToken(STALL_AUTH_COOKIE, "stall")) || grantsStall(staffToken());
+export async function hasStallAccess(): Promise<boolean> {
+  return grantsStall(await readToken(STALL_AUTH_COOKIE, "stall")) || grantsStall(await staffToken());
 }
 
-export function hasCourierAccess(): boolean {
-  return grantsCourier(readToken(COURIER_AUTH_COOKIE, "courier")) || grantsCourier(staffToken());
+export async function hasCourierAccess(): Promise<boolean> {
+  return grantsCourier(await readToken(COURIER_AUTH_COOKIE, "courier")) || grantsCourier(await staffToken());
 }
 
-export function requireAdmin(): NextResponse | null {
-  if (hasAdminAccess()) return null;
+export async function requireAdmin(): Promise<NextResponse | null> {
+  if (await hasAdminAccess()) return null;
   return NextResponse.json({ error: "נדרשת הזדהות מנהל" }, { status: 401 });
 }
 
-export function requireStall(): NextResponse | null {
-  if (hasStallAccess()) return null;
+export async function requireStall(): Promise<NextResponse | null> {
+  if (await hasStallAccess()) return null;
   return NextResponse.json({ error: "נדרשת הזדהות דוכן" }, { status: 401 });
 }
 
-export function requireCourier(): NextResponse | null {
-  if (hasCourierAccess()) return null;
+export async function requireCourier(): Promise<NextResponse | null> {
+  if (await hasCourierAccess()) return null;
   return NextResponse.json({ error: "נדרשת הזדהות שליח" }, { status: 401 });
 }
 
-export function requireAdminOrStall(): NextResponse | null {
-  if (hasAdminAccess() || hasStallAccess()) return null;
+export async function requireAdminOrStall(): Promise<NextResponse | null> {
+  if ((await hasAdminAccess()) || (await hasStallAccess())) return null;
   return NextResponse.json(
     { error: "נדרשת הזדהות מנהל או דוכן" },
     { status: 401 },
   );
 }
 
-export function requireAdminOrCourier(): NextResponse | null {
-  if (hasAdminAccess() || hasCourierAccess()) return null;
+export async function requireAdminOrCourier(): Promise<NextResponse | null> {
+  if ((await hasAdminAccess()) || (await hasCourierAccess())) return null;
   return NextResponse.json(
     { error: "נדרשת הזדהות מנהל או שליח" },
     { status: 401 },
@@ -97,8 +97,8 @@ export function safeEqual(a: string, b: string): boolean {
  * Courier access via cookie, or via the `x-courier-passcode` header — the header
  * is only honoured when COURIER_PIN is configured (non-empty).
  */
-export function requireCourierOrPasscode(req: Request): NextResponse | null {
-  if (hasCourierAccess()) return null;
+export async function requireCourierOrPasscode(req: Request): Promise<NextResponse | null> {
+  if (await hasCourierAccess()) return null;
   const pin = (COURIER_PIN ?? "").trim();
   const header = req.headers.get("x-courier-passcode") ?? "";
   if (pin.length > 0 && header.length > 0 && safeEqual(header, pin)) return null;

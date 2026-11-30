@@ -19,9 +19,9 @@ import { israelWeekday } from "@/lib/staff/week";
 import { clientIp, rateLimit } from "@/lib/staff/marketing/rate-limit";
 import type { Order } from "@/types";
 
-function readCookie(name: string): string | undefined {
+async function readCookie(name: string): Promise<string | undefined> {
   try {
-    return cookies().get(name)?.value;
+    return (await cookies()).get(name)?.value;
   } catch {
     return undefined;
   }
@@ -256,7 +256,7 @@ export async function POST(req: Request) {
 
   // Marketing attribution: only an existing, active tracking link is stored.
   let trackingLinkId: string | null = null;
-  const refCookie = readCookie(TRACKING_COOKIE);
+  const refCookie = await readCookie(TRACKING_COOKIE);
   if (refCookie) {
     trackingLinkId = await resolveTrackingLinkId(createAdminClient(), refCookie);
   }

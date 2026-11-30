@@ -97,7 +97,7 @@ export async function GET() {
 }
 
 export async function PATCH(req: Request) {
-  const denied = requireAdminOrStall();
+  const denied = await requireAdminOrStall();
   if (denied) return denied;
   if (!SUPABASE_CONFIGURED) {
     return NextResponse.json({ error: "המערכת אינה מוגדרת" }, { status: 503 });

@@ -4,13 +4,15 @@ import { BudgetEditSchema, loadWeekBudget, saveWeekBudget } from "@/lib/staff/ow
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-type Ctx = { params: { weekStart: string } };
+type Ctx = { params: Promise<{ weekStart: string }> };
 
-export async function GET(req: Request, { params }: Ctx) {
+export async function GET(req: Request, props: Ctx) {
+  const params = await props.params;
   return weekRoute(req, params.weekStart, "week budget", null, () => loadWeekBudget(params.weekStart));
 }
 
 /** The budget and its whole split. */
-export async function PUT(req: Request, { params }: Ctx) {
+export async function PUT(req: Request, props: Ctx) {
+  const params = await props.params;
   return weekRoute(req, params.weekStart, "week budget PUT", BudgetEditSchema, (v, s) => saveWeekBudget(params.weekStart, v, s.employee.id));
 }

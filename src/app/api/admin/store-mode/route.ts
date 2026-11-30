@@ -72,7 +72,7 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
-  const denied = requireAdmin();
+  const denied = await requireAdmin();
   if (denied) return denied;
 
   if (!SUPABASE_CONFIGURED) {

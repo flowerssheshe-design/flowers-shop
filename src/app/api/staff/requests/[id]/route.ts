@@ -16,12 +16,12 @@ const Body = z.object({
 });
 
 /** Owners mark a request as handled (or open again). */
-export async function PATCH(req: Request, ctx: { params: { id: string } }) {
+export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const guard = await requireStaff("me", canManageTeam);
   if (!guard.ok) return guard.response;
   const nc = notConfigured();
   if (nc) return nc;
-  if (!UUID_RE.test(ctx.params.id)) return jsonError("הפנייה לא נמצאה", 404);
+  if (!UUID_RE.test((await ctx.params).id)) return jsonError("הפנייה לא נמצאה", 404);
   const body = await parseBody(req, Body);
   if (!body.ok) return body.response;
 
@@ -29,7 +29,7 @@ export async function PATCH(req: Request, ctx: { params: { id: string } }) {
     const update = body.data.resolved
       ? { resolved_at: new Date().toISOString(), resolved_by: guard.session.employee.id, reply: body.data.reply || null }
       : { resolved_at: null, resolved_by: null };
-    const { data, error } = await createAdminClient().from("staff_requests").update(update).eq("id", ctx.params.id).select("id");
+    const { data, error } = await createAdminClient().from("staff_requests").update(update).eq("id", (await ctx.params).id).select("id");
     if (error) return serverError(error, "request PATCH");
     if (!data || data.length === 0) return jsonError("הפנייה לא נמצאה", 404);
     return NextResponse.json({ ok: true });
@@ -39,16 +39,16 @@ export async function PATCH(req: Request, ctx: { params: { id: string } }) {
 }
 
 /** Delete a request: owners any request, an employee their own. */
-export async function DELETE(_req: Request, ctx: { params: { id: string } }) {
+export async function DELETE(_req: Request, ctx: { params: Promise<{ id: string }> }) {
   const guard = await requireStaff("me");
   if (!guard.ok) return guard.response;
   const nc = notConfigured();
   if (nc) return nc;
-  if (!UUID_RE.test(ctx.params.id)) return jsonError("הפנייה לא נמצאה", 404);
+  if (!UUID_RE.test((await ctx.params).id)) return jsonError("הפנייה לא נמצאה", 404);
   const me = guard.session.employee;
 
   try {
-    let q = createAdminClient().from("staff_requests").delete().eq("id", ctx.params.id);
+    let q = createAdminClient().from("staff_requests").delete().eq("id", (await ctx.params).id);
     if (!canManageTeam(me)) q = q.eq("employee_id", me.id);
     const { data, error } = await q.select("id");
     if (error) return serverError(error, "request DELETE");

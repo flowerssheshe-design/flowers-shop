@@ -9,7 +9,8 @@ export const dynamic = "force-dynamic";
 
 const COLS = "id, name, body, meta_template_name, language, created_at, updated_at";
 
-export async function PATCH(req: Request, { params }: { params: { id: string } }) {
+export async function PATCH(req: Request, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const guard = await requireStaff("marketing_whatsapp");
   if (!guard.ok) return guard.response;
   if (!isUuid(params.id)) return NextResponse.json({ error: "התבנית לא נמצאה" }, { status: 404 });
@@ -32,7 +33,8 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
   return NextResponse.json({ template: data });
 }
 
-export async function DELETE(_req: Request, { params }: { params: { id: string } }) {
+export async function DELETE(_req: Request, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const guard = await requireStaff("marketing_whatsapp");
   if (!guard.ok) return guard.response;
   if (!isUuid(params.id)) return NextResponse.json({ error: "התבנית לא נמצאה" }, { status: 404 });
