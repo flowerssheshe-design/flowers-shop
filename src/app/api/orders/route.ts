@@ -16,6 +16,7 @@ import { loadStallSplit, takeOrderStock, type StallSplitState } from "@/lib/staf
 import { deliveryStallFor, shortItem } from "@/lib/staff/ops/stall-split";
 import { notifyStallOfNewOrder } from "@/lib/staff/work/new-order-push";
 import { israelWeekday } from "@/lib/staff/week";
+import { clientIp, rateLimit } from "@/lib/staff/marketing/rate-limit";
 import type { Order } from "@/types";
 
 function readCookie(name: string): string | undefined {
@@ -41,6 +42,10 @@ export const revalidate = 0;
 // accepted for backward compatibility but never trusted: the server re-prices
 // the cart from the DB. `total_amount` is only used to detect a stale cart.
 const PRICE_TOLERANCE = 0.5;
+
+/** New orders per IP address per window (a family may order a few in a row). */
+const ORDER_LIMIT = 10;
+const ORDER_WINDOW_MS = 10 * 60 * 1000;
 
 const CartItemSchema = z.object({
   productId: z.string().uuid(),
@@ -72,6 +77,14 @@ export async function POST(req: Request) {
     return NextResponse.json(
       { error: "המערכת אינה מוגדרת כרגע. נסו שוב מאוחר יותר." },
       { status: 503 },
+    );
+  }
+
+  // Stops a bot from filling the week with fake orders (and, on Friday, taking all the stock).
+  if (!rateLimit(`order:${clientIp(req)}`, ORDER_LIMIT, ORDER_WINDOW_MS)) {
+    return NextResponse.json(
+      { error: "נשלחו הרבה הזמנות בזמן קצר. נסו שוב בעוד כמה דקות או התקשרו אלינו." },
+      { status: 429 },
     );
   }
 
