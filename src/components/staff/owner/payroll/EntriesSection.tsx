@@ -39,7 +39,7 @@ export function EntriesSection({ data, onChanged }: { data: PayrollResponse; onC
     <Card
       title={P.tabEntries}
       actions={
-        <Button className="h-11 md:h-10" onClick={() => setAdding(true)} disabled={!data.ready || data.employees.length === 0}>
+        <Button className="h-11 md:h-10" onClick={() => setAdding(true)} disabled={!data.ready}>
           <Plus className="h-4 w-4" aria-hidden="true" />
           {P.addEntry}
         </Button>
@@ -53,14 +53,19 @@ export function EntriesSection({ data, onChanged }: { data: PayrollResponse; onC
           {data.entries.map((x) => (
             <li key={x.id} className="flex items-start justify-between gap-3 rounded-lg border bg-background p-3">
               <div className="min-w-0 text-sm">
-                <p className="font-medium">
-                  {x.employee_name ?? P.noEmployee}
+                <div className="font-medium">
+                  {x.employee_name ?? x.payee_name ?? P.noEmployee}
+                  {!x.employee_id && x.payee_name && (
+                    <Badge variant="outline" className="ms-2 align-middle">
+                      בלי חשבון
+                    </Badge>
+                  )}
                   {x.source === "migrated_expense" && (
                     <Badge variant="outline" className="ms-2 align-middle">
                       {P.migrated}
                     </Badge>
                   )}
-                </p>
+                </div>
                 <p className="break-words">{x.description}</p>
                 <p className="text-xs text-muted-foreground">
                   {P.entryWeek}: {fmtWeek(x.week_start, addDays(x.week_start, 6))}
@@ -115,6 +120,9 @@ function EntryForm({ data, onClose, onSaved }: { data: PayrollResponse; onClose:
     [data.week.weekStart],
   );
   const [employeeId, setEmployeeId] = React.useState("");
+  /** Someone without an account: paid by name only. */
+  const NO_ACCOUNT = "__name__";
+  const [payeeName, setPayeeName] = React.useState("");
   const [week, setWeek] = React.useState(weeks[0]);
   const [amount, setAmount] = React.useState("");
   const [description, setDescription] = React.useState("");
@@ -124,14 +132,17 @@ function EntryForm({ data, onClose, onSaved }: { data: PayrollResponse; onClose:
   async function submit(ev: React.FormEvent) {
     ev.preventDefault();
     setErr(null);
-    if (!employeeId) return setErr("בחרו עובד.");
+    if (!employeeId) return setErr("בחרו עובד, או \"מישהו בלי חשבון\".");
+    const byName = employeeId === NO_ACCOUNT;
+    if (byName && payeeName.trim().length < 2) return setErr("כתבו את השם של מי שמקבל את התשלום.");
     const n = Number(amount);
     if (amount.trim() === "" || !Number.isFinite(n) || n <= 0) return setErr("כתבו סכום גדול מ-0.");
     if (description.trim().length < 2) return setErr("כתבו על מה התשלום (לפחות 2 תווים).");
     setBusy(true);
     try {
       await sendJson("/api/staff/payroll/entries", "POST", {
-        employee_id: employeeId,
+        employee_id: byName ? null : employeeId,
+        payee_name: byName ? payeeName.trim() : null,
         week_start: week,
         amount: n,
         description: description.trim(),
@@ -169,8 +180,21 @@ function EntryForm({ data, onClose, onSaved }: { data: PayrollResponse; onClose:
                 {e.full_name}
               </option>
             ))}
+            <option value={NO_ACCOUNT}>מישהו בלי חשבון (רק שם)</option>
           </NativeSelect>
         </Field>
+        {employeeId === NO_ACCOUNT && (
+          <Field label="שם" htmlFor="entry-payee" hint="למשל: עובד מזדמן בדוכן. התשלום נספר בשכר של השבוע.">
+            <Input
+              id="entry-payee"
+              className="h-11 md:h-10"
+              maxLength={80}
+              value={payeeName}
+              onChange={(e) => setPayeeName(e.target.value)}
+              autoFocus
+            />
+          </Field>
+        )}
         <Field label={P.entryWeek} htmlFor="entry-week">
           <NativeSelect id="entry-week" value={week} onChange={(e) => setWeek(e.target.value)}>
             {weeks.map((w, i) => (

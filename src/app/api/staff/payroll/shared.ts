@@ -52,12 +52,18 @@ export const RateSchema = z
     message: "כתבו תעריף לאיסוף מהספק, או בחרו ״בלי תעריף״.",
   });
 
-export const EntrySchema = z.object({
-  employee_id: z.string().uuid({ message: "בחרו עובד" }),
+export const EntrySchema = z
+  .object({
+  /** An employee, or null with `payee_name` for someone without an account. */
+  employee_id: z.string().uuid({ message: "בחרו עובד" }).nullable().optional(),
+  payee_name: z.string().trim().max(80, "השם ארוך מדי").nullable().optional(),
   week_start: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "בחרו שבוע"),
   amount: z
     .number({ invalid_type_error: "כתבו סכום במספרים" })
     .gt(0, "הסכום צריך להיות גדול מ-0")
     .max(100000, "הסכום גבוה מדי"),
   description: z.string().trim().min(2, "כתבו על מה התשלום (לפחות 2 תווים)").max(200, "התיאור ארוך מדי"),
-});
+  })
+  .refine((v) => Boolean(v.employee_id) || (v.payee_name ?? "").length >= 2, {
+    message: "בחרו עובד, או כתבו שם (לפחות 2 תווים).",
+  });

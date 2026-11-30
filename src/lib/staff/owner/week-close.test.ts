@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   canClaim,
+  closeWeekByHand,
   ensureWeekClosed,
   type OpenWeekRow,
   type PayrollSnapshot,
@@ -34,9 +35,13 @@ function memoryStore(opts: { rows?: Row[]; data?: Partial<WeekCloseData>; failAr
     },
     async openWeeksBefore(before) {
       return Array.from(weeks.values())
-        .filter((w) => !w.closed_at && w.week_start < before)
+        .filter((w) => !w.closed_at && !w.reopened_at && w.week_start < before)
         .sort((a, b) => a.week_start.localeCompare(b.week_start))
         .map((w) => ({ ...w }));
+    },
+    async weekRow(weekStart) {
+      const w = weeks.get(weekStart);
+      return w ? { ...w } : null;
     },
     async claim(weekStart, now, staleBefore) {
       // Synchronous check-and-set = the atomic conditional UPDATE in SQL.
@@ -55,6 +60,7 @@ function memoryStore(opts: { rows?: Row[]; data?: Partial<WeekCloseData>; failAr
       w.closed_at = now.toISOString();
       w.archive_id = archiveId;
       w.close_started_at = null;
+      w.reopened_at = null;
     },
     async loadWeekData() {
       await Promise.resolve();
@@ -169,5 +175,38 @@ describe("ensureWeekClosed", () => {
     expect(m.weeks.get(PREV)?.closed_at).not.toBeNull();
     expect(m.weeks.get("2026-11-08")?.closed_at).toBeNull();
     expect(m.resets()).toBe(0);
+  });
+});
+
+describe("reopened weeks", () => {
+  const reopened = (): Row => ({
+    week_start: PREV,
+    archive_id: null,
+    close_started_at: null,
+    closed_at: null,
+    reopened_at: "2026-11-09T08:00:00Z",
+    supplier_ordered_at: null,
+  });
+
+  it("the automatic close leaves a reopened week open", async () => {
+    const m = memoryStore({ rows: [reopened()] });
+    const r = await ensureWeekClosed(m.store, SETTINGS, NOW);
+    expect(r.closed).toEqual([]);
+    expect(m.weeks.get(PREV)?.closed_at).toBeNull();
+  });
+
+  it("closing by hand closes it again without touching the stock", async () => {
+    const m = memoryStore({ rows: [reopened()] });
+    await closeWeekByHand(m.store, PREV, SETTINGS, NOW);
+    expect(m.weeks.get(PREV)?.closed_at).toBe(NOW.toISOString());
+    expect(m.weeks.get(PREV)?.reopened_at).toBeNull();
+    expect(m.archives).toHaveLength(1);
+    expect(m.payroll.get(`${PREV}:w1`)).toMatchObject({ amount: 120 });
+    expect(m.resets()).toBe(0);
+  });
+
+  it("refuses the current week", async () => {
+    const m = memoryStore({ rows: [reopened()] });
+    await expect(closeWeekByHand(m.store, "2026-11-08", SETTINGS, NOW)).rejects.toThrow();
   });
 });

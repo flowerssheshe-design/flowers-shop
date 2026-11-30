@@ -34,6 +34,9 @@ import {
   type SupplierLineRow,
 } from "./week-math";
 
+/** An error whose message is meant for the person on the screen. */
+export class WeekActionError extends Error {}
+
 export const CLOSE_LOCK_STALE_MS = 15 * 60 * 1000;
 
 export type OpenWeekRow = {
@@ -41,6 +44,8 @@ export type OpenWeekRow = {
   archive_id: string | null;
   close_started_at: string | null;
   closed_at: string | null;
+  /** Set while a closed week is open again for editing (migration 052). */
+  reopened_at?: string | null;
 };
 
 export type WeekCloseData = {
@@ -68,11 +73,14 @@ export type PayrollSnapshot = {
 export interface WeekCloseStore {
   /** Creates the business_weeks row if missing (never overwrites). */
   ensureWeekRow(weekStart: string, supplierOrderAt: Date): Promise<void>;
-  /** business_weeks rows with closed_at null and week_start < `before`, oldest first. */
+  /** business_weeks rows with closed_at null and week_start < `before`, oldest first. Weeks reopened by hand are left out. */
   openWeeksBefore(before: string): Promise<OpenWeekRow[]>;
+  /** One business_weeks row (any state), or null. */
+  weekRow(weekStart: string): Promise<OpenWeekRow | null>;
   /** Atomically sets close_started_at if the week is open and not claimed (or the claim is older than staleBefore). */
   claim(weekStart: string, now: Date, staleBefore: Date): Promise<boolean>;
   release(weekStart: string): Promise<void>;
+  /** Sets closed_at (and clears close_started_at / reopened_at). */
   finish(weekStart: string, archiveId: string | null, now: Date): Promise<void>;
   loadWeekData(weekStart: string, window: { from: Date; to: Date }): Promise<WeekCloseData>;
   findArchive(weekStartIso: string): Promise<string | null>;
@@ -215,6 +223,7 @@ async function closeOneWeek(
   settings: WeekSettings,
   currentWeekStart: string,
   now: Date,
+  opts: { resetStock: boolean } = { resetStock: true },
 ): Promise<void> {
   const weekStart = row.week_start;
   const week = businessWeekOf(weekStart, settings, now);
@@ -252,7 +261,8 @@ async function closeOneWeek(
 
   // 4. Zero the live stock only for the week right before the current one,
   //    and only if the current week's supplier order didn't set new stock yet.
-  if (weekStart === addDays(currentWeekStart, -7) && !(await store.isSupplierOrdered(currentWeekStart))) {
+  //    A week closed again by hand never touches the stock (it is mid-week now).
+  if (opts.resetStock && weekStart === addDays(currentWeekStart, -7) && !(await store.isSupplierOrdered(currentWeekStart))) {
     await store.resetLiveStock();
   }
 
@@ -299,4 +309,34 @@ export async function ensureWeekClosed(
     }
   }
   return result;
+}
+
+/**
+ * Closes one past week now, by hand: a week that was reopened for editing
+ * ("סגור שוב"). Same steps as the automatic close, except the live stock is
+ * never zeroed. Throws with a Hebrew message when it can't.
+ */
+export async function closeWeekByHand(
+  store: WeekCloseStore,
+  weekStart: string,
+  settings: WeekSettings,
+  now: Date = new Date(),
+): Promise<void> {
+  const current = currentBusinessWeek(settings, now);
+  if (weekStart >= current.weekStart) throw new WeekActionError("אפשר לסגור רק שבוע שכבר עבר.");
+  const row = await store.weekRow(weekStart);
+  if (!row) throw new WeekActionError("השבוע לא נמצא.");
+  if (row.closed_at) return;
+  const claimed = await store.claim(weekStart, now, new Date(now.getTime() - CLOSE_LOCK_STALE_MS));
+  if (!claimed) throw new WeekActionError("השבוע נסגר עכשיו בפעולה אחרת. נסו שוב בעוד דקה.");
+  try {
+    await closeOneWeek(store, row, settings, current.weekStart, now, { resetStock: false });
+  } catch (e) {
+    try {
+      await store.release(weekStart);
+    } catch {
+      // the claim goes stale after CLOSE_LOCK_STALE_MS anyway
+    }
+    throw e;
+  }
 }

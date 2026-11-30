@@ -128,6 +128,44 @@ describe("weekly money report", () => {
     expect(o.bestSellers.stalls[0]).toMatchObject({ product_id: ROSE, units: 2 });
   });
 
+  it("a week removed from the money pages is not counted anywhere, and can be listed to restore", () => {
+    const o = buildMoneyOverview({
+      ...moneyInput(),
+      recent: 3,
+      businessWeeks: [{ week_start: "2026-10-25", supplier_ordered_at: null, closed_at: "2026-10-31T19:00:00Z", removed_at: "2026-11-03T10:00:00Z" }],
+    });
+    expect(o.recent.map((w) => w.weekStart)).toEqual(["2026-11-01", "2026-10-18"]);
+    expect(o.removed).toEqual([{ weekStart: "2026-10-25", weekEnd: "2026-10-31" }]);
+    expect(o.allTime.weeks).toBe(2);
+    expect(o.allTime.revenue.total).toBe(450);
+    // the PayBox order of the removed week is gone from the payment split too
+    expect(o.payments.allTime.paybox).toBe(0);
+  });
+
+  it("manual corrections change the week's income, supplier, expenses and net", () => {
+    const weeks = buildMoneyReport({
+      ...moneyInput(),
+      businessWeeks: [
+        { week_start: "2026-10-25", supplier_ordered_at: null, closed_at: null, revenue_adjust: 50, supplier_adjust: "-20", expenses_adjust: 5, adjust_note: "מזומן" },
+      ],
+    });
+    const last = weeks[1];
+    expect(last.adjust).toEqual({ revenue: 50, supplier: -20, expenses: 5, note: "מזומן" });
+    expect(last.finance.revenue.total).toBe(350);
+    expect(last.finance.supplierCost).toBe(100);
+    expect(last.finance.expenses.total).toBe(40);
+    expect(last.finance.netProfit).toBe(300 - 120 - 35 - 200 + 50 + 20 - 5);
+    expect(weeks[0].adjust).toBeNull();
+  });
+
+  it("a reopened week is open, not closed", () => {
+    const weeks = buildMoneyReport({
+      ...moneyInput(),
+      businessWeeks: [{ week_start: "2026-10-25", supplier_ordered_at: null, closed_at: null, reopened_at: "2026-11-03T10:00:00Z" }],
+    });
+    expect(weeks[1]).toMatchObject({ closed: false, reopened: true, removed: false, payrollSource: "live" });
+  });
+
   it("counts the weeks since the first order", () => {
     const cur = currentBusinessWeek(SETTINGS, NOW);
     expect(weeksSince("2026-10-23", cur, SETTINGS)).toBe(3);

@@ -14,7 +14,8 @@ export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
 /**
- * Adds a one-off payment (bonus, extra) for an employee in a week. It adds to
+ * Adds a one-off payment (bonus, extra) for an employee in a week, or for
+ * someone without an account (employee_id null, payee_name). It adds to
  * that week's pay everywhere (money page, "my area", pay summary) and is never
  * part of the closed-week snapshots, so it may be added to a closed week too.
  */
@@ -29,9 +30,15 @@ export async function POST(req: Request) {
 
   try {
     const admin = createAdminClient();
-    const [target] = await loadPayrollEmployees(admin, v.employee_id);
-    if (!target || target.deleted_at) return jsonError("עובד לא נמצא", 404);
-    if (isOwnerEmployee(target)) return jsonError("מנהלים ראשיים לא מקבלים שכר במערכת.", 400);
+    // An employee, or just a name (someone without an account).
+    let employeeId: string | null = null;
+    const payeeName = v.employee_id ? null : (v.payee_name ?? "").trim();
+    if (v.employee_id) {
+      const [target] = await loadPayrollEmployees(admin, v.employee_id);
+      if (!target || target.deleted_at) return jsonError("עובד לא נמצא", 404);
+      if (isOwnerEmployee(target)) return jsonError("מנהלים ראשיים לא מקבלים שכר במערכת.", 400);
+      employeeId = target.id;
+    }
 
     const settings = await getServerSettings();
     const current = currentBusinessWeek(settings).weekStart;
@@ -42,7 +49,8 @@ export async function POST(req: Request) {
       .from("payroll_entries")
       .insert({
         week_start: week,
-        employee_id: target.id,
+        employee_id: employeeId,
+        ...(payeeName ? { payee_name: payeeName } : {}),
         description: v.description,
         amount: Math.round(v.amount * 100) / 100,
         source: "manual",
@@ -51,6 +59,9 @@ export async function POST(req: Request) {
       .select("id, week_start, employee_id, description, amount, source, created_at")
       .single();
     if (error) {
+      if (payeeName && /payee_name/.test(error.message ?? "")) {
+        return jsonError("כדי לרשום תשלום למישהו בלי חשבון צריך להריץ את מיגרציה 052.", 409);
+      }
       if (isMissingTableError(error)) return jsonError("טבלת התשלומים עוד לא קיימת. צריך להריץ את מיגרציה 039.", 409);
       return serverError(error, "payroll entry POST");
     }

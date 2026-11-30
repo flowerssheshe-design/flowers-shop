@@ -47,6 +47,8 @@ export type PayrollEntryView = {
   week_start: string;
   employee_id: string | null;
   employee_name: string | null;
+  /** Someone without an account (no employee_id). */
+  payee_name?: string | null;
   description: string;
   amount: number;
   source: "manual" | "migrated_expense";

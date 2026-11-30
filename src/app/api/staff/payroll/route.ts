@@ -49,17 +49,25 @@ export async function GET() {
     const settings = await getServerSettings();
     const week = currentBusinessWeek(settings, now);
     await carryBudgetForward(admin, week.weekStart);
+    // payee_name comes with migration 052; without it the rows are read as before.
+    const loadEntryRows = async () => {
+      const run = (cols: string) =>
+        admin
+          .from("payroll_entries")
+          .select(cols)
+          .order("week_start", { ascending: false })
+          .order("created_at", { ascending: false })
+          .limit(1000);
+      const first = await run("id, week_start, employee_id, payee_name, description, amount, source, created_at");
+      if (!first.error || !/payee_name/.test(first.error.message ?? "")) return first;
+      return run("id, week_start, employee_id, description, amount, source, created_at");
+    };
 
     const [people, payEmployees, ctx, entriesRes, shifts, snapshots, budgets, bw, paymentsRes, exclusionsRes] = await Promise.all([
       loadPayrollEmployees(admin),
       loadEmployees(admin),
       loadPayContext(admin),
-      admin
-        .from("payroll_entries")
-        .select("id, week_start, employee_id, description, amount, source, created_at")
-        .order("week_start", { ascending: false })
-        .order("created_at", { ascending: false })
-        .limit(1000),
+      loadEntryRows(),
       loadShifts(admin, week.weekStart, week.weekEnd),
       loadAllPayrollWeeks(admin),
       loadAllBudgets(admin),
@@ -120,16 +128,18 @@ export async function GET() {
       id: string;
       week_start: string;
       employee_id: string | null;
+      payee_name?: string | null;
       description: string;
       amount: number | string;
       source: string;
       created_at: string | null;
     };
-    const entries: PayrollEntryView[] = ((entriesRes.data ?? []) as EntryRow[]).map((e) => ({
+    const entries: PayrollEntryView[] = ((entriesRes.data ?? []) as unknown as EntryRow[]).map((e) => ({
       id: String(e.id),
       week_start: String(e.week_start).slice(0, 10),
       employee_id: e.employee_id ?? null,
       employee_name: e.employee_id ? names.get(e.employee_id) ?? "עובד שנמחק" : null,
+      payee_name: e.payee_name?.trim() || null,
       description: e.description,
       amount: Number(e.amount) || 0,
       source: e.source === "migrated_expense" ? "migrated_expense" : "manual",

@@ -5,6 +5,8 @@ import { T } from "@/lib/staff/labels";
 import type { MoneyTotals, MoneyWeek, PaymentSplit } from "@/lib/staff/owner/money";
 import type { ProductSales } from "@/lib/staff/owner/week-math";
 import { Card, EmptyState, Line, fmtDate, fmtWeek } from "../shared";
+import { useRouter } from "next/navigation";
+import { RemovedWeeks, WeekActionButtons, useWeekAction } from "./WeekActions";
 
 const MONTHS = ["ינואר", "פברואר", "מרץ", "אפריל", "מאי", "יוני", "יולי", "אוגוסט", "ספטמבר", "אוקטובר", "נובמבר", "דצמבר"];
 
@@ -109,11 +111,24 @@ export function BestSellers({ title, rows, empty }: { title: string; rows: Produ
 
 function weekStatus(w: MoneyWeek): string {
   if (w.isCurrent) return "השבוע (עד עכשיו)";
+  if (w.reopened) return "פתוח לעריכה";
   return w.closed ? "נסגר" : "עוד לא נסגר";
 }
 
 /** One row per week: cards on phones, a table from md up. */
-export function WeeksSummary({ weeks }: { weeks: MoneyWeek[] }) {
+export function WeeksSummary({
+  weeks,
+  removed = [],
+  onChanged,
+}: {
+  weeks: MoneyWeek[];
+  removed?: { weekStart: string; weekEnd: string }[];
+  onChanged: () => void;
+}) {
+  const { ask, dialog } = useWeekAction(onChanged);
+  const router = useRouter();
+  // "ערוך" opens the week edit page.
+  const edit = (weekStart: string) => router.push(`/staff/money/week/${weekStart}`);
   if (weeks.length === 0) return <EmptyState title="אין נתונים עדיין" />;
   return (
     <>
@@ -135,6 +150,11 @@ export function WeeksSummary({ weeks }: { weeks: MoneyWeek[] }) {
                 <span>הוצאות {formatILS(f.expenses.total)}</span>
                 <span>שכר {formatILS(f.payroll)}</span>
               </div>
+              {!w.isCurrent && (
+                <div className="mt-2 border-t pt-2">
+                  <WeekActionButtons week={w} ask={ask} onEdit={() => edit(w.weekStart)} />
+                </div>
+              )}
             </li>
           );
         })}
@@ -149,6 +169,9 @@ export function WeeksSummary({ weeks }: { weeks: MoneyWeek[] }) {
               <th className="py-2 text-start font-medium">הוצאות</th>
               <th className="py-2 text-start font-medium">שכר</th>
               <th className="py-2 text-start font-medium">רווח נקי</th>
+              <th className="py-2 text-start font-medium">
+                <span className="sr-only">פעולות</span>
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -170,12 +193,17 @@ export function WeeksSummary({ weeks }: { weeks: MoneyWeek[] }) {
                   <td className="py-2 tabular-nums">{formatILS(f.expenses.total)}</td>
                   <td className="py-2 tabular-nums">{formatILS(f.payroll)}</td>
                   <td className={cn("py-2 font-bold tabular-nums", netClass(f.netProfit))}>{formatILS(f.netProfit)}</td>
+                  <td className="py-2">
+                    <WeekActionButtons week={w} ask={ask} onEdit={() => edit(w.weekStart)} />
+                  </td>
                 </tr>
               );
             })}
           </tbody>
         </table>
       </Card>
+      <RemovedWeeks weeks={removed} ask={ask} />
+      {dialog}
     </>
   );
 }

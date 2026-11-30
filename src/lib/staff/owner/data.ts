@@ -124,16 +124,27 @@ export type BusinessWeekRow = {
   supplier_order_at: string;
   supplier_ordered_at: string | null;
   closed_at: string | null;
+  /** A closed week opened again for editing (migration 052). */
+  reopened_at?: string | null;
+  /** Left out of the money pages (migration 052). */
+  removed_at?: string | null;
+  /** Manual corrections from the week edit window (migration 052). */
+  revenue_adjust?: number | string | null;
+  supplier_adjust?: number | string | null;
+  expenses_adjust?: number | string | null;
+  adjust_note?: string | null;
 };
 
 export async function loadBusinessWeeks(admin: Admin, weekStarts: string[]): Promise<BusinessWeekRow[]> {
   if (weekStarts.length === 0) return [];
-  const { data, error } = await admin
-    .from("business_weeks")
-    .select("week_start, supplier_order_at, supplier_ordered_at, closed_at")
-    .in("week_start", weekStarts);
+  const run = (cols: string) => admin.from("business_weeks").select(cols).in("week_start", weekStarts);
+  // Newer columns step down one migration at a time (052 corrections, 052 reopen/remove, base).
+  const base = "week_start, supplier_order_at, supplier_ordered_at, closed_at";
+  let { data, error } = await run(`${base}, reopened_at, removed_at, revenue_adjust, supplier_adjust, expenses_adjust, adjust_note`);
+  if (error) ({ data, error } = await run(`${base}, reopened_at, removed_at`));
+  if (error) ({ data, error } = await run(base));
   if (error) fail("business_weeks", error);
-  return (data ?? []) as BusinessWeekRow[];
+  return (data ?? []) as unknown as BusinessWeekRow[];
 }
 
 export async function loadSupplierLines(
@@ -252,16 +263,17 @@ export async function loadPayContext(
     .select("employee_id, effective_week, pay_type, pay_rate, responsibility_pay")
     .order("effective_week", { ascending: true })
     .limit(20000);
-  let entriesQuery = admin
-    .from("payroll_entries")
-    .select("id, week_start, employee_id, description, amount")
-    .order("week_start", { ascending: true })
-    .limit(20000);
-  if (opts.employeeId) {
-    historyQuery = historyQuery.eq("employee_id", opts.employeeId);
-    entriesQuery = entriesQuery.eq("employee_id", opts.employeeId);
-  }
-  const [history, entries] = await Promise.all([historyQuery, entriesQuery]);
+  const entriesQuery = (cols: string) => {
+    const q = admin.from("payroll_entries").select(cols).order("week_start", { ascending: true }).limit(20000);
+    return opts.employeeId ? q.eq("employee_id", opts.employeeId) : q;
+  };
+  if (opts.employeeId) historyQuery = historyQuery.eq("employee_id", opts.employeeId);
+  let [history, entries] = await Promise.all([
+    historyQuery,
+    entriesQuery("id, week_start, employee_id, payee_name, description, amount"),
+  ]);
+  // payee_name comes with migration 052.
+  if (entries.error && /payee_name/.test(entries.error.message ?? "")) entries = await entriesQuery("id, week_start, employee_id, description, amount");
   const error = history.error ?? entries.error;
   if (error) {
     if (opts.strict && !isMissingTableError(error)) fail("pay history", error);
@@ -270,7 +282,7 @@ export async function loadPayContext(
   }
   return buildPayContext(
     (history.data ?? []) as Parameters<typeof buildPayContext>[0],
-    (entries.data ?? []) as Parameters<typeof buildPayContext>[1],
+    (entries.data ?? []) as unknown as Parameters<typeof buildPayContext>[1],
   );
 }
 

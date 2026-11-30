@@ -33,11 +33,49 @@ import {
 
 // ---------- Per-week report ----------
 
+/** Manual corrections of a week (the week edit window): added to the computed numbers, + or −. */
+export type WeekAdjust = { revenue: number; supplier: number; expenses: number; note: string | null };
+
+export function weekAdjust(bw: {
+  revenue_adjust?: number | string | null;
+  supplier_adjust?: number | string | null;
+  expenses_adjust?: number | string | null;
+  adjust_note?: string | null;
+} | undefined): WeekAdjust | null {
+  if (!bw) return null;
+  const a = {
+    revenue: round2(num(bw.revenue_adjust)),
+    supplier: round2(num(bw.supplier_adjust)),
+    expenses: round2(num(bw.expenses_adjust)),
+    note: bw.adjust_note?.trim() || null,
+  };
+  return a.revenue || a.supplier || a.expenses || a.note ? a : null;
+}
+
+/** The week's numbers with its corrections. The website/stalls split stays as computed. */
+export function applyWeekAdjust(f: WeekFinance, a: WeekAdjust | null): WeekFinance {
+  if (!a || (!a.revenue && !a.supplier && !a.expenses)) return f;
+  return {
+    ...f,
+    revenue: { ...f.revenue, total: round2(f.revenue.total + a.revenue) },
+    supplierCost: round2(f.supplierCost + a.supplier),
+    expenses: { ...f.expenses, total: round2(f.expenses.total + a.expenses) },
+    grossProfit: round2(f.grossProfit + a.revenue - a.supplier),
+    netProfit: round2(f.netProfit + a.revenue - a.supplier - a.expenses),
+  };
+}
+
 export type MoneyWeek = {
   weekStart: string;
   weekEnd: string;
   isCurrent: boolean;
   closed: boolean;
+  /** Closed once, then opened again for editing ("פתח לעריכה"). */
+  reopened: boolean;
+  /** Left out of the money pages ("מחק מהכסף"). */
+  removed: boolean;
+  /** Manual corrections, already included in `finance`. */
+  adjust: WeekAdjust | null;
   supplierOrdered: boolean;
   finance: WeekFinance;
   payrollSource: "live" | "snapshot";
@@ -58,7 +96,17 @@ export type MoneyInput = {
   employees: EmployeeRow[];
   shifts: ShiftRow[];
   payrollSnapshots: PayrollSnapshotRow[];
-  businessWeeks: { week_start: string; supplier_ordered_at: string | null; closed_at: string | null }[];
+  businessWeeks: {
+    week_start: string;
+    supplier_ordered_at: string | null;
+    closed_at: string | null;
+    reopened_at?: string | null;
+    removed_at?: string | null;
+    revenue_adjust?: number | string | null;
+    supplier_adjust?: number | string | null;
+    expenses_adjust?: number | string | null;
+    adjust_note?: string | null;
+  }[];
   supplierLines: (SupplierLineRow & { week_start: string })[];
   /** week_start → budget and allocations. */
   budgets?: Map<string, WeekBudget>;
@@ -132,7 +180,8 @@ export function buildMoneyReport(input: MoneyInput): MoneyWeek[] {
     // Parts marked ✗ on the payments page are not paid, so they are no cost at all.
     payrollLines = applyPayExclusions(payrollLines, week.weekStart, input.exclusions, input.ctx?.entries ?? []);
 
-    const finance = computeWeekFinance({
+    const adjust = weekAdjust(bw);
+    const computed = computeWeekFinance({
       weekStart: week.weekStart,
       orders: input.orders.filter((o) => inWindow(o.created_at, win)),
       products: input.products,
@@ -141,12 +190,16 @@ export function buildMoneyReport(input: MoneyInput): MoneyWeek[] {
       supplierLines: input.supplierLines.filter((l) => l.week_start === week.weekStart),
       supplierOrdered: Boolean(bw?.supplier_ordered_at),
     });
+    const finance = applyWeekAdjust(computed, adjust);
 
     return {
       weekStart: week.weekStart,
       weekEnd: week.weekEnd,
       isCurrent,
       closed,
+      reopened: !closed && Boolean(bw?.reopened_at),
+      removed: !isCurrent && Boolean(bw?.removed_at),
+      adjust,
       supplierOrdered: Boolean(bw?.supplier_ordered_at),
       finance,
       payrollSource,
@@ -261,8 +314,10 @@ export function monthKey(isoDate: string): string {
 
 export type MoneyOverview = {
   current: MoneyWeek | null;
-  /** The most recent weeks, newest first (for the weekly summary table). */
+  /** The most recent weeks, newest first (for the weekly summary table). Removed weeks are left out. */
   recent: MoneyWeek[];
+  /** Weeks removed from the money pages ("מחק מהכסף"), newest first, so they can be restored. */
+  removed: { weekStart: string; weekEnd: string }[];
   thisMonth: MoneyTotals & { month: string };
   allTime: MoneyTotals & { since: string | null };
   payments: { week: PaymentSplit; allTime: PaymentSplit };
@@ -279,13 +334,19 @@ export type MoneyOverviewInput = MoneyInput & {
 };
 
 export function buildMoneyOverview(input: MoneyOverviewInput): MoneyOverview {
-  const weeks = buildMoneyReport(input);
+  const report = buildMoneyReport(input);
+  // A removed week is not counted anywhere: not its totals, not its orders.
+  const removedWeeks = report.filter((w) => w.removed);
+  const weeks = report.filter((w) => !w.removed);
+  const removedWindows = removedWeeks.map((w) => weekWindow(businessWeekOf(w.weekStart, input.settings, input.now), input.settings));
   const current = weeks.find((w) => w.isCurrent) ?? null;
   const month = monthKey(israelDate(input.now));
   const curWin = weekWindow(input.current, input.settings);
   const oldest = businessWeekOf(addDays(input.current.weekStart, -7 * (Math.max(1, input.weeks) - 1)), input.settings, input.now);
   const allWin = { from: weekWindow(oldest, input.settings).from, to: curWin.to };
-  const allOrders = input.orders.filter((o) => inWindow(o.created_at, allWin));
+  const allOrders = input.orders.filter(
+    (o) => inWindow(o.created_at, allWin) && !removedWindows.some((win) => inWindow(o.created_at, win)),
+  );
   const top = input.topProducts ?? 5;
   const sales = productSales(allOrders, input.products);
 
@@ -295,6 +356,7 @@ export function buildMoneyOverview(input: MoneyOverviewInput): MoneyOverview {
     recent: weeks
       .slice(0, Math.max(1, input.recent))
       .filter((w) => w.isCurrent || !input.since || w.weekEnd >= input.since.slice(0, 10)),
+    removed: removedWeeks.map((w) => ({ weekStart: w.weekStart, weekEnd: w.weekEnd })),
     thisMonth: { ...sumWeeks(weeks.filter((w) => monthKey(w.weekStart) === month)), month },
     allTime: { ...sumWeeks(weeks), since: input.since ?? null },
     payments: {

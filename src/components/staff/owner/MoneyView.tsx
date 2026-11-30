@@ -97,7 +97,7 @@ export function MoneyView() {
                 </select>
               </label>
             </div>
-            <WeeksSummary weeks={data.recent} />
+            <WeeksSummary weeks={data.recent} removed={data.removed} onChanged={() => void reload()} />
           </section>
 
           <div className="flex flex-wrap gap-3 text-sm">

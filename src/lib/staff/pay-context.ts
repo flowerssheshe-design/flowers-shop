@@ -23,6 +23,8 @@ export type PayEntry = {
   week_start: string;
   /** null for old salary rows that were not tied to a specific employee. */
   employee_id: string | null;
+  /** Someone without an account: just a name (migration 052). */
+  payee_name?: string | null;
   description: string;
   amount: number;
 };
@@ -98,6 +100,7 @@ export function buildPayContext(
     id: string;
     week_start: string;
     employee_id: string | null;
+    payee_name?: string | null;
     description: string | null;
     amount: number | string | null;
   }[],
@@ -118,6 +121,7 @@ export function buildPayContext(
     id: String(e.id),
     week_start: String(e.week_start).slice(0, 10),
     employee_id: e.employee_id ?? null,
+    payee_name: e.payee_name?.trim() || null,
     description: String(e.description ?? ""),
     amount: num(e.amount) ?? 0,
   }));

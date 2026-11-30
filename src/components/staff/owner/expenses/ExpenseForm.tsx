@@ -56,11 +56,14 @@ export function ExpenseFormDialog({
   editing,
   onClose,
   onSubmit,
+  defaultDate,
 }: {
   open: boolean;
   editing: Expense | null;
   onClose: () => void;
   onSubmit: (payload: ExpensePayload) => Promise<void>;
+  /** The date a new expense starts with (default: today). */
+  defaultDate?: string;
 }) {
   const [form, setForm] = useState<Form>(empty);
   const [error, setError] = useState<string | null>(null);
@@ -79,9 +82,9 @@ export function ExpenseFormDialog({
             expense_date: editing.expense_date || todayISO(),
             is_active: editing.is_active !== false,
           }
-        : empty(),
+        : { ...empty(), ...(defaultDate ? { expense_date: defaultDate } : {}) },
     );
-  }, [open, editing]);
+  }, [open, editing, defaultDate]);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();

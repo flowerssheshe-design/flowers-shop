@@ -272,7 +272,8 @@ export function unassignedEntryLines(entries: PayEntry[], knownEmployeeIds: Set<
     .filter((x) => !x.employee_id || !knownEmployeeIds.has(x.employee_id))
     .map((x) => ({
       employee_id: "",
-      full_name: x.description || "תשלום",
+      // Someone without an account is shown by name; old salary rows by their description.
+      full_name: x.payee_name || x.description || "תשלום",
       role: PAY_ENTRY_ROLE,
       shifts: 0,
       hours: 0,

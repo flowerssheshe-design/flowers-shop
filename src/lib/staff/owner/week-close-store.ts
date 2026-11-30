@@ -1,7 +1,7 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getServerSettings } from "@/lib/settings-server";
-import { addDays } from "@/lib/staff/week";
+import { addDays, currentBusinessWeek } from "@/lib/staff/week";
 import {
   ensureBusinessWeek,
   loadBudgets,
@@ -14,9 +14,15 @@ import {
   loadShifts,
   loadSupplierLines,
 } from "./data";
-import { ensureWeekClosed, type OpenWeekRow, type WeekCloseResult, type WeekCloseStore } from "./week-close";
+import { WeekActionError, closeWeekByHand, ensureWeekClosed, type OpenWeekRow, type WeekCloseResult, type WeekCloseStore } from "./week-close";
 
 type Admin = ReturnType<typeof createAdminClient>;
+
+/** A column a newer migration adds is not there yet. */
+export function isMissingColumnError(err: { code?: string; message?: string } | null | undefined): boolean {
+  if (!err) return false;
+  return err.code === "42703" || err.code === "PGRST204" || /column .* does not exist|Could not find the '.*' column/i.test(err.message ?? "");
+}
 
 /** Inserts an archive row, dropping columns the live table doesn't have (same fallback as the old weekly reset). */
 async function insertArchiveRow(admin: Admin, payload: Record<string, unknown>): Promise<string> {
@@ -42,14 +48,30 @@ export function supabaseWeekCloseStore(admin: Admin): WeekCloseStore {
     ensureWeekRow: (weekStart, supplierOrderAt) => ensureBusinessWeek(admin, weekStart, supplierOrderAt),
 
     async openWeeksBefore(before) {
+      const run = (withReopen: boolean) => {
+        let q = admin
+          .from("business_weeks")
+          .select("week_start, archive_id, close_started_at, closed_at")
+          .is("closed_at", null)
+          .lt("week_start", before);
+        // A week reopened for editing is closed again only by hand (migration 052).
+        if (withReopen) q = q.is("reopened_at", null);
+        return q.order("week_start", { ascending: true });
+      };
+      let { data, error } = await run(true);
+      if (error && isMissingColumnError(error)) ({ data, error } = await run(false));
+      if (error) throw new Error(`business_weeks: ${error.message}`);
+      return (data ?? []) as OpenWeekRow[];
+    },
+
+    async weekRow(weekStart) {
       const { data, error } = await admin
         .from("business_weeks")
         .select("week_start, archive_id, close_started_at, closed_at")
-        .is("closed_at", null)
-        .lt("week_start", before)
-        .order("week_start", { ascending: true });
+        .eq("week_start", weekStart)
+        .maybeSingle();
       if (error) throw new Error(`business_weeks: ${error.message}`);
-      return (data ?? []) as OpenWeekRow[];
+      return (data as OpenWeekRow | null) ?? null;
     },
 
     async claim(weekStart, now, staleBefore) {
@@ -69,10 +91,9 @@ export function supabaseWeekCloseStore(admin: Admin): WeekCloseStore {
     },
 
     async finish(weekStart, archiveId, now) {
-      const { error } = await admin
-        .from("business_weeks")
-        .update({ closed_at: now.toISOString(), archive_id: archiveId, close_started_at: null })
-        .eq("week_start", weekStart);
+      const base = { closed_at: now.toISOString(), archive_id: archiveId, close_started_at: null };
+      let { error } = await admin.from("business_weeks").update({ ...base, reopened_at: null }).eq("week_start", weekStart);
+      if (error && isMissingColumnError(error)) ({ error } = await admin.from("business_weeks").update(base).eq("week_start", weekStart));
       if (error) throw new Error(`business_weeks: ${error.message}`);
     },
 
@@ -146,4 +167,59 @@ export async function runWeekClose(now: Date = new Date()): Promise<WeekCloseRes
   const admin = createAdminClient();
   const settings = await getServerSettings();
   return ensureWeekClosed(supabaseWeekCloseStore(admin), settings, now);
+}
+
+/** "סגור שוב": closes a week that was reopened for editing. */
+export async function runCloseWeekByHand(weekStart: string, now: Date = new Date()): Promise<void> {
+  const admin = createAdminClient();
+  const settings = await getServerSettings();
+  await closeWeekByHand(supabaseWeekCloseStore(admin), weekStart, settings, now);
+}
+
+/**
+ * "פתח לעריכה": a closed week becomes open again. Its pay snapshots and its
+ * archive row are dropped (while open, pay is computed live from the
+ * schedule, like any open week), and closing it again writes fresh ones.
+ * The automatic close leaves it open until it is closed by hand.
+ */
+export async function reopenWeek(weekStart: string, now: Date = new Date()): Promise<void> {
+  const admin = createAdminClient();
+  const settings = await getServerSettings();
+  if (weekStart >= currentBusinessWeek(settings, now).weekStart) throw new WeekActionError("השבוע הנוכחי עוד פתוח.");
+  const { data: row, error } = await admin
+    .from("business_weeks")
+    .select("week_start, archive_id, closed_at")
+    .eq("week_start", weekStart)
+    .maybeSingle();
+  if (error) throw new Error(`business_weeks: ${error.message}`);
+  if (!row) throw new WeekActionError("השבוע לא נמצא.");
+  const r = row as { archive_id: string | null; closed_at: string | null };
+  if (!r.closed_at) return;
+
+  const upd = await admin
+    .from("business_weeks")
+    .update({ closed_at: null, close_started_at: null, archive_id: null, reopened_at: now.toISOString() })
+    .eq("week_start", weekStart);
+  if (upd.error) {
+    if (isMissingColumnError(upd.error)) throw new WeekActionError("צריך להריץ את מיגרציה 052 כדי לפתוח שבוע לעריכה.");
+    throw new Error(`business_weeks: ${upd.error.message}`);
+  }
+  const pw = await admin.from("payroll_weeks").delete().eq("week_start", weekStart);
+  if (pw.error) throw new Error(`payroll_weeks: ${pw.error.message}`);
+  if (r.archive_id) await admin.from("weekly_archives").delete().eq("id", r.archive_id);
+}
+
+/** "מחק מהכסף" / "החזר": the week is left out of (or back in) the money pages. Nothing else is deleted. */
+export async function setWeekRemoved(weekStart: string, removed: boolean, now: Date = new Date()): Promise<void> {
+  const admin = createAdminClient();
+  const { data, error } = await admin
+    .from("business_weeks")
+    .update({ removed_at: removed ? now.toISOString() : null })
+    .eq("week_start", weekStart)
+    .select("week_start");
+  if (error) {
+    if (isMissingColumnError(error)) throw new WeekActionError("צריך להריץ את מיגרציה 052 כדי למחוק שבוע מהכסף.");
+    throw new Error(`business_weeks: ${error.message}`);
+  }
+  if (!data || data.length === 0) throw new WeekActionError("השבוע לא נמצא.");
 }
