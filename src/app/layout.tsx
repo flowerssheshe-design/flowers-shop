@@ -13,7 +13,11 @@ export const metadata: Metadata = {
     "זרים וסידורי פרחים לכבוד שבת קודש. הזמנה מראש, משלוח עד הבית, והנחת לקוח קבוע אוטומטית.",
   manifest: "/manifest.webmanifest",
   icons: {
-    icon: [{ url: "/icon-192.png", sizes: "192x192", type: "image/png" }],
+    icon: [
+      { url: "/icon.svg", type: "image/svg+xml" },
+      { url: "/favicon-32.png", sizes: "32x32", type: "image/png" },
+      { url: "/icon-192.png", sizes: "192x192", type: "image/png" },
+    ],
     apple: [{ url: "/apple-touch-icon.png", sizes: "180x180" }],
   },
   appleWebApp: {

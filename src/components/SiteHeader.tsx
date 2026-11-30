@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { LogOut, Menu, ShoppingBag } from "lucide-react";
@@ -63,6 +64,16 @@ export function SiteHeader({ cartCount, onCartClick, user, hasSubmittedOrder }: 
           className="flex items-center justify-center gap-3 text-center"
           aria-label="לתת מהלב - פרחים בכל שישי"
         >
+          <Image
+            src="/lev-mark.svg"
+            alt=""
+            aria-hidden="true"
+            width={56}
+            height={56}
+            unoptimized
+            priority
+            className="hidden h-11 w-11 shrink-0 sm:block md:h-14 md:w-14"
+          />
           <span className="leading-tight">
             <span className="brand-serif inline-flex items-baseline text-[2.5rem] font-extrabold tracking-tight text-primary sm:text-[3rem] md:text-[3.5rem]">
               לתת מהלב
