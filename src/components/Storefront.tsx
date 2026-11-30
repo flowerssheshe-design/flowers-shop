@@ -446,7 +446,13 @@ export function Storefront({
       />
 
       {/* Store / Products (short intro so the first bouquet shows right away) */}
-      <section id="store" className="container scroll-mt-32 pb-10 pt-5 sm:pt-8">
+      {/* On phones the floating stall notice sits where the title is: leave room under it while it shows. */}
+      <section
+        id="store"
+        className={`container scroll-mt-32 pb-10 sm:pt-8 ${
+          showStallToast && !storeModeLoading ? "pt-[7.75rem]" : "pt-5"
+        }`}
+      >
         <div className="mb-5 text-center">
           <h1 className="brand-serif text-2xl font-bold leading-tight text-primary sm:text-3xl">
             זרים לכבוד שבת קודש
