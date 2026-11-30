@@ -5,6 +5,7 @@ import { SUPABASE_CONFIGURED } from "@/lib/constants";
 import { REF_COOKIE, cleanReferrer, isTrackedPath } from "@/lib/staff/marketing/tracking";
 import { readCookie, resolveActiveLinkId } from "@/lib/staff/marketing/ref-server";
 import { isMissingSchema } from "@/lib/staff/marketing/data";
+import { isOwnVisit } from "@/lib/staff/marketing/own-visit";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -29,6 +30,11 @@ export async function POST(request: Request) {
 
     // Never count staff / back-office pages.
     if (landing_path && !isTrackedPath(landing_path)) {
+      return NextResponse.json({ ok: true }, { status: 200 });
+    }
+    // Only real customers: not the local dev server, and not our own team
+    // checking the site while logged in to the staff area.
+    if (isOwnVisit(request)) {
       return NextResponse.json({ ok: true }, { status: 200 });
     }
 
