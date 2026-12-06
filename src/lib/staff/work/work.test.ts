@@ -64,7 +64,7 @@ describe("Bit / cash split", () => {
       { status: "completed", total_amount: 30, payment_method: "bit", items: [{ qty: 1 }] },
       { status: "cancelled", total_amount: 999, payment_method: "cash", items: [{ qty: 9 }] },
     ]);
-    expect(s).toEqual({ count: 3, total: 150.5, bit: 100.5, cash: 50, other: 0, units: 4 });
+    expect(s).toEqual({ count: 3, total: 150.5, bit: 100.5, cash: 50, paybox: 0, other: 0, units: 4 });
   });
 
   it("puts unknown methods under other", () => {
@@ -74,7 +74,7 @@ describe("Bit / cash split", () => {
   });
 
   it("is all zero for no sales", () => {
-    expect(summarizeSales([])).toEqual({ count: 0, total: 0, bit: 0, cash: 0, other: 0, units: 0 });
+    expect(summarizeSales([])).toEqual({ count: 0, total: 0, bit: 0, cash: 0, paybox: 0, other: 0, units: 0 });
   });
 });
 

@@ -14,7 +14,7 @@ export type StallSale = {
   created_at: string;
   items: { productId: string; title: string; qty: number; price: number }[];
   total_amount: number;
-  payment_method: "cash" | "bit" | null;
+  payment_method: "cash" | "bit" | "paybox" | null;
   status: string;
   sold_by: string | null;
 };

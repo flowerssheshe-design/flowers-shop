@@ -113,6 +113,45 @@ export async function stallAdjust(
   return data === null || data === undefined ? null : Number(data);
 }
 
+/**
+ * Takes up to `qty` units off a stall's stock and returns how many it took
+ * (never below zero). The stall never blocks a sale: the rest is "beyond the list".
+ */
+export async function stallTakeUpTo(admin: Admin, stallId: string, productId: string, qty: number): Promise<number> {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const { data, error } = await admin
+      .from("stall_inventory")
+      .select("stock")
+      .eq("stall_id", stallId)
+      .eq("product_id", productId)
+      .maybeSingle();
+    if (error) throw error;
+    const take = Math.min(qty, Math.max(0, Number(data?.stock) || 0));
+    if (take <= 0) return 0;
+    // Null = someone else took stock in between; read again.
+    if ((await stallAdjust(admin, stallId, productId, -take)) !== null) return take;
+  }
+  return 0;
+}
+
+/** Same for the general stock (`inventory.live_stock_count`). */
+export async function generalTakeUpTo(admin: Admin, productId: string, qty: number): Promise<number> {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const { data, error } = await admin
+      .from("inventory")
+      .select("live_stock_count")
+      .eq("product_id", productId)
+      .maybeSingle();
+    if (error) throw error;
+    const take = Math.min(qty, Math.max(0, Number(data?.live_stock_count) || 0));
+    if (take <= 0) return 0;
+    const { data: after, error: decErr } = await admin.rpc("decrement_inventory", { p_product_id: productId, p_qty: take });
+    if (decErr) throw decErr;
+    if (after !== null && after !== undefined) return take;
+  }
+  return 0;
+}
+
 export const NO_STALL_ACCESS = "לא שובצת לדוכן הזה השבוע";
 
 /** The stalls sell on Friday only (Israel time, from Friday morning). */

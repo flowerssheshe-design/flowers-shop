@@ -14,13 +14,15 @@ import { ChecklistCard } from "./ChecklistCard";
 import { NewPickupAlert } from "./NewPickupAlert";
 import { StallPushToggle } from "./StallPushToggle";
 import { PickupOrders } from "./PickupOrders";
-import { SaleDialog } from "./SaleDialog";
+import { SaleDialog, type JustSold } from "./SaleDialog";
 import { WriteOffDialog } from "./WriteOffDialog";
 import { Card, EmptyBlock, ErrorBlock, LoadingBlock, NoticeBlock, RefreshButton, Stat } from "./common";
 import type { StallData, StallProduct, StallSale } from "./stall-types";
 
 // Often enough that a new pickup order pops up within seconds.
 const POLL_MS = 10_000;
+// How long the "נרשם · ביטול" bar stays after a sale.
+const UNDO_BAR_MS = 8_000;
 
 /** "YYYY-MM-DD" (Israel) is a Friday: new-order popups are for Friday only. */
 function isFridayToday(date: string | undefined): boolean {
@@ -48,6 +50,13 @@ export function StallView({ meId }: { meId: string }) {
   const [bitOpen, setBitOpen] = useState(false);
   const [undoing, setUndoing] = useState<string | null>(null);
   const [togglingOpen, setTogglingOpen] = useState(false);
+  const [justSold, setJustSold] = useState<JustSold | null>(null);
+
+  useEffect(() => {
+    if (!justSold) return;
+    const t = window.setTimeout(() => setJustSold(null), UNDO_BAR_MS);
+    return () => window.clearTimeout(t);
+  }, [justSold]);
 
   useEffect(() => {
     setStallId(readStoredStall());
@@ -72,10 +81,24 @@ export function StallView({ meId }: { meId: string }) {
     }
   }
 
-  const products = useMemo(
-    () => [...(data?.products ?? [])].sort((a, b) => Number(b.stock > 0) - Number(a.stock > 0)),
-    [data?.products],
-  );
+  // Always in the same order: the seller finds a bouquet by its place, and
+  // never sees stock numbers.
+  const products = useMemo(() => data?.products ?? [], [data?.products]);
+
+  /** The undo right after a sale: no question, the bar itself is the check. */
+  async function undoJustSold(sold: JustSold) {
+    setJustSold(null);
+    setUndoing(sold.orderId);
+    try {
+      await api(`/api/staff/stall/sales/${sold.orderId}/cancel`, { method: "POST" });
+      toast({ title: W.saleUndone, variant: "success" });
+      void reload(true);
+    } catch (e) {
+      toast({ title: e instanceof Error ? e.message : T.saveError, variant: "error" });
+    } finally {
+      setUndoing(null);
+    }
+  }
 
   async function undoSale(sale: StallSale) {
     if (!window.confirm(`${W.undoConfirm}\n${formatILS(sale.total_amount)}`)) return;
@@ -123,7 +146,7 @@ export function StallView({ meId }: { meId: string }) {
   }
 
   const stall = data.stall;
-  const summary = data.summary ?? { count: 0, total: 0, bit: 0, cash: 0, other: 0, units: 0 };
+  const summary = data.summary ?? { count: 0, total: 0, bit: 0, cash: 0, paybox: 0, other: 0, units: 0 };
   const sales = data.sales ?? [];
   const pickups = data.pickupOrders ?? [];
   const waitingPickups = pickups.filter((o) => o.status !== "completed").length;
@@ -215,14 +238,13 @@ export function StallView({ meId }: { meId: string }) {
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               <Stat label={W.salesCount} value={summary.count} hint={`${summary.units} ${T.products}`} />
               <Stat label={T.total} value={formatILS(summary.total)} />
-              <Stat label={T.bit} value={formatILS(summary.bit)} />
+              <Stat label="ביט / פייבוקס" value={formatILS(summary.bit + (summary.paybox ?? 0))} />
               <Stat label={T.cash} value={formatILS(summary.cash)} />
             </div>
           </Card>
 
           <Card
-            title={W.stockLive}
-            description={W.autoRefresh}
+            title={W.forSale}
             actions={
               <Button variant="outline" className="h-11" onClick={() => setWriteOffOpen(true)}>
                 <Trash2 className="h-4 w-4" aria-hidden="true" />
@@ -240,26 +262,20 @@ export function StallView({ meId }: { meId: string }) {
             ) : (
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                 {products.map((p) => {
-                  const out = p.stock <= 0;
                   const closed = data.canSell === false;
                   return (
                     <button
                       key={p.id}
                       type="button"
                       onClick={() => setSelling(p)}
-                      disabled={out || closed}
+                      disabled={closed}
                       className={cn(
                         "flex min-h-[96px] flex-col justify-between rounded-lg border p-3 text-start transition",
-                        out || closed ? "cursor-not-allowed bg-muted/50 opacity-60" : "bg-background hover:border-primary active:bg-primary/5",
+                        closed ? "cursor-not-allowed bg-muted/50 opacity-60" : "bg-background hover:border-primary active:bg-primary/5",
                       )}
                     >
-                      <span className="line-clamp-2 text-sm font-semibold">{p.title}</span>
-                      <span className="mt-2 flex items-end justify-between gap-1">
-                        <span className={cn("text-2xl font-bold tabular-nums", out && "text-destructive")}>
-                          {out ? W.outOfStock : p.stock}
-                        </span>
-                        <span className="text-xs text-muted-foreground">{formatILS(p.price_standard)}</span>
-                      </span>
+                      <span className="line-clamp-2 text-base font-semibold">{p.title}</span>
+                      <span className="mt-2 text-xl font-bold tabular-nums">{formatILS(p.price_standard)}</span>
                     </button>
                   );
                 })}
@@ -281,7 +297,7 @@ export function StallView({ meId }: { meId: string }) {
                           {(s.items ?? []).map((it) => `${it.title} × ${it.qty}`).join(", ")}
                         </p>
                         <p className="text-xs text-muted-foreground">
-                          {formatTime(s.created_at)} · {s.payment_method === "bit" ? T.bit : T.cash}
+                          {formatTime(s.created_at)} · {s.payment_method === "bit" ? T.bit : s.payment_method === "paybox" ? "פייבוקס" : T.cash}
                           {s.sold_by === meId ? " · אני" : ""}
                           {cancelled ? ` · ${T.status.cancelled}` : ""}
                         </p>
@@ -362,8 +378,30 @@ export function StallView({ meId }: { meId: string }) {
         stallName={stall.name}
         bit={data.bit}
         onClose={() => setSelling(null)}
-        onSold={() => void reload(true)}
+        onSold={(sold) => {
+          setJustSold(sold);
+          void reload(true);
+        }}
       />
+      {justSold && (
+        <div
+          role="status"
+          className="fixed inset-x-3 bottom-4 z-50 mx-auto flex max-w-md items-center gap-3 rounded-lg bg-emerald-700 px-4 py-3 text-white shadow-lg"
+        >
+          <span className="min-w-0 flex-1 text-sm">
+            <span className="font-bold">{W.saleRecorded}:</span> {justSold.text}
+          </span>
+          <Button
+            variant="outline"
+            className="h-11 shrink-0 border-white bg-transparent text-white hover:bg-white/10 hover:text-white"
+            onClick={() => void undoJustSold(justSold)}
+            disabled={undoing === justSold.orderId}
+          >
+            <Undo2 className="h-4 w-4" aria-hidden="true" />
+            ביטול
+          </Button>
+        </div>
+      )}
       <WriteOffDialog
         open={writeOffOpen}
         products={products}

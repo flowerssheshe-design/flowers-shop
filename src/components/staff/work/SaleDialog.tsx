@@ -13,7 +13,16 @@ import { BitPayModal } from "./BitPayModal";
 import { QtyStepper } from "./QtyStepper";
 import type { StallProduct } from "./stall-types";
 
-/** Sell one product: quantity, price (defaults to the regular price), then cash or Bit. */
+type Method = "cash" | "bit" | "paybox";
+
+/** What was just sold, for the "נרשם · ביטול" bar. */
+export type JustSold = { orderId: string; text: string };
+
+/**
+ * Sell one product: quantity, price (defaults to the regular price; type the
+ * real price for an end-of-day discount), then cash, Bit or PayBox.
+ * No stock numbers and never blocked: if the bouquet is in hand, it is sold.
+ */
 export function SaleDialog({
   product,
   stallId,
@@ -25,14 +34,14 @@ export function SaleDialog({
   product: StallProduct | null;
   stallId: string;
   onClose: () => void;
-  onSold: () => void;
+  onSold: (sold: JustSold) => void;
   bit: { number: string; qr_url: string; group_url?: string };
   stallName: string;
 }) {
   const { toast } = useToast();
   const [qty, setQty] = useState(1);
   const [price, setPrice] = useState("");
-  const [saving, setSaving] = useState<"cash" | "bit" | null>(null);
+  const [saving, setSaving] = useState<Method | null>(null);
   const [showBit, setShowBit] = useState(false);
 
   useEffect(() => {
@@ -49,13 +58,13 @@ export function SaleDialog({
   const unitPrice = Number(price);
   const priceValid = price.trim() !== "" && Number.isFinite(unitPrice) && unitPrice >= 0 && unitPrice <= 10000;
   const total = priceValid ? computeSaleTotal([{ qty, unit_price: unitPrice }]) : 0;
-  const canSell = priceValid && qty >= 1 && qty <= product.stock && !saving;
+  const canSell = priceValid && qty >= 1 && !saving;
 
-  async function sell(method: "cash" | "bit") {
+  async function sell(method: Method) {
     if (!product || !canSell) return;
     setSaving(method);
     try {
-      await api("/api/staff/stall/sale", {
+      const res = await api<{ order: { id: string }; duplicate?: boolean }>("/api/staff/stall/sale", {
         method: "POST",
         json: {
           stall_id: stallId,
@@ -63,8 +72,8 @@ export function SaleDialog({
           items: [{ product_id: product.id, qty, unit_price: unitPrice }],
         },
       });
-      toast({ title: W.saleSaved, description: `${product.title} × ${qty} · ${formatILS(total)}`, variant: "success" });
-      onSold();
+      if (res.duplicate) toast({ title: W.saleAlreadySaved, variant: "success" });
+      onSold({ orderId: String(res.order.id), text: `${product.title} × ${qty} · ${formatILS(total)}` });
       onClose();
     } catch (e) {
       toast({ title: e instanceof Error ? e.message : W.saleSaved, variant: "error" });
@@ -83,15 +92,13 @@ export function SaleDialog({
           <DialogTitle>
             {W.sell}: {product.title}
           </DialogTitle>
-          <p className="text-sm text-muted-foreground">
-            {W.stockLive}: {product.stock}
-          </p>
+          <p className="text-sm text-muted-foreground">{formatILS(product.price_standard)}</p>
         </DialogHeader>
 
         <div className="space-y-5 p-4">
           <div className="space-y-2">
             <p className="text-sm font-medium">{W.qty}</p>
-            <QtyStepper value={qty} onChange={setQty} min={1} max={Math.max(1, product.stock)} label={W.qty} />
+            <QtyStepper value={qty} onChange={setQty} min={1} max={50} label={W.qty} />
           </div>
 
           <div className="space-y-2">
@@ -133,18 +140,26 @@ export function SaleDialog({
             {W.showBit}
           </Button>
 
-          <div className="grid grid-cols-2 gap-3">
-            <Button className="h-16 text-base" onClick={() => void sell("cash")} disabled={!canSell}>
+          <div className="grid grid-cols-3 gap-2">
+            <Button className="h-16 flex-col gap-1 text-sm" onClick={() => void sell("cash")} disabled={!canSell}>
               <Banknote className="h-5 w-5" aria-hidden="true" />
               {saving === "cash" ? "שומר…" : W.payCash}
             </Button>
             <Button
-              className="h-16 bg-[#00a3a9] text-base text-white hover:bg-[#00a3a9]/90"
+              className="h-16 flex-col gap-1 bg-[#00a3a9] text-sm text-white hover:bg-[#00a3a9]/90"
               onClick={() => void sell("bit")}
               disabled={!canSell}
             >
               <Smartphone className="h-5 w-5" aria-hidden="true" />
               {saving === "bit" ? "שומר…" : W.payBit}
+            </Button>
+            <Button
+              className="h-16 flex-col gap-1 bg-[#2c3e8f] text-sm text-white hover:bg-[#2c3e8f]/90"
+              onClick={() => void sell("paybox")}
+              disabled={!canSell}
+            >
+              <Smartphone className="h-5 w-5" aria-hidden="true" />
+              {saving === "paybox" ? "שומר…" : W.payPaybox}
             </Button>
           </div>
         </div>

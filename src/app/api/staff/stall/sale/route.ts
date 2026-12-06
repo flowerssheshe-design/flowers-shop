@@ -1,7 +1,14 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireStaff } from "@/lib/staff/guard";
-import { buildStallOrderItems, computeSaleTotal, qtyByProduct } from "@/lib/staff/work/sales";
+import {
+  allocateTaken,
+  buildStallOrderItems,
+  computeSaleTotal,
+  DUPLICATE_SALE_SECONDS,
+  findDuplicateSale,
+  qtyByProduct,
+} from "@/lib/staff/work/sales";
 import { runWithRollback, StepError, type Step } from "@/lib/staff/work/rollback";
 import {
   checkStall,
@@ -10,9 +17,19 @@ import {
   parseBody,
   SALES_CLOSED,
   canSellNow,
+  generalTakeUpTo,
   stallAdjust,
+  stallTakeUpTo,
   workContext,
 } from "@/lib/staff/work/server";
+
+type RecentSale = {
+  id: string;
+  created_at: string;
+  items: { productId: string; qty: number; price: number }[] | null;
+  payment_method: string | null;
+  status: string | null;
+};
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -20,7 +37,7 @@ export const revalidate = 0;
 
 const Body = z.object({
   stall_id: z.string().uuid(),
-  payment_method: z.enum(["cash", "bit"]),
+  payment_method: z.enum(["cash", "bit", "paybox"]),
   items: z
     .array(
       z.object({
@@ -34,8 +51,11 @@ const Body = z.object({
 });
 
 /**
- * Records a stall sale: takes the stock off this stall (atomic, never below
- * zero) and saves a completed 'stall' order with the actual prices.
+ * Records a stall sale and saves a completed 'stall' order with the actual
+ * prices. Never refused for stock: it takes what the stall's list has (atomic,
+ * never below zero) and the rest counts as sold beyond the list.
+ * An identical sale from the same seller a few seconds earlier is a double tap:
+ * the earlier one is returned instead of saving it twice.
  * If any step fails, everything already applied is undone.
  */
 export async function POST(req: Request) {
@@ -68,31 +88,44 @@ export async function POST(req: Request) {
     let orderId: string | null = null;
     let order: unknown = null;
 
+    // A double tap (or a retry after a slow network) sends the same sale twice:
+    // the same seller, stall, method and flowers within a few seconds.
+    const since = new Date(now.getTime() - DUPLICATE_SALE_SECONDS * 1000).toISOString();
+    const { data: recent } = await admin
+      .from("orders")
+      .select("id, created_at, items, total_amount, payment_method, status, sold_by")
+      .eq("order_type", "stall")
+      .eq("stall_id", stall.id)
+      .eq("sold_by", me.id)
+      .gte("created_at", since)
+      .order("created_at", { ascending: false })
+      .limit(5);
+    const dup = findDuplicateSale((recent ?? []) as RecentSale[], payment_method, items, now);
+    if (dup) return NextResponse.json({ order: dup, duplicate: true }, { status: 200 });
+
+    // The stall never blocks a sale: take what the lists say is there, and
+    // whatever is beyond that is recorded quietly as "beyond the list".
+    const fromStall = new Map<string, number>();
+    const fromGeneral = new Map<string, number>();
     const steps: Step[] = [];
     for (const [productId, qty] of Array.from(qtyByProduct(items).entries())) {
       steps.push({
         run: async () => {
-          const after = await stallAdjust(admin, stall.id, productId, -qty);
-          if (after === null) {
-            const title = productMap.get(productId)?.title ?? "";
-            throw new StepError(`"${title}" אזל בדוכן או שאין מספיק במלאי`, 409);
-          }
+          fromStall.set(productId, await stallTakeUpTo(admin, stall.id, productId, qty));
         },
         undo: async () => {
-          await stallAdjust(admin, stall.id, productId, qty);
+          const took = fromStall.get(productId) ?? 0;
+          if (took > 0) await stallAdjust(admin, stall.id, productId, took);
         },
       });
       // The general stock includes what is at the stalls, so a stall sale comes off it too.
       steps.push({
         run: async () => {
-          const { data: after, error } = await admin.rpc("decrement_inventory", { p_product_id: productId, p_qty: qty });
-          if (error || after === null || after === undefined) {
-            const title = productMap.get(productId)?.title ?? "";
-            throw new StepError(`"${title}" אזל במלאי הכללי`, 409);
-          }
+          fromGeneral.set(productId, await generalTakeUpTo(admin, productId, qty));
         },
         undo: async () => {
-          await admin.rpc("increment_inventory", { p_product_id: productId, p_qty: qty });
+          const took = fromGeneral.get(productId) ?? 0;
+          if (took > 0) await admin.rpc("increment_inventory", { p_product_id: productId, p_qty: took });
         },
       });
     }
@@ -104,7 +137,7 @@ export async function POST(req: Request) {
             customer_name: "לקוח דוכן",
             customer_phone: "",
             delivery_address: null,
-            items,
+            items: allocateTaken(allocateTaken(items, fromStall, "from_stall"), fromGeneral, "from_general"),
             total_amount: total,
             delivery_type: "pickup",
             fulfillment_type: "pickup",
@@ -116,7 +149,8 @@ export async function POST(req: Request) {
             order_type: "stall",
             stall_id: stall.id,
             sold_by: me.id,
-            // Came off the stall's stock and the general stock (see the steps above).
+            // Came off the stall's stock and the general stock, as far as they went
+            // (each item says how much: from_stall / from_general).
             inventory_deducted: true,
           })
           .select("id, created_at, items, total_amount, payment_method, status, sold_by")

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireStaff } from "@/lib/staff/guard";
 import { israelDate } from "@/lib/staff/week";
-import { qtyByProduct } from "@/lib/staff/work/sales";
+import { returnByProduct } from "@/lib/staff/work/sales";
 import { checkStall, jsonError, NO_STALL_ACCESS, stallAdjust, workContext } from "@/lib/staff/work/server";
 
 export const runtime = "nodejs";
@@ -43,16 +43,21 @@ export async function POST(_req: Request, ctx: { params: Promise<{ id: string }>
     if (updErr) return jsonError("ביטול המכירה נכשל. נסו שוב.", 500);
     if (!updated || updated.length === 0) return jsonError("המכירה כבר בוטלה", 409);
 
-    const items = (order.items ?? []) as { productId: string; qty: number }[];
-    for (const [productId, qty] of Array.from(qtyByProduct(items).entries())) {
+    const items = (order.items ?? []) as { productId: string; qty: number; from_stall?: number; from_general?: number }[];
+    // Give back only what really came off each stock (a sale beyond the list took less).
+    const toStall = returnByProduct(items, "from_stall");
+    const toGeneral = returnByProduct(items, "from_general");
+    for (const productId of Array.from(new Set([...Array.from(toStall.keys()), ...Array.from(toGeneral.keys())]))) {
       try {
-        await stallAdjust(admin, stall.id, productId, qty);
+        const qty = toStall.get(productId) ?? 0;
+        if (qty > 0) await stallAdjust(admin, stall.id, productId, qty);
         // Newer sales also came off the general stock.
-        if (order.inventory_deducted === true) {
-          await admin.rpc("increment_inventory", { p_product_id: productId, p_qty: qty });
+        const general = toGeneral.get(productId) ?? 0;
+        if (order.inventory_deducted === true && general > 0) {
+          await admin.rpc("increment_inventory", { p_product_id: productId, p_qty: general });
         }
       } catch (e) {
-        console.error("restoring stall stock failed:", { orderId: id, productId, qty, e });
+        console.error("restoring stall stock failed:", { orderId: id, productId, e });
       }
     }
     return NextResponse.json({ ok: true });
