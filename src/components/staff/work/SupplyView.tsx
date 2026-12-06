@@ -1,15 +1,16 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, MapPin, Truck, Users } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { useEffect, useRef, useState } from "react";
+import { Check } from "lucide-react";
 import { useToast } from "@/components/ui/toaster";
 import { cn, formatILS } from "@/lib/utils";
 import { T } from "@/lib/staff/labels";
 import { W } from "@/lib/staff/work/labels";
 import { api, useStaffData } from "@/lib/staff/work/client";
 import { SupplyReceipts, type ReceiptLine } from "./SupplyReceipts";
-import { Card, EmptyBlock, ErrorBlock, LoadingBlock, NoticeBlock, RefreshButton } from "./common";
+import { DriverArrivals } from "./DriverArrivals";
+import { DropList } from "./DropList";
+import { Card, EmptyBlock, ErrorBlock, LoadingBlock, RefreshButton } from "./common";
 
 type SupplyData = {
   /** The Friday the stalls work this week. */
@@ -23,7 +24,17 @@ type SupplyData = {
   stalls: { id: string; name: string; location: string | null }[];
   scheduled: Record<string, { name: string; start_time: string; end_time: string }[]>;
   distributedToday: Record<string, Record<string, number>>;
+  /** Supplier prices and the full "what arrived" form are the owner's only. */
+  isOwner?: boolean;
+  reserved?: Record<string, Record<string, number>>;
+  drops?: Record<string, { qty: Record<string, number>; at: string; by: string | null }>;
 };
+
+/** "YYYY-MM-DD" (Israel) is today, Israel time. */
+function isToday(date: string | undefined): boolean {
+  if (!date) return false;
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jerusalem" }).format(new Date()) === date;
+}
 
 type Tab = "pickup" | "receipts" | "stalls";
 
@@ -167,78 +178,6 @@ function PickupList({ data, onChanged }: { data: SupplyData; onChanged: () => vo
   );
 }
 
-/** What each stall gets on Friday (split on the stock page). Read-only. */
-function DistributionReadOnly({ data }: { data: SupplyData }) {
-  const titleOf = useMemo(() => new Map(data.products.map((p) => [p.id, p.title])), [data.products]);
-  const stalls = data.stalls.map((s) => {
-    const items = Object.entries(data.distributedToday[s.id] ?? {})
-      .filter(([, n]) => n > 0)
-      .map(([pid, n]) => ({ product_id: pid, title: titleOf.get(pid) ?? "זר", qty: n }))
-      .sort((a, b) => a.title.localeCompare(b.title, "he"));
-    return { ...s, items, total: items.reduce((t, i) => t + i.qty, 0), people: data.scheduled[s.id] ?? [] };
-  });
-  const decided = stalls.some((s) => s.total > 0);
-
-  if (data.stalls.length === 0) return <EmptyBlock text={W.noActiveStalls} />;
-
-  return (
-    <div className="space-y-4">
-      {data.canManage && (
-        <a href="/staff/stalls" className="block rounded-lg border border-primary/30 bg-primary/5 p-3 text-sm font-medium text-primary">
-          את החלוקה לדוכנים משנים בניהול דוכנים ←
-        </a>
-      )}
-      {!decided && <NoticeBlock text="עוד לא נקבע כמה זרים יוצאים לכל דוכן בשישי" icon={<Truck className="h-8 w-8 text-muted-foreground" aria-hidden="true" />} />}
-      {stalls.map((s) => (
-        <Card key={s.id} title={<span className="text-xl">{s.name}</span>}>
-          {s.location && (
-            <p className="flex items-center gap-1.5 text-base text-muted-foreground">
-              <MapPin className="h-5 w-5 shrink-0" aria-hidden="true" />
-              {s.location}
-            </p>
-          )}
-          <div className="mt-2 rounded-lg bg-muted p-3 text-base">
-            <p className="flex items-center gap-1.5 font-medium">
-              <Users className="h-5 w-5" aria-hidden="true" />
-              {W.scheduledToday}
-            </p>
-            {s.people.length === 0 ? (
-              <p className="mt-1 text-muted-foreground">{W.nobodyScheduled}</p>
-            ) : (
-              <ul className="mt-1 space-y-0.5">
-                {s.people.map((p, i) => (
-                  <li key={i}>
-                    {p.name}{" "}
-                    <span className="text-muted-foreground" dir="ltr">
-                      {p.start_time}–{p.end_time}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-          {s.items.length === 0 ? (
-            <p className="mt-3 text-base text-muted-foreground">עוד לא נקבע לדוכן הזה.</p>
-          ) : (
-            <ul className="mt-3 divide-y rounded-lg border">
-              {s.items.map((i) => (
-                <li key={i.product_id} className="flex min-h-[52px] items-center justify-between gap-3 px-3">
-                  <span className="min-w-0 flex-1 text-lg">{i.title}</span>
-                  <span className="text-2xl font-bold tabular-nums">{i.qty}</span>
-                </li>
-              ))}
-              <li className="flex min-h-[52px] items-center justify-between gap-3 bg-primary/10 px-3 font-bold">
-                <span className="text-lg">סה״כ לדוכן</span>
-                <span className="text-2xl tabular-nums">{s.total}</span>
-              </li>
-            </ul>
-          )}
-        </Card>
-      ))}
-    </div>
-  );
-}
-
 export function SupplyView() {
   const { data, error, loading, reload } = useStaffData<SupplyData>("/api/staff/supply");
   const [tab, setTab] = useState<Tab>("pickup");
@@ -255,7 +194,7 @@ export function SupplyView() {
             [
               ["pickup", "מה לקחת מהספק"],
               ["receipts", "מה הגיע"],
-              ["stalls", "כמה לכל דוכן"],
+              ["stalls", "פריקה בדוכנים"],
             ] as [Tab, string][]
           ).map(([key, label]) => (
             <button
@@ -278,15 +217,24 @@ export function SupplyView() {
       {tab === "pickup" ? (
         <PickupList data={data} onChanged={() => void reload(true)} />
       ) : tab === "receipts" ? (
-        <SupplyReceipts
-          lines={data.lines}
-          products={data.products}
-          isForecast={data.source === "forecast"}
-          canFixOrders={Boolean(data.canManage)}
-          onChanged={() => void reload(true)}
-        />
+        data.isOwner ? (
+          <SupplyReceipts
+            lines={data.lines}
+            products={data.products}
+            isForecast={data.source === "forecast"}
+            canFixOrders={Boolean(data.canManage)}
+            onChanged={() => void reload(true)}
+          />
+        ) : (
+          <DriverArrivals
+            lines={data.lines}
+            products={data.products}
+            isForecast={data.source === "forecast"}
+            onChanged={() => void reload(true)}
+          />
+        )
       ) : (
-        <DistributionReadOnly data={data} />
+        <DropList data={data} isFriday={isToday(data.friday)} onChanged={() => void reload(true)} />
       )}
     </div>
   );

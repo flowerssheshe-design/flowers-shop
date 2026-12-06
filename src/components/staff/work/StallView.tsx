@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { QrCode, Store, Trash2, Undo2 } from "lucide-react";
+import { QrCode, Store, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { useToast } from "@/components/ui/toaster";
@@ -15,7 +15,6 @@ import { NewPickupAlert } from "./NewPickupAlert";
 import { StallPushToggle } from "./StallPushToggle";
 import { PickupOrders } from "./PickupOrders";
 import { SaleDialog, type JustSold } from "./SaleDialog";
-import { WriteOffDialog } from "./WriteOffDialog";
 import { Card, EmptyBlock, ErrorBlock, LoadingBlock, NoticeBlock, RefreshButton, Stat } from "./common";
 import type { StallData, StallProduct, StallSale } from "./stall-types";
 
@@ -46,7 +45,6 @@ export function StallView({ meId }: { meId: string }) {
   const [ready, setReady] = useState(false);
   const [tab, setTab] = useState<Tab>("sell");
   const [selling, setSelling] = useState<StallProduct | null>(null);
-  const [writeOffOpen, setWriteOffOpen] = useState(false);
   const [bitOpen, setBitOpen] = useState(false);
   const [undoing, setUndoing] = useState<string | null>(null);
   const [togglingOpen, setTogglingOpen] = useState(false);
@@ -214,7 +212,7 @@ export function StallView({ meId }: { meId: string }) {
           [
             ["sell", W.sell],
             ["pickup", `${W.pickupOrders}${waitingPickups ? ` (${waitingPickups})` : ""}`],
-            ["equipment", "ציוד ופחת"],
+            ["equipment", "ציוד"],
           ] as [Tab, string][]
         ).map(([key, label]) => (
           <button
@@ -243,15 +241,7 @@ export function StallView({ meId }: { meId: string }) {
             </div>
           </Card>
 
-          <Card
-            title={W.forSale}
-            actions={
-              <Button variant="outline" className="h-11" onClick={() => setWriteOffOpen(true)}>
-                <Trash2 className="h-4 w-4" aria-hidden="true" />
-                {W.writeOff}
-              </Button>
-            }
-          >
+          <Card title={W.forSale}>
             {data.canSell === false && (
               <p className="mb-3 rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">
                 המכירה בדוכן נפתחת ביום שישי בבוקר. עד אז אפשר לראות את המלאי ואת ההזמנות לאיסוף.
@@ -344,31 +334,6 @@ export function StallView({ meId }: { meId: string }) {
             saved={data.checklists?.close ?? null}
             onSaved={() => void reload(true)}
           />
-          <Card
-            title={W.writeOffsToday}
-            actions={
-              <Button variant="outline" className="h-11" onClick={() => setWriteOffOpen(true)}>
-                <Trash2 className="h-4 w-4" aria-hidden="true" />
-                {W.writeOff}
-              </Button>
-            }
-          >
-            {(data.writeoffs ?? []).length === 0 ? (
-              <EmptyBlock text="לא נרשם פחת היום" />
-            ) : (
-              <ul className="divide-y text-sm">
-                {(data.writeoffs ?? []).map((w) => (
-                  <li key={w.id} className="flex justify-between gap-2 py-2">
-                    <span>
-                      {w.title} × {w.qty}
-                      {w.reason && <span className="text-muted-foreground"> · {w.reason}</span>}
-                    </span>
-                    <span className="text-muted-foreground">{formatTime(w.created_at)}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Card>
         </>
       )}
 
@@ -402,13 +367,6 @@ export function StallView({ meId }: { meId: string }) {
           </Button>
         </div>
       )}
-      <WriteOffDialog
-        open={writeOffOpen}
-        products={products}
-        stallId={stall.id}
-        onClose={() => setWriteOffOpen(false)}
-        onDone={() => void reload(true)}
-      />
       <BitPayModal
         open={bitOpen}
         onClose={() => setBitOpen(false)}

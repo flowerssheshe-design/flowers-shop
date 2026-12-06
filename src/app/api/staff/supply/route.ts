@@ -6,6 +6,8 @@ import { weekOrdersRange } from "@/lib/staff/work/ranges";
 import { addDays } from "@/lib/staff/week";
 import { jsonError, workContext } from "@/lib/staff/work/server";
 import { loadStallSplit } from "@/lib/staff/ops/stall-split-server";
+import { hasRole } from "@/lib/staff/access";
+import { loadDrops } from "@/lib/staff/work/closing-server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -101,8 +103,16 @@ export async function GET() {
     }
 
     let rowsForStalls: { stall_id: string; product_id: string; qty: number }[] = [];
+    // Customer orders waiting at each stall (part of what is dropped there).
+    const reserved: Record<string, Record<string, number>> = {};
     try {
       const split = await loadStallSplit(admin);
+      for (const [pid, p] of Array.from(split.split.entries())) {
+        for (const st of split.stalls) {
+          const n = p.pickups[st.id] ?? 0;
+          if (n > 0) (reserved[st.id] ??= {})[pid] = n;
+        }
+      }
       if (split.lockedAt) {
         rowsForStalls = (distRes.data ?? []).map((d) => ({
           stall_id: String(d.stall_id),
@@ -136,7 +146,18 @@ export async function GET() {
       });
     }
 
+    const drops = await loadDrops(admin, friday).catch((e) => {
+      console.error("staff/supply drops:", e);
+      return {};
+    });
+    // Supplier prices are the owner's only (docs/stock-plan.md, section 9).
+    const isOwner = hasRole(guard.session.employee, "owner");
+    if (!isOwner) lines = lines.map(({ unit_cost: _u, cost_price: _c, ...l }) => l);
+
     return NextResponse.json({
+      isOwner,
+      drops,
+      reserved,
       // The split is set in stall management; here everyone sees it. Managers get a link there.
       canManage: canDecideDistribution(guard.session.employee),
       friday,

@@ -47,6 +47,7 @@ export type SectionKey =
   | "marketing_push"
   | "me"
   | "stall"
+  | "closing"
   | "deliveries"
   | "supply";
 
@@ -120,6 +121,7 @@ export const SECTIONS: Section[] = [
   { key: "tasks", href: "/staff/tasks", label: "משימות", group: "overview", icon: "ListChecks", allow: isOwnerOrOps },
 
   { key: "stall", href: "/staff/stall", label: "מכירה בדוכן", group: "stall", icon: "ShoppingBasket", allow: hasWork("stall_seller") },
+  { key: "closing", href: "/staff/closing", label: "סגירת שישי", group: "stall", icon: "ClipboardCheck", allow: isOwnerOrOps },
   { key: "stalls", href: "/staff/stalls", label: "ניהול דוכנים ושיבוץ", group: "stall", icon: "Store", allow: isOwnerOrOps },
 
   { key: "orders", href: "/staff/orders", label: "הזמנות לקוחות", group: "orders", icon: "ClipboardList", allow: isOwnerOrOps },
