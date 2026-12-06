@@ -23,6 +23,7 @@ import { getServerSettings } from "@/lib/settings-server";
 import { currentBusinessWeek } from "@/lib/staff/week";
 import { isMissingTableError } from "@/lib/staff/owner/data";
 import { jsonError, notConfigured, parseBody, serverError } from "@/lib/staff/ops/http";
+import { ensureOwnLink } from "@/lib/staff/marketing/own-link";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -111,6 +112,7 @@ export async function POST(req: Request) {
       return serverError(error, "team POST");
     }
     let saved = data as unknown as EmployeeRow;
+    await ensureOwnLink(admin, saved);
     if (pay.pay) {
       // Same as the pay page: a history row from this week, and the current values on the employee.
       const week = currentBusinessWeek(await getServerSettings()).weekStart;

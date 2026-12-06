@@ -22,6 +22,7 @@ import {
 } from "@/lib/staff/ops/team";
 import { EmployeeUpdateSchema } from "@/lib/staff/ops/schemas";
 import { UUID_RE, jsonError, notConfigured, parseBody, serverError } from "@/lib/staff/ops/http";
+import { ensureOwnLink } from "@/lib/staff/marketing/own-link";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -148,6 +149,9 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
         return jsonError("חייב להישאר לפחות מנהל ראשי פעיל אחד.", 409);
       }
     }
+
+    // Became an order manager (or came back): their own link, made by itself.
+    if (rolesChanging || v.is_active === true) await ensureOwnLink(admin, data as unknown as EmployeeRow);
 
     return NextResponse.json({ employee: viewEmployeeFor(me, data as unknown as EmployeeRow) });
   } catch (e) {

@@ -1,11 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import { CalendarDays, Clock, KeyRound, MapPin } from "lucide-react";
+import { CalendarDays, Clock, Copy, KeyRound, Link2, MapPin, Share2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { formatILS } from "@/lib/utils";
+import { SITE_URL } from "@/lib/constants";
+import { copyText } from "@/lib/copy-text";
 import { T } from "@/lib/staff/labels";
 import { W } from "@/lib/staff/work/labels";
 import { api, formatDate, useStaffData } from "@/lib/staff/work/client";
@@ -33,13 +35,17 @@ type EarningsView = {
   fromResponsibility?: number;
   /** One-off payments (bonus) included in amount. */
   fromEntries?: number;
+  /** Completed website orders through my own link. */
+  orders?: number;
 };
 
 type Summary = {
   isOwner: boolean;
   today: string;
   week: { start: string; end: string };
-  pay: { pay_type: string | null; pay_rate: number | null; responsibility_pay?: number | null } | null;
+  pay: { pay_type: string | null; pay_rate: number | null; responsibility_pay?: number | null; order_pay?: number | null } | null;
+  /** My own link to share (migration 060), or null. */
+  myLink?: { slug: string } | null;
   earnings: { week: EarningsView; month: EarningsView } | null;
   /** Money really paid to me this calendar month. Null before migration 046. */
   paidThisMonth?: { total: number; payments: { id: string; week_start: string; amount: number; paid_at: string }[] } | null;
@@ -139,6 +145,10 @@ export function MyAreaView() {
             </>
           )}
         </Card>
+      )}
+
+      {data.myLink && (
+        <MyLinkCard slug={data.myLink.slug} orderPay={data.pay?.order_pay ?? null} weekOrders={data.earnings?.week.orders ?? 0} />
       )}
 
       <Card
@@ -243,6 +253,64 @@ function PinChangeCard() {
           {busy ? T.saving : "שמירת קוד חדש"}
         </Button>
       </form>
+    </Card>
+  );
+}
+
+/** "הקישור שלי": the employee shares it, and orders through it are paid to them. */
+function MyLinkCard({ slug, orderPay, weekOrders }: { slug: string; orderPay: number | null; weekOrders: number }) {
+  const url = `${SITE_URL.replace(/\/$/, "")}/go/${slug}`;
+  const [copied, setCopied] = useState(false);
+
+  async function share() {
+    if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+      try {
+        await navigator.share({ url });
+        return;
+      } catch {
+        // Closed the share sheet: nothing to do.
+        return;
+      }
+    }
+    window.open(`https://wa.me/?text=${encodeURIComponent(url)}`, "_blank", "noopener");
+  }
+
+  async function copy() {
+    if (await copyText(url)) {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    }
+  }
+
+  return (
+    <Card
+      title={
+        <span className="inline-flex items-center gap-2">
+          <Link2 className="h-5 w-5" aria-hidden="true" />
+          הקישור שלי
+        </span>
+      }
+    >
+      <p className="text-sm text-muted-foreground">
+        שתפו את הקישור בוואטסאפ, בסטטוס או ברשתות. מי שמזמין דרכו נספר לכם
+        {orderPay ? `, ועל כל הזמנה שהושלמה מקבלים ${formatILS(orderPay)}` : ""}.
+      </p>
+      <p dir="ltr" className="mt-3 break-all rounded-md bg-muted px-3 py-2 text-center font-medium">
+        {url.replace(/^https?:\/\//, "")}
+      </p>
+      <div className="mt-3 grid grid-cols-2 gap-2">
+        <Button className="h-11" onClick={() => void share()}>
+          <Share2 className="h-4 w-4" aria-hidden="true" />
+          שיתוף
+        </Button>
+        <Button variant="outline" className="h-11" onClick={() => void copy()}>
+          <Copy className="h-4 w-4" aria-hidden="true" />
+          {copied ? "הועתק" : "העתקה"}
+        </Button>
+      </div>
+      <p className="mt-3 text-sm">
+        הזמנות דרך הקישור השבוע: <span className="font-semibold tabular-nums">{weekOrders}</span>
+      </p>
     </Card>
   );
 }

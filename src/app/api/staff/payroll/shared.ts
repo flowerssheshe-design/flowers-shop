@@ -17,10 +17,12 @@ export type PayrollEmployeeRow = {
   pay_type: string | null;
   pay_rate: number | string | null;
   responsibility_pay?: number | string | null;
+  order_pay?: number | string | null;
 };
 
 /** Newer columns (037 roles/deleted_at, 038 responsibility_pay) are dropped when missing. */
 const SELECTS = [
+  "id, full_name, role, roles, work_types, is_active, deleted_at, pay_type, pay_rate, responsibility_pay, order_pay",
   "id, full_name, role, roles, work_types, is_active, deleted_at, pay_type, pay_rate, responsibility_pay",
   "id, full_name, role, roles, work_types, is_active, deleted_at, pay_type, pay_rate",
   "id, full_name, role, work_types, is_active, pay_type, pay_rate",
@@ -47,6 +49,8 @@ export const RateSchema = z
     pay_type: z.enum(["hourly", "per_shift"]).nullable(),
     pay_rate: money("כתבו תעריף במספרים").nullable(),
     responsibility_pay: money("כתבו סכום במספרים").nullable(),
+    /** Per website order (customer manager). Omitted by older screens. */
+    order_pay: money("כתבו סכום במספרים").nullable().optional(),
   })
   .refine((v) => v.pay_type === null || v.pay_rate !== null, {
     message: "כתבו תעריף לאיסוף מהספק, או בחרו ״בלי תעריף״.",

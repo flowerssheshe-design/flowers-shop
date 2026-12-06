@@ -95,6 +95,12 @@ function EmployeePayCard({ e, onEdit }: { e: PayrollEmployeeView; onEdit: () => 
             </dd>
           </div>
         )}
+        {e.paysOrders && (
+          <div className="flex flex-wrap justify-between gap-2">
+            <dt className="text-muted-foreground">לכל הזמנה דרך הקישור שלו</dt>
+            <dd className="font-medium">{e.current.order_pay ? formatILS(e.current.order_pay) : T.none}</dd>
+          </div>
+        )}
         {e.budgetPaid && <p className="text-xs text-muted-foreground">{P.fromBudget}</p>}
       </dl>
 
@@ -114,6 +120,12 @@ function EmployeePayCard({ e, onEdit }: { e: PayrollEmployeeView; onEdit: () => 
                   <>
                     {" · "}
                     {P.responsibility} {h.responsibility_pay ? formatILS(h.responsibility_pay) : T.none}
+                  </>
+                )}
+                {e.paysOrders && (
+                  <>
+                    {" · "}
+                    לכל הזמנה דרך הקישור {h.order_pay ? formatILS(h.order_pay) : T.none}
                   </>
                 )}
               </li>
@@ -143,6 +155,7 @@ function PayForm({
   const [resp, setResp] = React.useState(
     employee.current.responsibility_pay != null ? String(employee.current.responsibility_pay) : "",
   );
+  const [orderPay, setOrderPay] = React.useState(employee.current.order_pay != null ? String(employee.current.order_pay) : "");
   const [busy, setBusy] = React.useState(false);
   const [err, setErr] = React.useState<string | null>(null);
 
@@ -157,6 +170,10 @@ function PayForm({
     if (employee.paysResponsibility && respNum !== null && (!Number.isFinite(respNum) || respNum < 0)) {
       return setErr("כתבו סכום תקין לשכר על האחריות (מספר 0 ומעלה), או השאירו ריק.");
     }
+    const orderNum = orderPay.trim() === "" ? null : Number(orderPay);
+    if (employee.paysOrders && orderNum !== null && (!Number.isFinite(orderNum) || orderNum < 0)) {
+      return setErr("כתבו סכום תקין לכל הזמנה (מספר 0 ומעלה), או השאירו ריק.");
+    }
     setBusy(true);
     try {
       await sendJson("/api/staff/payroll/rates", "PUT", {
@@ -164,6 +181,7 @@ function PayForm({
         pay_type: payType || null,
         pay_rate: payType ? rateNum : null,
         responsibility_pay: employee.paysResponsibility ? respNum : null,
+        ...(employee.paysOrders ? { order_pay: orderNum } : {}),
       });
       onSaved();
     } catch (e) {
@@ -238,6 +256,26 @@ function PayForm({
               dir="ltr"
               value={resp}
               onChange={(e) => setResp(e.target.value)}
+            />
+          </Field>
+        )}
+
+        {employee.paysOrders && (
+          <Field
+            label="תשלום לכל הזמנה דרך הקישור האישי שלו (₪)"
+            htmlFor="pay-order"
+            hint="רק על הזמנות מהאתר שהגיעו דרך קישור ששייך לו (בשיווק ← קישורים) והושלמו. הזמנה שבוטלה לא נספרת. ריק או 0 = בלי."
+          >
+            <Input
+              id="pay-order"
+              className="h-11 md:h-10"
+              type="number"
+              inputMode="decimal"
+              min={0}
+              step="0.5"
+              dir="ltr"
+              value={orderPay}
+              onChange={(e) => setOrderPay(e.target.value)}
             />
           </Field>
         )}

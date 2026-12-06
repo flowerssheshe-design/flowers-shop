@@ -31,6 +31,8 @@ export type PayrollEmployeeView = {
     pay_type: PayType | null;
     pay_rate: number | null;
     responsibility_pay: number | null;
+    /** Per completed website order through their own link (migration 060). */
+    order_pay: number | null;
     /** The week this setting started; null when it comes from before the pay history. */
     since: string | null;
   };
@@ -38,6 +40,8 @@ export type PayrollEmployeeView = {
   history: PayRate[];
   /** Holds ops_manager / marketing, so a weekly responsibility pay applies. */
   paysResponsibility: boolean;
+  /** May get pay per website order through their own link (everyone but owners). */
+  paysOrders: boolean;
   /** Works at a stall / as courier: paid from the weekly budget. */
   budgetPaid: boolean;
 };

@@ -15,6 +15,8 @@ export type PayRate = {
   pay_rate: number | null;
   /** Fixed amount per week for the ops_manager / marketing responsibility. */
   responsibility_pay: number | null;
+  /** Per completed website order that came through the employee's own link (migration 060). */
+  order_pay?: number | null;
 };
 
 /** A one-off payment (bonus, or an old salary moved here from expenses). */
@@ -33,7 +35,41 @@ export type PayContext = {
   /** employee_id → settings, sorted by effective_week ascending. */
   history: Map<string, PayRate[]>;
   entries: PayEntry[];
+  /** week (Sunday) → employee_id → completed website orders through their own link (for order_pay). */
+  handled?: Map<string, Map<string, number>>;
 };
+
+/** Completed website orders that came through the employee's own link in a week. */
+export function handledOrders(ctx: PayContext | undefined, employeeId: string, weekStart: string): number {
+  return ctx?.handled?.get(weekStart)?.get(employeeId) ?? 0;
+}
+
+/**
+ * Counts completed website orders per link owner and week. `linkOwner` maps a
+ * tracking link to its employee; orders through other links (or none) don't
+ * count. The week is the one of the Friday the order was for, else the Sunday
+ * of the day it was made.
+ */
+export function countHandled(
+  rows: { tracking_link_id: string | null; created_at: string; for_friday?: string | null }[],
+  linkOwner: Map<string, string>,
+): Map<string, Map<string, number>> {
+  const out = new Map<string, Map<string, number>>();
+  for (const r of rows) {
+    const employee = r.tracking_link_id ? linkOwner.get(r.tracking_link_id) : undefined;
+    if (!employee) continue;
+    const week = r.for_friday ? sundayOf(String(r.for_friday)) : sundayOf(israelDay(r.created_at));
+    const m = out.get(week) ?? new Map<string, number>();
+    m.set(employee, (m.get(employee) ?? 0) + 1);
+    out.set(week, m);
+  }
+  return out;
+}
+
+/** The Israel calendar date of a timestamp. */
+function israelDay(iso: string): string {
+  return new Date(iso).toLocaleDateString("en-CA", { timeZone: "Asia/Jerusalem" });
+}
 
 /** The first week of the seeded history (migration 039): "always". */
 export const HISTORY_SEED_WEEK = "2000-01-02";
@@ -95,6 +131,7 @@ export function buildPayContext(
     pay_type: string | null;
     pay_rate: number | string | null;
     responsibility_pay: number | string | null;
+    order_pay?: number | string | null;
   }[],
   entryRows: {
     id: string;
@@ -113,6 +150,7 @@ export function buildPayContext(
       pay_type: r.pay_type === "hourly" || r.pay_type === "per_shift" ? r.pay_type : null,
       pay_rate: num(r.pay_rate),
       responsibility_pay: num(r.responsibility_pay),
+      order_pay: num(r.order_pay),
     });
     history.set(r.employee_id, list);
   }

@@ -1,4 +1,5 @@
 import "server-only";
+import { defaultSummaryWeek } from "@/lib/staff/owner/week-summary-server";
 import type { createAdminClient } from "@/lib/supabase/admin";
 import { getServerSettings } from "@/lib/settings-server";
 import { canManageTeam, hasRole, type StaffIdentity } from "@/lib/staff/access";
@@ -77,6 +78,18 @@ export async function loadTasks(admin: Admin, who: StaffIdentity, now: Date = ne
     }
     if (!budgetRes.error && !budgetRes.data) {
       tasks.push({ id: "set-budget", group: "owner", title: "לקבוע את תקציב השכר לשבוע", href: "/staff/stalls" });
+    }
+    // From Saturday until approved: last Friday's summary (migration 059; nothing before it).
+    const summaryWeek = defaultSummaryWeek(settings, now);
+    if (summaryWeek.weekStart !== week.weekStart || weekday === 6) {
+      const { data: sw, error: swErr } = await admin
+        .from("business_weeks")
+        .select("summary_approved_at")
+        .eq("week_start", summaryWeek.weekStart)
+        .maybeSingle();
+      if (!swErr && sw && !(sw as { summary_approved_at?: string | null }).summary_approved_at) {
+        tasks.push({ id: "approve-summary", group: "owner", title: "לעבור על סיכום השבוע ולאשר", href: "/staff/summary" });
+      }
     }
   }
 

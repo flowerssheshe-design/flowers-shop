@@ -15,7 +15,7 @@
 // never rewrites earlier weeks. One-off payments (payroll_entries) add to the
 // employee's pay in their week.
 
-import { entriesTotal, hasPayHistory, rateForWeek, sundayOf, type PayContext } from "@/lib/staff/pay-context";
+import { entriesTotal, handledOrders, hasPayHistory, rateForWeek, sundayOf, type PayContext } from "@/lib/staff/pay-context";
 
 export type PayType = "hourly" | "per_shift" | "per_delivery";
 
@@ -29,6 +29,8 @@ export type PayEmployee = {
   pay_rate: number | null;
   /** Fixed pay per business week for the ops_manager / marketing responsibility. */
   responsibility_pay?: number | string | null;
+  /** Per completed website order through the employee's own link (migration 060). */
+  order_pay?: number | string | null;
   is_active?: boolean | null;
   deleted_at?: string | null;
 };
@@ -53,7 +55,21 @@ export type Earnings = {
   fromResponsibility: number;
   /** One-off payments (payroll_entries) included in `amount`. */
   fromEntries: number;
+  /** Completed website orders through their own link, and the pay for them (order_pay × count). */
+  orders: number;
+  fromOrders: number;
 };
+
+/**
+ * The pay per website order (through the employee's own link) that really
+ * applies: any employee can have it; 0 for owners and inactive or deleted employees.
+ */
+export function orderPayRate(employee: PayEmployee): number {
+  if (isOwnerEmployee(employee)) return 0;
+  if (employee.is_active === false || employee.deleted_at) return 0;
+  const amount = Number(employee.order_pay);
+  return Number.isFinite(amount) && amount > 0 ? Math.round(amount * 100) / 100 : 0;
+}
 
 /** Responsibilities that may carry a weekly responsibility pay. */
 export const PAID_RESPONSIBILITIES: readonly string[] = ["ops_manager", "customer_manager", "marketing"];
@@ -119,6 +135,8 @@ export function computeEarnings(
   deliveriesCount: number,
   allocation = 0,
   responsibilityWeeks = 1,
+  /** Completed website orders through their own link in the period (see orderPayRate). */
+  handled = 0,
 ): Earnings {
   const mine = shifts.filter((s) => s.employee_id === employee.id);
   const hours = mine.reduce((sum, s) => sum + shiftHours(s), 0);
@@ -127,22 +145,26 @@ export function computeEarnings(
   let ratePay = 0;
   let fromBudget = 0;
   let fromResponsibility = 0;
+  let fromOrders = 0;
   // Deliveries are courier work, paid from the budget (owners too, when they work it).
   fromBudget = Math.max(0, Number(allocation) || 0);
   if (!isOwnerEmployee(employee)) {
     if (employee.pay_type === "hourly") ratePay = rateShifts.reduce((sum, s) => sum + shiftHours(s), 0) * rate;
     else if (employee.pay_type === "per_shift") ratePay = rateShifts.length * rate;
     fromResponsibility = weeklyResponsibilityPay(employee) * Math.max(0, Math.floor(Number(responsibilityWeeks) || 0));
+    fromOrders = orderPayRate(employee) * Math.max(0, Math.floor(Number(handled) || 0));
   }
   return {
     employee_id: employee.id,
     hours: round2(hours),
     shifts: mine.length,
     deliveries: deliveriesCount,
-    amount: round2(ratePay + fromBudget + fromResponsibility),
+    amount: round2(ratePay + fromBudget + fromResponsibility + fromOrders),
     fromBudget: round2(fromBudget),
     fromResponsibility: round2(fromResponsibility),
     fromEntries: 0,
+    orders: Math.max(0, Math.floor(Number(handled) || 0)),
+    fromOrders: round2(fromOrders),
   };
 }
 
@@ -161,6 +183,7 @@ export function employeeForWeek<E extends PayEmployee>(employee: E, ctx: PayCont
     pay_type: rate?.pay_type ?? null,
     pay_rate: rate?.pay_rate ?? null,
     responsibility_pay: rate?.responsibility_pay ?? null,
+    order_pay: rate?.order_pay ?? null,
   };
 }
 
@@ -188,6 +211,8 @@ export function computeEarningsByWeek(
   let amount = 0;
   let fromBudget = 0;
   let fromResponsibility = 0;
+  let orders = 0;
+  let fromOrders = 0;
   allWeeks.forEach((week) => {
     const inSpan = spanWeeks.has(week);
     const e = computeEarnings(
@@ -196,11 +221,14 @@ export function computeEarningsByWeek(
       0,
       inSpan ? opts.allocations?.get(week) ?? 0 : 0,
       inSpan ? 1 : 0,
+      inSpan ? handledOrders(opts.ctx, employee.id, week) : 0,
     );
     hours += e.hours;
     amount += e.amount;
     fromBudget += e.fromBudget;
     fromResponsibility += e.fromResponsibility;
+    orders += e.orders;
+    fromOrders += e.fromOrders;
   });
   const fromEntries = isOwnerEmployee(employee) ? 0 : entriesTotal(opts.ctx, employee.id, spanWeeks);
   return {
@@ -212,6 +240,8 @@ export function computeEarningsByWeek(
     fromBudget: round2(fromBudget),
     fromResponsibility: round2(fromResponsibility),
     fromEntries,
+    orders,
+    fromOrders: round2(fromOrders),
   };
 }
 

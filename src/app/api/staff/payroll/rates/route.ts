@@ -14,6 +14,7 @@ export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
 const NOT_READY = "טבלת היסטוריית השכר עוד לא קיימת. צריך להריץ את מיגרציה 039.";
+const NEED_060 = "צריך להריץ את מיגרציה 060 כדי לשמור תשלום לכל הזמנה.";
 
 /**
  * Sets an employee's pay from this business week on. Earlier weeks keep the
@@ -43,11 +44,13 @@ export async function PUT(req: Request) {
       return jsonError("שכר על אחריות רק למנהל תפעול או לאחראי לקוחות ואתר.", 400);
     }
     const round = (n: number | null) => (n === null ? null : Math.round(n * 100) / 100);
-    const next = {
+    const base = {
       pay_type: v.pay_type,
       pay_rate: v.pay_type ? round(v.pay_rate) : null,
       responsibility_pay: paysResponsibility ? round(v.responsibility_pay) : null,
     };
+    // order_pay (migration 060) only when the screen sent it; older screens leave it as it was.
+    const next = v.order_pay === undefined ? base : { ...base, order_pay: round(v.order_pay) };
 
     const settings = await getServerSettings();
     const week = currentBusinessWeek(settings).weekStart;
@@ -77,7 +80,7 @@ export async function PUT(req: Request) {
       if (seed.error) return serverError(seed.error, "payroll rates seed");
     }
 
-    const { error } = await admin.from("employee_pay_history").upsert(
+    let { error } = await admin.from("employee_pay_history").upsert(
       {
         employee_id: target.id,
         effective_week: week,
@@ -87,10 +90,20 @@ export async function PUT(req: Request) {
       },
       { onConflict: "employee_id,effective_week" },
     );
+    if (error && /order_pay/.test(error.message ?? "")) {
+      if ((v.order_pay ?? 0) > 0) return jsonError(NEED_060, 409);
+      ({ error } = await admin
+        .from("employee_pay_history")
+        .upsert(
+          { employee_id: target.id, effective_week: week, ...base, created_by: guard.session.employee.id, created_at: new Date().toISOString() },
+          { onConflict: "employee_id,effective_week" },
+        ));
+    }
     if (error) return serverError(error, "payroll rates upsert");
 
     // Keep the employee columns equal to the latest pay (older screens read them).
     let upd = await admin.from("employees").update(next).eq("id", target.id);
+    if (upd.error && /order_pay/.test(upd.error.message ?? "")) upd = await admin.from("employees").update(base).eq("id", target.id);
     if (upd.error && /responsibility_pay/.test(upd.error.message ?? "")) {
       upd = await admin.from("employees").update({ pay_type: next.pay_type, pay_rate: next.pay_rate }).eq("id", target.id);
     }

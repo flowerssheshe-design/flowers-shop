@@ -2,7 +2,7 @@ import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { ExpenseBucket } from "@/lib/expenses";
 import type { WeekBudget } from "@/lib/staff/payroll";
-import { buildPayContext, emptyPayContext, type PayContext } from "@/lib/staff/pay-context";
+import { buildPayContext, countHandled, emptyPayContext, type PayContext } from "@/lib/staff/pay-context";
 import type {
   EmployeeRow,
   OrderRow,
@@ -82,6 +82,7 @@ export async function loadExpenses(admin: Admin): Promise<ExpenseBucket[]> {
  * doesn't have them yet.
  */
 export const EMPLOYEE_PAY_SELECTS = [
+  "id, full_name, role, roles, pay_type, pay_rate, is_active, deleted_at, responsibility_pay, order_pay",
   "id, full_name, role, roles, pay_type, pay_rate, is_active, deleted_at, responsibility_pay",
   "id, full_name, role, roles, pay_type, pay_rate, is_active, deleted_at",
   "id, full_name, role, pay_type, pay_rate, is_active",
@@ -258,20 +259,41 @@ export async function loadPayContext(
   admin: Admin,
   opts: { employeeId?: string; strict?: boolean } = {},
 ): Promise<PayContext> {
-  let historyQuery = admin
-    .from("employee_pay_history")
-    .select("employee_id, effective_week, pay_type, pay_rate, responsibility_pay")
-    .order("effective_week", { ascending: true })
-    .limit(20000);
+  const historyQuery = (cols: string) => {
+    const q = admin.from("employee_pay_history").select(cols).order("effective_week", { ascending: true }).limit(20000);
+    return opts.employeeId ? q.eq("employee_id", opts.employeeId) : q;
+  };
+  // Links that belong to an employee (migration 060), for pay per order through them.
+  let linksQuery = admin.from("tracking_links").select("id, employee_id").not("employee_id", "is", null);
+  if (opts.employeeId) linksQuery = linksQuery.eq("employee_id", opts.employeeId);
+  // Completed website orders that came through a link.
+  const handledQuery = (cols: string) =>
+    admin
+      .from("orders")
+      .select(cols)
+      .eq("status", "completed")
+      .neq("order_type", "stall")
+      .not("tracking_link_id", "is", null)
+      .limit(50000);
   const entriesQuery = (cols: string) => {
     const q = admin.from("payroll_entries").select(cols).order("week_start", { ascending: true }).limit(20000);
     return opts.employeeId ? q.eq("employee_id", opts.employeeId) : q;
   };
-  if (opts.employeeId) historyQuery = historyQuery.eq("employee_id", opts.employeeId);
-  let [history, entries] = await Promise.all([
-    historyQuery,
+  let [history, entries, links, handled] = await Promise.all([
+    historyQuery("employee_id, effective_week, pay_type, pay_rate, responsibility_pay, order_pay"),
     entriesQuery("id, week_start, employee_id, payee_name, description, amount"),
+    linksQuery,
+    handledQuery("tracking_link_id, created_at, for_friday"),
   ]);
+  // order_pay comes with migration 060, for_friday with 058.
+  if (history.error && /order_pay/.test(history.error.message ?? "")) {
+    history = await historyQuery("employee_id, effective_week, pay_type, pay_rate, responsibility_pay");
+  }
+  if (handled.error && /for_friday/.test(handled.error.message ?? "")) handled = await handledQuery("tracking_link_id, created_at");
+  // Before migration 060 no link has an employee: nobody gets pay per order.
+  const linkOwner = new Map<string, string>();
+  if (!links.error) for (const l of (links.data ?? []) as { id: string; employee_id: string }[]) linkOwner.set(String(l.id), String(l.employee_id));
+  else if (!/employee_id/.test(links.error.message ?? "")) console.error("loadPayContext links:", links.error);
   // payee_name comes with migration 052.
   if (entries.error && /payee_name/.test(entries.error.message ?? "")) entries = await entriesQuery("id, week_start, employee_id, description, amount");
   const error = history.error ?? entries.error;
@@ -280,10 +302,17 @@ export async function loadPayContext(
     console.error("loadPayContext:", error);
     return emptyPayContext();
   }
-  return buildPayContext(
-    (history.data ?? []) as Parameters<typeof buildPayContext>[0],
+  if (handled.error && linkOwner.size > 0) {
+    // Without the counts nobody gets pay per order: a week close must not snapshot that.
+    if (opts.strict) fail("handled orders", handled.error);
+    console.error("loadPayContext handled orders:", handled.error);
+  }
+  const ctx = buildPayContext(
+    (history.data ?? []) as unknown as Parameters<typeof buildPayContext>[0],
     (entries.data ?? []) as unknown as Parameters<typeof buildPayContext>[1],
   );
+  ctx.handled = countHandled((handled.error ? [] : handled.data ?? []) as unknown as Parameters<typeof countHandled>[0], linkOwner);
+  return ctx;
 }
 
 /**

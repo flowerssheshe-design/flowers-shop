@@ -4,13 +4,23 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { requireStaff } from "@/lib/staff/guard";
 import { fetchAll, isMissingSchema } from "@/lib/staff/marketing/data";
 import { isValidSlug } from "@/lib/staff/marketing/slug";
+import { hasRole } from "@/lib/staff/access";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 type Page<T> = PromiseLike<{ data: T[] | null; error: { message: string; code?: string } | null }>;
 
-type LinkRow = { id: string; slug: string; name: string; source: string | null; is_active: boolean; created_at: string };
+type LinkRow = {
+  id: string;
+  slug: string;
+  name: string;
+  source: string | null;
+  is_active: boolean;
+  created_at: string;
+  /** The employee the link belongs to (pay per order through it, migration 060). */
+  employee_id?: string | null;
+};
 
 export type LinkWithStats = LinkRow & { visits: number; signups: number; orders: number; revenue: number };
 
@@ -27,7 +37,8 @@ export async function GET() {
       fetchAll<LinkRow>((a, b) =>
         admin
           .from("tracking_links")
-          .select("id, slug, name, source, is_active, created_at")
+          // "*" so employee_id (migration 060) comes along when it exists.
+          .select("*")
           .order("created_at", { ascending: false })
           .range(a, b) as unknown as Page<LinkRow>,
       ),
@@ -81,7 +92,14 @@ export async function GET() {
       orders: orderStats.get(l.id)?.orders ?? 0,
       revenue: Math.round((orderStats.get(l.id)?.revenue ?? 0) * 100) / 100,
     }));
-    return NextResponse.json({ links: result });
+    // The owner decides whose link it is (it moves pay); others just see the name.
+    const owner = hasRole(guard.session.employee, "owner");
+    const { data: emps } = await admin.from("employees").select("id, full_name, role, is_active").eq("is_active", true).order("full_name");
+    const employees = ((emps ?? []) as { id: string; full_name: string; role: string }[])
+      .filter((e) => e.role !== "owner")
+      .map((e) => ({ id: String(e.id), name: String(e.full_name) }));
+    const linksReady = links.length === 0 || links.some((l) => "employee_id" in l);
+    return NextResponse.json({ links: result, employees, canAssign: owner && linksReady });
   } catch (e) {
     if (isMissingSchema(e)) return NextResponse.json({ error: MISSING }, { status: 503 });
     console.error("tracking links list error:", e);

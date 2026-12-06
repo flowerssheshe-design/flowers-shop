@@ -27,7 +27,10 @@ type Link = {
   signups: number;
   orders: number;
   revenue: number;
+  employee_id?: string | null;
 };
+
+type Employee = { id: string; name: string };
 
 function linkUrl(base: string, slug: string) {
   return `${base.replace(/\/$/, "")}/go/${slug}`;
@@ -42,6 +45,8 @@ export function TrackingLinks({ siteUrl }: { siteUrl: string }) {
   const [editing, setEditing] = useState<Link | null>(null);
   const [qrFor, setQrFor] = useState<Link | null>(null);
   const [toggling, setToggling] = useState<Link | null>(null);
+  const [employees, setEmployees] = useState<Employee[]>([]);
+  const [canAssign, setCanAssign] = useState(false);
 
   useEffect(() => {
     if (!siteUrl && typeof window !== "undefined") setBase(window.location.origin);
@@ -50,8 +55,10 @@ export function TrackingLinks({ siteUrl }: { siteUrl: string }) {
   const load = useCallback(async () => {
     setError(null);
     try {
-      const data = await api<{ links: Link[] }>("/api/staff/marketing/links");
+      const data = await api<{ links: Link[]; employees?: Employee[]; canAssign?: boolean }>("/api/staff/marketing/links");
       setLinks(data.links);
+      setEmployees(data.employees ?? []);
+      setCanAssign(data.canAssign === true);
     } catch (e) {
       setError((e as Error).message);
     }
@@ -109,6 +116,11 @@ export function TrackingLinks({ siteUrl }: { siteUrl: string }) {
                     <p className="text-xs text-muted-foreground">
                       {l.source ? `${l.source} · ` : ""}נוצר {formatDate(l.created_at)}
                     </p>
+                    {l.employee_id && (
+                      <p className="text-xs font-medium text-primary">
+                        הקישור של {employees.find((e) => e.id === l.employee_id)?.name ?? "עובד"}
+                      </p>
+                    )}
                   </div>
                   <Badge variant={l.is_active ? "default" : "secondary"}>{l.is_active ? "פעיל" : "מושבת"}</Badge>
                 </div>
@@ -171,6 +183,8 @@ export function TrackingLinks({ siteUrl }: { siteUrl: string }) {
       {editing && (
         <EditDialog
           link={editing}
+          employees={employees}
+          canAssign={canAssign}
           onClose={() => setEditing(null)}
           onSaved={(patch) => {
             setLinks((prev) => prev?.map((x) => (x.id === editing.id ? { ...x, ...patch } : x)) ?? prev);
@@ -317,13 +331,22 @@ function EditDialog({
   link,
   onClose,
   onSaved,
+  employees = [],
+  canAssign = false,
 }: {
   link: Link;
   onClose: () => void;
   onSaved: (patch: Partial<Link>) => void;
+  employees?: Employee[];
+  /** The owner: may choose whose link it is. */
+  canAssign?: boolean;
 }) {
   const [name, setName] = useState(link.name);
   const [source, setSource] = useState(link.source ?? "");
+  const [employeeId, setEmployeeId] = useState(link.employee_id ?? "");
+  const [slug, setSlug] = useState(link.slug);
+  const slugChanged = canAssign && slug !== link.slug;
+  const slugOk = !slugChanged || isValidSlug(slug);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -334,9 +357,19 @@ function EditDialog({
     try {
       await api(`/api/staff/marketing/links/${link.id}`, {
         method: "PATCH",
-        json: { name, source: source || null },
+        json: {
+          name,
+          source: source || null,
+          ...(canAssign ? { employee_id: employeeId || null } : {}),
+          ...(slugChanged ? { slug } : {}),
+        },
       });
-      onSaved({ name: name.trim(), source: source.trim() || null });
+      onSaved({
+        name: name.trim(),
+        source: source.trim() || null,
+        ...(canAssign ? { employee_id: employeeId || null } : {}),
+        ...(slugChanged ? { slug } : {}),
+      });
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -359,9 +392,50 @@ function EditDialog({
             <Label htmlFor="edit-source">מקור</Label>
             <Input id="edit-source" className="h-11" value={source} onChange={(e) => setSource(e.target.value)} maxLength={60} />
           </div>
-          <p className="text-xs text-muted-foreground">
-            הקוד בקישור (<span dir="ltr">/go/{link.slug}</span>) לא משתנה.
-          </p>
+          {canAssign && (
+            <div className="space-y-1">
+              <Label htmlFor="edit-employee">של איזה עובד</Label>
+              <select
+                id="edit-employee"
+                className="h-11 w-full rounded-md border bg-background px-3"
+                value={employeeId}
+                onChange={(e) => setEmployeeId(e.target.value)}
+              >
+                <option value="">לא של עובד (קישור רגיל)</option>
+                {employees.map((emp) => (
+                  <option key={emp.id} value={emp.id}>
+                    {emp.name}
+                  </option>
+                ))}
+              </select>
+              <p className="text-xs text-muted-foreground">
+                על הזמנה שהגיעה דרך הקישור והושלמה, העובד מקבל את הסכום שקבעת לו בדף השכר.
+              </p>
+            </div>
+          )}
+          {canAssign ? (
+            <div className="space-y-1">
+              <Label htmlFor="edit-slug">הקוד בקישור</Label>
+              <Input
+                id="edit-slug"
+                className="h-11"
+                dir="ltr"
+                value={slug}
+                onChange={(e) => setSlug(normalizeSlugInput(e.target.value))}
+                maxLength={49}
+              />
+              <p className="text-xs text-muted-foreground">
+                {slugChanged
+                  ? "שימו לב: מי שקיבל או הדפיס את הקישור הישן כבר לא ייספר. כדאי לשנות רק לפני שמפרסמים."
+                  : "אפשר לשים שם קצר באנגלית, למשל dana."}
+              </p>
+              {!slugOk && <p className="text-xs text-red-700">רק אותיות באנגלית קטנות, ספרות ומקפים.</p>}
+            </div>
+          ) : (
+            <p className="text-xs text-muted-foreground">
+              הקוד בקישור (<span dir="ltr">/go/{link.slug}</span>) לא משתנה.
+            </p>
+          )}
           {error && (
             <p role="alert" className="text-sm text-red-700">
               {error}
@@ -371,7 +445,7 @@ function EditDialog({
             <Button type="button" variant="outline" onClick={onClose}>
               {T.cancel}
             </Button>
-            <Button type="submit" disabled={saving || name.trim().length < 2}>
+            <Button type="submit" disabled={saving || name.trim().length < 2 || !slugOk}>
               {saving ? T.saving : T.save}
             </Button>
           </DialogFooter>

@@ -7,6 +7,7 @@ import {
   isOwnerEmployee,
   shiftHours,
   weeklyResponsibilityPay,
+  orderPayRate,
   type PayEmployee,
   type PayShift,
 } from "@/lib/staff/payroll";
@@ -34,12 +35,14 @@ type MeRow = {
   pay_type: string | null;
   pay_rate: number | string | null;
   responsibility_pay?: number | string | null;
+  order_pay?: number | string | null;
   is_active?: boolean | null;
   deleted_at?: string | null;
 };
 
 /** Newer columns (037 roles/deleted_at, 038 responsibility_pay) are dropped when missing. */
 const ME_SELECTS = [
+  "id, role, roles, pay_type, pay_rate, is_active, deleted_at, responsibility_pay, order_pay",
   "id, role, roles, pay_type, pay_rate, is_active, deleted_at, responsibility_pay",
   "id, role, roles, pay_type, pay_rate, is_active, deleted_at",
   "id, role, pay_type, pay_rate",
@@ -212,16 +215,28 @@ export async function GET() {
       ? { total: Math.round(paidList.reduce((s, p) => s + p.amount, 0) * 100) / 100, payments: paidList }
       : null;
 
+    // My own link to share (an order manager gets one by itself; migration 060).
+    const linkRes = await admin
+      .from("tracking_links")
+      .select("slug")
+      .eq("employee_id", me.id)
+      .eq("is_active", true)
+      .order("created_at")
+      .limit(1);
+    const myLink = !linkRes.error && linkRes.data?.[0] ? { slug: String(linkRes.data[0].slug) } : null;
+
     return NextResponse.json({
       isOwner,
       today,
       week: { start: week.weekStart, end: week.weekEnd },
       month,
       paidThisMonth,
+      myLink,
       pay: {
         pay_type: payNow.pay_type,
         pay_rate: payNow.pay_rate === null || payNow.pay_rate === undefined ? null : Number(payNow.pay_rate),
         responsibility_pay: weeklyResponsibilityPay(payNow) || null,
+        order_pay: orderPayRate(payNow) || null,
       },
       earnings,
       hours: { week: earnings.week.hours, month: earnings.month.hours },

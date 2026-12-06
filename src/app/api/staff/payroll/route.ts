@@ -109,16 +109,20 @@ export async function GET() {
                 pay_type: rate?.pay_type ?? null,
                 pay_rate: rate?.pay_rate ?? null,
                 responsibility_pay: rate?.responsibility_pay ?? null,
+                order_pay: rate?.order_pay ?? null,
                 since: rate?.effective_week ?? null,
               }
             : {
                 pay_type: p.pay_type === "hourly" || p.pay_type === "per_shift" ? (p.pay_type as PayType) : null,
                 pay_rate: n(p.pay_rate),
                 responsibility_pay: n(p.responsibility_pay),
+                order_pay: n(p.order_pay),
                 since: null,
               },
           history: [...history].reverse(),
           paysResponsibility: allRoles.some((r) => PAID_RESPONSIBILITIES.includes(r)),
+          // Any employee can get pay per order through their own link (owners are never paid).
+          paysOrders: !allRoles.includes("owner"),
           budgetPaid: workTypes.some((w) => BUDGET_WORK_TYPES.includes(w)),
         };
       })

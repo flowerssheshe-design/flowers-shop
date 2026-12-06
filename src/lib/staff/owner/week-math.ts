@@ -8,11 +8,12 @@ import {
   isOwnerEmployee,
   unallocated,
   weeklyResponsibilityPay,
+  orderPayRate,
   type PayEmployee,
   type PayShift,
   type WeekBudget,
 } from "@/lib/staff/payroll";
-import { entriesForWeek, sundayOf, type PayContext, type PayEntry } from "@/lib/staff/pay-context";
+import { entriesForWeek, handledOrders, sundayOf, type PayContext, type PayEntry } from "@/lib/staff/pay-context";
 import { expensesForWeek, type ExpenseBucket, type WeeklyExpenseBreakdown } from "@/lib/expenses";
 import { isStallSaleOrder } from "@/lib/utils";
 
@@ -163,6 +164,9 @@ export type PayrollLine = {
   fromResponsibility: number;
   /** The part of `amount` from one-off payments (payroll_entries). Never snapshotted. */
   fromEntries?: number;
+  /** Completed website orders through their own link, and the pay for them. */
+  orders?: number;
+  fromOrders?: number;
 };
 
 /** Deliveries per courier inside the window (orders.delivered_by / delivered_at). */
@@ -225,14 +229,16 @@ export function computePayroll(
     const delivered = deliveries.get(e.id) ?? 0;
     const allocation = budget?.allocations.get(e.id) ?? 0;
     const entries = isOwnerEmployee(e) ? 0 : sumEntries(weekEntries.filter((x) => x.employee_id === e.id));
+    const handled = week ? handledOrders(ctx, e.id, week) : 0;
     const has =
       relevant.some((s) => s.employee_id === e.id) ||
       delivered > 0 ||
       allocation > 0 ||
       weeklyResponsibilityPay(e) > 0 ||
+      (handled > 0 && orderPayRate(e) > 0) ||
       entries > 0;
     if (!has) continue;
-    const earned = computeEarnings(e, relevant, delivered, allocation, 1);
+    const earned = computeEarnings(e, relevant, delivered, allocation, 1, handled);
     const line: PayrollLine = {
       employee_id: e.id,
       full_name: e.full_name,
@@ -244,6 +250,10 @@ export function computePayroll(
       fromResponsibility: earned.fromResponsibility,
     };
     if (ctx) line.fromEntries = entries;
+    if (earned.fromOrders > 0) {
+      line.orders = earned.orders;
+      line.fromOrders = earned.fromOrders;
+    }
     lines.push(line);
   }
   lines.sort((a, b) => b.amount - a.amount || a.full_name.localeCompare(b.full_name, "he"));

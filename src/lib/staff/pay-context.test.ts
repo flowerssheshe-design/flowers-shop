@@ -59,7 +59,7 @@ describe("rateForWeek", () => {
       [{ id: "x", week_start: W1, employee_id: null, description: "עובד דוכן", amount: "150.00" }],
     );
     expect(c.history.get("a")!.map((r) => r.effective_week)).toEqual([W1, W4]);
-    expect(c.history.get("a")![0]).toEqual({ effective_week: W1, pay_type: null, pay_rate: 10, responsibility_pay: 300 });
+    expect(c.history.get("a")![0]).toEqual({ effective_week: W1, pay_type: null, pay_rate: 10, responsibility_pay: 300, order_pay: null });
     expect(c.history.get("a")![1].pay_rate).toBe(45.5);
     expect(c.entries[0].amount).toBe(150);
   });

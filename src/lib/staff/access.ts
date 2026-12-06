@@ -39,6 +39,7 @@ export function primaryRole(roles: string[]): StaffRole {
 
 export type SectionKey =
   | "dashboard"
+  | "summary"
   | "tasks"
   | "orders"
   | "schedule"
@@ -135,6 +136,7 @@ export const GROUP_ORDER: SectionGroup[] = [
 // Order inside each topic follows this list.
 export const SECTIONS: Section[] = [
   { key: "dashboard", href: "/staff", label: "השבוע עכשיו", group: "overview", icon: "LayoutDashboard", allow: isOwner },
+  { key: "summary", href: "/staff/summary", label: "סיכום שבוע", group: "overview", icon: "Newspaper", allow: isOwner },
   { key: "tasks", href: "/staff/tasks", label: "משימות", group: "overview", icon: "ListChecks", allow: isOwnerOrOps },
 
   { key: "stall", href: "/staff/stall", label: "מכירה בדוכן", group: "stall", icon: "ShoppingBasket", allow: hasWork("stall_seller") },
