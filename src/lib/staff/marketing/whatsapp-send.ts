@@ -79,16 +79,21 @@ export type LogRow = {
   kind?: string | null;
   ref?: string | null;
   user_id?: string | null;
+  /** Meta's message id (wamid…), matched by the webhook's delivery statuses (migration 054). */
+  wa_message_id?: string | null;
 };
 
-/** Inserts log rows; retries without the 033 columns if that migration hasn't run. */
+/** Inserts log rows; retries without the 054, then the 033 columns if those migrations haven't run. */
 export async function writeLog(admin: Admin, rows: LogRow[]): Promise<void> {
   if (rows.length === 0) return;
   for (let i = 0; i < rows.length; i += 500) {
     const chunk = rows.slice(i, i + 500);
     const { error } = await admin.from("message_log").insert(chunk);
     if (error) {
-      const legacy = chunk.map(({ kind: _k, ref: _r, user_id: _u, ...rest }) => ({
+      const without054 = chunk.map(({ wa_message_id: _w, ...rest }) => rest);
+      const second = await admin.from("message_log").insert(without054);
+      if (!second.error) continue;
+      const legacy = without054.map(({ kind: _k, ref: _r, user_id: _u, ...rest }) => ({
         ...rest,
         status: rest.status === "pending" ? "skipped" : rest.status,
       }));
@@ -134,10 +139,13 @@ export async function claimAndSend(admin: Admin, s: ClaimedSend): Promise<"sent"
   }
   const id = (data as { id: string }).id;
   const res = await sendTemplated(s.phone, s.template, s.vars);
-  await admin
+  const result = { status: res.ok ? "sent" : "failed", error: res.ok ? null : (res.error ?? null) };
+  const upd = await admin
     .from("message_log")
-    .update({ status: res.ok ? "sent" : "failed", error: res.ok ? null : (res.error ?? null) })
+    .update({ ...result, wa_message_id: res.id ?? null })
     .eq("id", id);
+  // Without migration 054 there is no wa_message_id column: still record the result.
+  if (upd.error) await admin.from("message_log").update(result).eq("id", id);
   return res.ok ? "sent" : "failed";
 }
 

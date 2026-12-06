@@ -95,6 +95,7 @@ export async function POST(req: Request) {
           error: res.ok ? null : (res.error ?? null),
           kind: "broadcast",
           user_id: c.id,
+          wa_message_id: res.id ?? null,
         });
       }
     };

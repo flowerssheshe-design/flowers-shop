@@ -16,6 +16,7 @@ import { AUTOMATION_LABELS, ML, SEGMENT_LABELS, SEGMENT_NEEDS_WEEKS } from "@/li
 import { SEGMENT_KINDS, type SegmentKind } from "@/lib/staff/marketing/segments";
 import { PLACEHOLDERS, renderTemplate } from "@/lib/staff/marketing/templates";
 import type { AutomationKind } from "@/lib/staff/marketing/automations";
+import { WhatsAppInbox } from "./WhatsAppInbox";
 import { Card, EmptyState, ErrorState, Loading, Notice, api, fieldClass, formatDateTime } from "./ui";
 
 type Template = {
@@ -27,9 +28,10 @@ type Template = {
   updated_at: string;
 };
 
-type Tab = "send" | "templates" | "auto";
+type Tab = "send" | "inbox" | "templates" | "auto";
 const TABS: { key: Tab; label: string }[] = [
   { key: "send", label: "שליחה" },
+  { key: "inbox", label: "הודעות נכנסות" },
   { key: "templates", label: "תבניות" },
   { key: "auto", label: "הודעות אוטומטיות" },
 ];
@@ -87,7 +89,9 @@ export function WhatsAppCenter({ configured }: { configured: boolean }) {
         ))}
       </div>
 
-      {error ? (
+      {tab === "inbox" ? (
+        <WhatsAppInbox configured={configured} />
+      ) : error ? (
         <ErrorState message={error} onRetry={loadTemplates} />
       ) : !templates ? (
         <Loading />
@@ -210,6 +214,7 @@ function TemplateDialog({
   const [name, setName] = useState(template?.name ?? "");
   const [body, setBody] = useState(template?.body ?? "");
   const [meta, setMeta] = useState(template?.meta_template_name ?? "");
+  const [language, setLanguage] = useState(template?.language || "he");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -218,7 +223,7 @@ function TemplateDialog({
     setSaving(true);
     setError(null);
     try {
-      const json = { name, body, meta_template_name: meta.trim() || null, language: "he" };
+      const json = { name, body, meta_template_name: meta.trim() || null, language: language.trim() || "he" };
       const data = template
         ? await api<{ template: Template }>(`/api/staff/marketing/whatsapp/templates/${template.id}`, {
             method: "PATCH",
@@ -284,6 +289,17 @@ function TemplateDialog({
               כפרמטרים {"{{1}}, {{2}}"}.
             </p>
           </div>
+          {meta.trim() && (
+            <div className="space-y-1">
+              <Label htmlFor="tpl-lang">שפת התבנית ב-Meta</Label>
+              <select id="tpl-lang" className={fieldClass} value={language} onChange={(e) => setLanguage(e.target.value)}>
+                <option value="he">עברית (he)</option>
+                <option value="en_US">אנגלית (en_US)</option>
+                <option value="en">אנגלית (en)</option>
+              </select>
+              <p className="text-xs text-muted-foreground">צריכה להיות בדיוק השפה שבה התבנית אושרה ב-Meta.</p>
+            </div>
+          )}
           {error && (
             <p role="alert" className="text-sm text-red-700">
               {error}

@@ -6,7 +6,10 @@ export const PAYBOX_NUMBER = process.env.NEXT_PUBLIC_PAYBOX_NUMBER ?? "";
 
 export const WHATSAPP_API_TOKEN = process.env.WHATSAPP_API_TOKEN ?? "";
 export const WHATSAPP_PHONE_ID = process.env.WHATSAPP_PHONE_ID ?? "";
-export const WHATSAPP_API_VERSION = process.env.WHATSAPP_API_VERSION ?? "v18.0";
+export const WHATSAPP_API_VERSION = process.env.WHATSAPP_API_VERSION || "v25.0";
+/** Webhook: the token Meta echoes when subscribing, and the App Secret that signs each POST. */
+export const WHATSAPP_VERIFY_TOKEN = process.env.WHATSAPP_VERIFY_TOKEN ?? "";
+export const WHATSAPP_APP_SECRET = process.env.WHATSAPP_APP_SECRET ?? "";
 export const WHATSAPP_MAX_TEXT_LENGTH = 4096;
 export const WHATSAPP_CONFIGURED = Boolean(
   WHATSAPP_API_TOKEN && WHATSAPP_PHONE_ID,
