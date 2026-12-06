@@ -15,6 +15,7 @@ import { OPS, ORDER_TYPE_LABELS, PAYMENT_LABELS } from "@/lib/staff/ops/labels";
 import { formatDateTime, opsFetch } from "@/lib/staff/ops/client";
 import { ORDER_STATUSES, ORDER_TYPES, actionsFor, filterOrders, isDelivery, summarizeOrders, type OrderAction, type OrderFilters } from "@/lib/staff/ops/orders";
 import type { OrdersSummary, StaffOrder } from "@/lib/staff/ops/types";
+import { StockRequestsPanel } from "./StockRequestsPanel";
 import { ConfirmDialog, EmptyBlock, ErrorBlock, FormSheet, LoadingBlock, NativeSelect, WeekPicker, useOpsData } from "./common";
 
 type OrdersResponse = {
@@ -22,9 +23,17 @@ type OrdersResponse = {
   weekEnd: string;
   isCurrentWeek: boolean;
   orders: StaffOrder[];
+  /** Orders for a later Friday (current week only). */
+  upcoming?: StaffOrder[];
   summary: OrdersSummary;
   stalls?: OrderStall[];
 };
+
+/** "שישי 19.12" */
+function fridayLabel(iso: string): string {
+  const [, m, d] = iso.split("-");
+  return `שישי ${Number(d)}.${Number(m)}`;
+}
 
 type OrderStall = { id: string; name: string; is_pickup_point: boolean; is_delivery_point: boolean };
 
@@ -66,14 +75,15 @@ export function OrdersView({ me }: { me: ShellEmployee }) {
   const orders = React.useMemo(() => (data ? filterOrders(data.orders, filters) : []), [data, filters]);
   const stallNames = React.useMemo(() => new Map((data?.stalls ?? []).map((s) => [s.id, s.name])), [data]);
   const stallName = (o: StaffOrder) => (o.pickup_stall_id ? stallNames.get(o.pickup_stall_id) ?? null : null);
-  const open = data?.orders.find((o) => o.id === openId) ?? null;
+  const open = data?.orders.find((o) => o.id === openId) ?? data?.upcoming?.find((o) => o.id === openId) ?? null;
   const setF = <K extends keyof OrderFilters>(k: K, v: OrderFilters[K]) => setFilters((f) => ({ ...f, [k]: v }));
 
   function replaceOrder(o: StaffOrder) {
     setData((d) => {
       if (!d) return d;
       const list = d.orders.map((x) => (x.id === o.id ? o : x));
-      return { ...d, orders: list, summary: summarizeOrders(list) };
+      const upcoming = d.upcoming?.map((x) => (x.id === o.id ? o : x));
+      return { ...d, orders: list, upcoming, summary: summarizeOrders(list) };
     });
   }
 
@@ -83,7 +93,7 @@ export function OrdersView({ me }: { me: ShellEmployee }) {
     setData((d) => {
       if (!d) return d;
       const list = d.orders.filter((x) => x.id !== o.id);
-      return { ...d, orders: list, summary: summarizeOrders(list) };
+      return { ...d, orders: list, upcoming: d.upcoming?.filter((x) => x.id !== o.id), summary: summarizeOrders(list) };
     });
     toast({ title: "ההזמנה נמחקה", variant: "success" });
   }
@@ -135,6 +145,7 @@ export function OrdersView({ me }: { me: ShellEmployee }) {
         <ErrorBlock message={error} onRetry={reload} />
       ) : data ? (
         <div className={cn("space-y-4", loading && "opacity-60")}>
+          {data.isCurrentWeek && <StockRequestsPanel />}
           <Summary summary={data.summary} onPickStatus={(s) => setF("status", filters.status === s ? "all" : s)} active={filters.status} />
 
           <div className="grid gap-2 rounded-lg border bg-background p-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -278,6 +289,40 @@ export function OrdersView({ me }: { me: ShellEmployee }) {
                 מוצגות {orders.length} מתוך {data.orders.length} הזמנות.
               </p>
             </>
+          )}
+
+          {data.upcoming && data.upcoming.length > 0 && (
+            <details className="rounded-lg border bg-background p-3" open={data.upcoming.some((o) => o.status === "pending_payment")}>
+              <summary className="cursor-pointer font-medium">
+                הזמנות לשבועות הבאים ({data.upcoming.length})
+                {data.upcoming.some((o) => o.status === "pending_payment") && (
+                  <span className="ms-2 text-xs font-normal text-amber-800">
+                    {data.upcoming.filter((o) => o.status === "pending_payment").length} ממתינות לאישור תשלום
+                  </span>
+                )}
+              </summary>
+              <ul className="mt-3 space-y-2">
+                {data.upcoming.map((o) => (
+                  <li key={o.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border p-2">
+                    <button type="button" className="min-w-0 text-start" onClick={() => setOpenId(o.id)}>
+                      <span className="block font-medium">
+                        {o.customer_name || "—"}
+                        {o.for_friday && <span className="ms-2 rounded bg-primary/10 px-1.5 py-0.5 text-xs text-primary">{fridayLabel(o.for_friday)}</span>}
+                      </span>
+                      <span className="block text-xs text-muted-foreground">
+                        {bouquetsText(o)} · {isDelivery(o) ? T.delivery : T.pickup} · {formatILS(o.total_amount)}
+                      </span>
+                    </button>
+                    <span className="flex items-center gap-2">
+                      <StatusBadge status={o.status} />
+                      {o.status === "pending_payment" && (
+                        <QuickApprove busy={quickBusy === o.id} onApprove={() => void quickApprove(o)} />
+                      )}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </details>
           )}
         </div>
       ) : null}

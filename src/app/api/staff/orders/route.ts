@@ -6,6 +6,7 @@ import { getServerSettings } from "@/lib/settings-server";
 import { resolveWeek } from "@/lib/staff/ops/week-range";
 import { ORDER_COLUMNS, normalizeOrder, summarizeOrders } from "@/lib/staff/ops/orders";
 import { notConfigured, serverError } from "@/lib/staff/ops/http";
+import { fridayOfWeek, inOrderWeek, ordersHaveFriday } from "@/lib/staff/order-week";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -22,20 +23,34 @@ export async function GET(req: Request) {
     const settings = await getServerSettings();
     const week = resolveWeek(new URL(req.url).searchParams.get("week"), settings);
     const admin = createAdminClient();
-    const { data, error } = await admin
-      .from("orders")
-      .select(ORDER_COLUMNS)
-      .gte("created_at", week.from.toISOString())
-      .lt("created_at", week.to.toISOString())
-      .order("created_at", { ascending: false })
-      .limit(2000);
+    const { data, error } = await inOrderWeek(
+      admin,
+      admin.from("orders").select(ORDER_COLUMNS).order("created_at", { ascending: false }).limit(2000),
+      week,
+      week.weekStart,
+    );
     if (error) return serverError(error, "orders GET");
+
+    // Orders for a later Friday (paid now, checked now): shown apart in the current week.
+    let upcomingRows: Record<string, unknown>[] = [];
+    if (week.isCurrentWeek && (await ordersHaveFriday(admin))) {
+      const { data: later, error: laterErr } = await admin
+        .from("orders")
+        .select(ORDER_COLUMNS)
+        .gt("for_friday", fridayOfWeek(week.weekStart))
+        .neq("status", "cancelled")
+        .order("for_friday", { ascending: true })
+        .order("created_at", { ascending: true })
+        .limit(500);
+      if (laterErr) console.error("orders GET upcoming:", laterErr);
+      else upcomingRows = (later ?? []) as unknown as Record<string, unknown>[];
+    }
 
     // Stall sales are not customer orders: they show on the stall screen and in the money pages.
     const rows = ((data ?? []) as unknown as Record<string, unknown>[]).filter(
       (r) => !(r.order_type === "stall" || isStallSaleOrder(r as { notes?: string | null; customer_name?: string | null })),
     );
-    const approverIds = Array.from(new Set(rows.map((r) => r.approved_by).filter(Boolean).map(String)));
+    const approverIds = Array.from(new Set([...rows, ...upcomingRows].map((r) => r.approved_by).filter(Boolean).map(String)));
     const names = new Map<string, string>();
     if (approverIds.length) {
       const { data: emps } = await admin.from("employees").select("id, full_name").in("id", approverIds);
@@ -56,6 +71,7 @@ export async function GET(req: Request) {
       weekEnd: week.weekEnd,
       isCurrentWeek: week.isCurrentWeek,
       orders,
+      upcoming: upcomingRows.map((r) => normalizeOrder(r, names)),
       summary: summarizeOrders(orders),
     });
   } catch (e) {

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { notAfterWeek } from "@/lib/staff/order-week";
 import { requireStaff } from "@/lib/staff/guard";
 import { weekOrdersRange } from "@/lib/staff/work/ranges";
 import { deliveriesAccess } from "@/lib/staff/work/deliveries-server";
@@ -32,13 +33,17 @@ export async function GET() {
 
     const range = weekOrdersRange(week, settings);
     const [pendingRes, doneRes] = await Promise.all([
-      admin
-        .from("orders")
-        .select(FIELDS)
-        .eq("status", "approved")
-        .eq("delivery_type", "delivery")
-        .lt("created_at", range.to)
-        .order("created_at", { ascending: true }),
+      notAfterWeek(
+        admin,
+        admin
+          .from("orders")
+          .select(FIELDS)
+          .eq("status", "approved")
+          .eq("delivery_type", "delivery")
+          .lt("created_at", range.to)
+          .order("created_at", { ascending: true }),
+        week.weekStart,
+      ),
       admin
         .from("orders")
         .select(FIELDS)

@@ -2,6 +2,7 @@
 
 import { ProductCard } from "@/components/ProductCard";
 import type { Product } from "@/types";
+import { cardState, type SiteWeek } from "@/lib/site-week";
 
 type Props = {
   products: Product[];
@@ -12,6 +13,13 @@ type Props = {
   stockById?: Record<string, number>;
   /** Nothing can be ordered right now (a different message from "sold out"). */
   orderingClosed?: boolean;
+  /** The part of the week (null before it loads, or before the API has it). */
+  site?: SiteWeek | null;
+  cartFriday?: string | null;
+  onAdd?: (id: string, movesToNextFriday: boolean) => void;
+  onRequest?: (p: Product) => void;
+  /** Friday: where each bouquet can be had right now. */
+  availableNow?: Record<string, string[]>;
 };
 
 export function ProductGrid({
@@ -22,6 +30,11 @@ export function ProductGrid({
   discountPercent = 0,
   stockById = {},
   orderingClosed = false,
+  site = null,
+  cartFriday = null,
+  onAdd,
+  onRequest,
+  availableNow = {},
 }: Props) {
   if (products.length === 0) {
     return (
@@ -45,6 +58,11 @@ export function ProductGrid({
           stock={stockById[p.id] ?? 0}
           priority={i < 3}
           orderingClosed={orderingClosed}
+          state={site && cartFriday ? cardState(site, cartFriday, stockById[p.id] ?? 0) : undefined}
+          onAdd={onAdd ? (moves) => onAdd(p.id, moves) : undefined}
+          onRequest={onRequest && site && (site.phase === "live" || site.phase === "friday") ? () => onRequest(p) : undefined}
+          requestLabel={site?.phase === "friday" ? "לבקש בכל זאת" : "רשימת המתנה לשישי הזה"}
+          availableNow={availableNow[p.id]}
         />
       ))}
     </div>

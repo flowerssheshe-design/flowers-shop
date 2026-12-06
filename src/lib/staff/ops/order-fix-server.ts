@@ -1,4 +1,5 @@
 import "server-only";
+import { inOrderWeek } from "@/lib/staff/order-week";
 import type { createAdminClient } from "@/lib/supabase/admin";
 import { getServerSettings } from "@/lib/settings-server";
 import { currentBusinessWeek } from "@/lib/staff/week";
@@ -46,14 +47,12 @@ export async function openOrdersWithProduct(admin: Admin, productId: string): Pr
   const week = currentBusinessWeek(settings);
   const range = weekOrdersRange(week, settings);
   const [ordersRes, stallsRes] = await Promise.all([
-    admin
-      .from("orders")
-      .select("*")
-      .in("status", OPEN)
-      .neq("order_type", "stall")
-      .gte("created_at", range.from)
-      .lt("created_at", range.to)
-      .order("created_at", { ascending: true }),
+    inOrderWeek(
+      admin,
+      admin.from("orders").select("*").in("status", OPEN).neq("order_type", "stall").order("created_at", { ascending: true }),
+      range,
+      week.weekStart,
+    ),
     admin.from("stalls").select("id, name"),
   ]);
   if (ordersRes.error) throw new Error(`orders: ${ordersRes.error.message}`);

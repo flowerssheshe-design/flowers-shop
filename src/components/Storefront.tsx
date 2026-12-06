@@ -47,6 +47,8 @@ import {
   type SessionUser,
 } from "@/types";
 import { useSystemSettings } from "@/lib/useSystemSettings";
+import { nextFriday, shortDate, stockLimited, type SiteWeek } from "@/lib/site-week";
+import { StockRequestDialog } from "@/components/StockRequestDialog";
 import { useStoreMode } from "@/context/StoreModeContext";
 import { createClient } from "@/lib/supabase/client";
 import {
@@ -90,6 +92,14 @@ export function Storefront({
   // Friday: every pickup stall is closed / every stall is closed (nowhere to bring orders from).
   const [stockLoading, setStockLoading] = useState(true);
   const [liveProducts, setLiveProducts] = useState<Product[]>(products);
+  // The part of the week and the Fridays one can order for (null before it loads).
+  const [site, setSite] = useState<SiteWeek | null>(null);
+  // The Friday the customer picked for the cart (null = the first one open).
+  const [cartFridayPick, setCartFridayPick] = useState<string | null>(null);
+  // A sold-out bouquet added while the cart is for this Friday: ask to move the cart.
+  const [moveAsk, setMoveAsk] = useState<string | null>(null);
+  // "רשימת המתנה" / "לבקש בכל זאת" for this bouquet.
+  const [requestFor, setRequestFor] = useState<Product | null>(null);
 
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [name, setName] = useState(user?.fullName ?? "");
@@ -142,6 +152,7 @@ export function Storefront({
            setStallsPickupClosed(data.pickup_closed === true);
            setStallsDone(data.ordering_closed === true);
            setDeliveryStock(data.delivery_stock ?? null);
+           setSite(data.site && Array.isArray(data.site.fridays) ? (data.site as SiteWeek) : null);
            (data.inventory ?? []).forEach((item: any) => {
              // "orderable" = what can still be ordered at some pickup point or for delivery.
              const stock = item.orderable ?? item.live_stock_count ?? 0;
@@ -246,6 +257,7 @@ export function Storefront({
     const saved = restoreOrderState();
     if (!saved) return;
     setQty(saved.qty);
+    setCartFridayPick(saved.friday ?? null);
     setName(saved.checkout.name);
     setPhone(saved.checkout.phone);
     setAddress(saved.checkout.address);
@@ -295,15 +307,50 @@ export function Storefront({
   };
   const removeFromCart = (id: string) => onQtyChange(id, 0);
 
+  // The Friday the cart is for, and whether stock counts for it (only this
+  // week's Friday once the supplier order was sent; later Fridays have no limit).
+  const cartFriday = site ? (cartFridayPick && site.fridays.includes(cartFridayPick) ? cartFridayPick : site.fridays[0] ?? null) : null;
+  const laterFriday = !!site && !!cartFriday && cartFriday !== site.thisFriday;
+  const limited = site ? !!cartFriday && stockLimited(site, cartFriday) : mode === "realtime";
+  const fridayName = (f: string) =>
+    site && f === site.thisFriday ? (site.phase === "friday" ? "היום" : `שישי הקרוב (${shortDate(f)})`) : `שישי ${shortDate(f)}`;
+  // Bouquets in the cart that are sold out for the cart's Friday.
+  const cartShort = limited && !stockLoading ? cartItems.filter((it) => (stockById[it.productId] ?? 0) < it.qty).map((it) => it.title) : [];
+
+  // Friday: where each bouquet can still be had right now ("זמין עכשיו").
+  const availableNow = useMemo(() => {
+    const out: Record<string, string[]> = {};
+    if (site?.phase !== "friday") return out;
+    for (const p of liveProducts) {
+      const at = pickupPoints.filter((s) => (s.stock[p.id] ?? 0) > 0).map((s) => s.name);
+      if ((deliveryStock?.[p.id] ?? 0) > 0) at.push("משלוח");
+      out[p.id] = at;
+    }
+    return out;
+  }, [site, liveProducts, pickupPoints, deliveryStock]);
+
+  function addToCart(id: string, movesToNextFriday: boolean) {
+    if (movesToNextFriday && site) {
+      if (cartItems.length === 0) {
+        setCartFridayPick(nextFriday(site));
+        onQtyChange(id, 1);
+      } else {
+        setMoveAsk(id);
+      }
+      return;
+    }
+    onQtyChange(id, (qty[id] ?? 0) + 1);
+  }
+
   // Which pickup points can take the whole cart (in live sale; pre-orders have no limit).
   const stallShort = useMemo(() => {
     const out: Record<string, string | null> = {};
     for (const p of pickupPoints) {
-      const short = mode === "realtime" ? cartItems.find((it) => (p.stock[it.productId] ?? 0) < it.qty) : undefined;
+      const short = limited ? cartItems.find((it) => (p.stock[it.productId] ?? 0) < it.qty) : undefined;
       out[p.id] = short ? short.title : null;
     }
     return out;
-  }, [pickupPoints, cartItems, mode]);
+  }, [pickupPoints, cartItems, limited]);
 
   // Drop a chosen stall that is gone or can no longer take the cart.
   useEffect(() => {
@@ -314,8 +361,9 @@ export function Storefront({
 
   // The owner can turn off same-day pickup / delivery on Friday itself.
   const isFriday = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Jerusalem", weekday: "short" }).format(new Date()) === "Fri";
-  const pickupClosed = stallsDone || stallsPickupClosed || (isFriday && settings.friday_pickup === false);
-  const deliveryClosed = stallsDone || (isFriday && settings.friday_delivery === false);
+  // An order for a later Friday is never closed by today's stalls.
+  const pickupClosed = !laterFriday && (stallsDone || stallsPickupClosed || (isFriday && settings.friday_pickup === false));
+  const deliveryClosed = !laterFriday && (stallsDone || (isFriday && settings.friday_delivery === false));
   // Nothing can be ordered right now (not the same as a bouquet that is sold out).
   const orderingClosed = pickupClosed && deliveryClosed;
   useEffect(() => {
@@ -340,7 +388,7 @@ export function Storefront({
     setSubmitError(null);
     try {
       // Validate stock availability before submitting in realtime mode
-      if (mode === "realtime" && !stockLoading) {
+      if (limited && !stockLoading) {
         const insufficientItems = cartItems.filter((item) => {
           const have =
             deliveryType === "delivery"
@@ -374,6 +422,7 @@ export function Storefront({
           payment_method: paymentMethod || undefined,
           greeting_note: greetingNote.trim() || null,
           pickup_stall_id: needsStall ? pickupStallId : null,
+          for_friday: cartFriday ?? undefined,
         }),
       });
       if (!res.ok) {
@@ -386,6 +435,7 @@ export function Storefront({
       setCheckoutOpen(false);
       setCartOpen(false);
       setQty({});
+      setCartFridayPick(null);
     } catch (e) {
       setSubmitError(e instanceof Error ? e.message : "שגיאה לא ידועה");
     } finally {
@@ -398,6 +448,7 @@ export function Storefront({
     if (!user) {
       saveOrderState({
         qty,
+        friday: cartFridayPick,
         checkout: {
           name,
           phone,
@@ -458,7 +509,11 @@ export function Storefront({
             זרים לכבוד שבת קודש
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            הזמנה מראש · איסוף עצמי או משלוח עד הבית
+            {site?.phase === "closed"
+              ? "הדוכנים נסגרו להיום. ששישי הבא לא יפתיע? אפשר כבר להזמין."
+              : site?.phase === "friday"
+                ? "זמין עכשיו בדוכנים · איסוף עצמי או משלוח עד הבית"
+                : "הזמנה מראש · איסוף עצמי או משלוח עד הבית"}
           </p>
         </div>
         <ProductGrid
@@ -468,7 +523,12 @@ export function Storefront({
           qualifiesForMember={qualifiesForMember}
           discountPercent={discountPercent}
           stockById={stockById}
-          orderingClosed={orderingClosed}
+          orderingClosed={site ? site.fridays.length === 0 : orderingClosed}
+          site={site}
+          cartFriday={cartFriday}
+          onAdd={addToCart}
+          onRequest={(p) => setRequestFor(p)}
+          availableNow={availableNow}
         />
       </section>
 
@@ -606,8 +666,59 @@ export function Storefront({
           onRemove={removeFromCart}
           onCheckout={openCheckout}
           onContinue={() => setCartOpen(false)}
+          fridays={site?.fridays ?? []}
+          cartFriday={cartFriday}
+          fridayName={fridayName}
+          onPickFriday={setCartFridayPick}
+          shortTitles={cartShort}
+          nextFriday={site ? nextFriday(site) : null}
         />
       </Dialog>
+
+      {/* A sold-out bouquet while the cart is for this Friday: one Friday per order. */}
+      <Dialog open={moveAsk !== null} onOpenChange={(o) => !o && setMoveAsk(null)}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>הזר הזה אזל לשישי הקרוב</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3 p-4 pt-0 text-sm">
+            <p className="text-muted-foreground">
+              כל הזמנה היא לשישי אחד. אפשר להעביר את כל הסל לשישי הבא{site ? ` (${shortDate(nextFriday(site))})` : ""} ולהוסיף אותו.
+            </p>
+            <Button
+              className="w-full rounded-full"
+              onClick={() => {
+                if (site && moveAsk) {
+                  setCartFridayPick(nextFriday(site));
+                  onQtyChange(moveAsk, (qty[moveAsk] ?? 0) + 1);
+                }
+                setMoveAsk(null);
+              }}
+            >
+              להעביר את הסל לשישי הבא
+            </Button>
+            <Button variant="ghost" className="w-full" onClick={() => setMoveAsk(null)}>
+              להשאיר את הסל לשישי הקרוב
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {site && (
+        <StockRequestDialog
+          product={requestFor}
+          onClose={() => setRequestFor(null)}
+          friday={site.thisFriday}
+          kind={site.phase === "friday" ? "now" : "waitlist"}
+          pickupPoints={pickupPoints}
+          defaultName={name}
+          defaultPhone={phone}
+          onOrderNextFriday={(p) => {
+            setRequestFor(null);
+            addToCart(p.id, true);
+          }}
+        />
+      )}
 
       {/* Login Modal (gated checkout) */}
       <LoginDialog
@@ -619,6 +730,7 @@ export function Storefront({
           setLoginOpen(false);
           saveOrderState({
             qty,
+            friday: cartFridayPick,
             checkout: {
               name,
               phone,
@@ -688,6 +800,7 @@ export function Storefront({
           orderingClosed={orderingClosed}
           stallsDone={stallsDone}
           stallsPickupClosed={stallsPickupClosed}
+          fridayLabel={cartFriday ? fridayName(cartFriday) : null}
          />
        </Dialog>
       {/* Stall Status Badge - Top-Right (floating) */}
@@ -748,6 +861,14 @@ type CartDrawerProps = {
   onRemove: (id: string) => void;
   onCheckout: () => void;
   onContinue: () => void;
+  /** The Fridays one can order for (empty = only the usual one). */
+  fridays: string[];
+  cartFriday: string | null;
+  fridayName: (f: string) => string;
+  onPickFriday: (f: string) => void;
+  /** Bouquets in the cart that are sold out for the chosen Friday. */
+  shortTitles: string[];
+  nextFriday: string | null;
 };
 
 function CartDrawer({
@@ -758,6 +879,12 @@ function CartDrawer({
   onRemove,
   onCheckout,
   onContinue,
+  fridays,
+  cartFriday,
+  fridayName,
+  onPickFriday,
+  shortTitles,
+  nextFriday: next,
 }: CartDrawerProps) {
   const settings = useSystemSettings();
   return (
@@ -774,6 +901,41 @@ function CartDrawer({
           </div>
         ) : (
           <>
+            {cartFriday && (
+              <div className="mb-3 space-y-2 rounded-xl border border-primary/15 bg-primary/5 p-3">
+                <p className="text-sm font-medium">לאיזה שישי?</p>
+                {fridays.length > 1 ? (
+                  <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="לאיזה שישי">
+                    {fridays.map((f) => (
+                      <button
+                        key={f}
+                        type="button"
+                        role="radio"
+                        aria-checked={f === cartFriday}
+                        onClick={() => onPickFriday(f)}
+                        className={`rounded-full border px-3 py-1.5 text-xs font-medium transition ${
+                          f === cartFriday ? "border-primary bg-primary text-primary-foreground" : "border-primary/20 bg-card hover:bg-accent"
+                        }`}
+                      >
+                        {fridayName(f)}
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-xs text-muted-foreground">{fridayName(cartFriday)}</p>
+                )}
+                {shortTitles.length > 0 && (
+                  <div className="rounded-lg bg-amber-50 p-2 text-xs text-amber-900">
+                    {shortTitles.join(", ")} {shortTitles.length > 1 ? "אזלו" : "אזל"} לשישי הזה.
+                    {next && (
+                      <button type="button" className="ms-1 font-semibold underline" onClick={() => onPickFriday(next)}>
+                        להעביר לשישי הבא
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
             <ul className="divide-y divide-primary/10">
               {cartItems.map((it) => (
                 <li
@@ -784,6 +946,7 @@ function CartDrawer({
                     <div className="font-medium">{it.title}</div>
                     <div className="text-xs text-muted-foreground">
                       {formatILS(it.price)} × {it.qty}
+                      {cartFriday && ` · ל${fridayName(cartFriday)}`}
           </div>
           </div>
 
@@ -837,6 +1000,7 @@ function CartDrawer({
                 size="lg"
                 className="w-full rounded-full"
                 onClick={onCheckout}
+                disabled={shortTitles.length > 0}
               >
                 <CheckCircle2 className="h-4 w-4" />
                 המשך להזמנה
@@ -894,6 +1058,8 @@ type CheckoutDialogProps = {
   /** Friday: the stalls opened and closed again. */
   stallsDone: boolean;
   stallsPickupClosed: boolean;
+  /** "שישי 19.12": the Friday the order is for. */
+  fridayLabel: string | null;
 };
 
 type PickupPoint = { id: string; name: string; location: string | null; stock: Record<string, number> };
@@ -933,6 +1099,7 @@ function CheckoutDialog(props: CheckoutDialogProps) {
     orderingClosed,
     stallsDone,
     stallsPickupClosed,
+    fridayLabel,
   } = props;
 
   const deliveryFee =
@@ -942,7 +1109,7 @@ function CheckoutDialog(props: CheckoutDialogProps) {
   return (
     <DialogContent className="flex max-h-[92vh] max-w-lg flex-col gap-0 overflow-hidden p-0">
       <DialogHeader>
-        <DialogTitle>פרטי הזמנה</DialogTitle>
+        <DialogTitle>פרטי הזמנה{fridayLabel ? ` · ל${fridayLabel}` : ""}</DialogTitle>
       </DialogHeader>
 
       <div className="flex-1 overflow-y-auto p-4">

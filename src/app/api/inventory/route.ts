@@ -3,6 +3,11 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { SUPABASE_CONFIGURED } from "@/lib/constants";
 import { requireAdminOrStall } from "@/lib/admin-auth";
 import { loadStallSplit } from "@/lib/staff/ops/stall-split-server";
+import { getServerSettings } from "@/lib/settings-server";
+import { getStoreMode } from "@/lib/storeMode";
+import { currentBusinessWeek, israelWeekday } from "@/lib/staff/week";
+import { ordersHaveFriday } from "@/lib/staff/order-week";
+import { sitePhase, siteWeek, type SiteWeek } from "@/lib/site-week";
 import type { Inventory } from "@/types";
 
 export const runtime = "nodejs";
@@ -76,6 +81,20 @@ export async function GET() {
       console.error("inventory GET stall split:", e);
     }
 
+    // The part of the week (docs/stock-plan.md §5.1) and the Fridays a customer can order for.
+    let site: SiteWeek | null = null;
+    try {
+      const [mode, settings, hasFriday] = await Promise.all([getStoreMode(), getServerSettings(), ordersHaveFriday(supabase)]);
+      const w = siteWeek(
+        currentBusinessWeek(settings).weekStart,
+        sitePhase({ mode, weekday: israelWeekday(), stallsDone: orderingClosed }),
+      );
+      // Before migration 058 an order can't be for a later Friday.
+      site = hasFriday ? w : { ...w, fridays: w.fridays.filter((f) => f === w.thisFriday) };
+    } catch (e) {
+      console.error("inventory GET site week:", e);
+    }
+
     const inventory = (data ?? []).map((row) => ({
       ...row,
       reserved_orders: counts.get(row.product_id) ?? 0,
@@ -89,6 +108,7 @@ export async function GET() {
       delivery_stock: deliveryStock,
       pickup_closed: pickupClosed,
       ordering_closed: orderingClosed,
+      site,
     });
   } catch (e) {
     console.error(e);

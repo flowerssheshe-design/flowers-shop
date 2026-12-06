@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { inOrderWeek, notAfterWeek } from "@/lib/staff/order-week";
 import { requireStaff } from "@/lib/staff/guard";
 import { isStallSaleOrder } from "@/lib/utils";
 import { dayRange, weekOrdersRange } from "@/lib/staff/work/ranges";
@@ -77,7 +78,9 @@ export async function GET(req: Request) {
           .select("kind, checked_item_ids, notes, created_at")
           .eq("stall_id", stall.id)
           .eq("work_date", today),
-        admin
+        inOrderWeek(
+          admin,
+          admin
           .from("orders")
           // "*" so it works before and after migration 043 (pickup_stall_id).
           .select("*")
@@ -85,9 +88,10 @@ export async function GET(req: Request) {
           .in("status", ["approved", "completed"])
           .eq("delivery_type", "pickup")
           .neq("order_type", "stall")
-          .gte("created_at", weekRange.from)
-          .lt("created_at", weekRange.to)
           .order("created_at", { ascending: true }),
+        weekRange,
+        week.weekStart,
+      ),
       ]);
 
     // Today's new website orders whose bouquets come from this stall (pickup or

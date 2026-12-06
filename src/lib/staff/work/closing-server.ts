@@ -1,4 +1,5 @@
 import "server-only";
+import { inOrderWeek } from "@/lib/staff/order-week";
 import { addDays, type BusinessWeek } from "@/lib/staff/week";
 import type { ServerSettings } from "@/lib/settings-server";
 import { dayRange, weekOrdersRange } from "@/lib/staff/work/ranges";
@@ -201,14 +202,17 @@ export async function loadClosing(
       .eq("order_type", "stall")
       .gte("created_at", day.from)
       .lt("created_at", day.to),
-    admin
-      .from("orders")
-      .select("pickup_stall_id, items, status, total_amount, payment_method, order_type, fulfillment_type")
-      .not("pickup_stall_id", "is", null)
-      .neq("order_type", "stall")
-      .neq("status", "cancelled")
-      .gte("created_at", range.from)
-      .lt("created_at", range.to),
+    inOrderWeek(
+      admin,
+      admin
+        .from("orders")
+        .select("pickup_stall_id, items, status, total_amount, payment_method, order_type, fulfillment_type")
+        .not("pickup_stall_id", "is", null)
+        .neq("order_type", "stall")
+        .neq("status", "cancelled"),
+      range,
+      week.weekStart,
+    ),
     admin.from("stall_closings").select("stall_id, lines, cash_counted, gap_note, closed_at").eq("work_date", friday),
     loadDrops(admin, friday),
     plannedByStall(admin),

@@ -10,6 +10,7 @@ import { type Product } from "@/types";
 import { useCycleTime } from "@/lib/cycleTime";
 import { useSystemSettings } from "@/lib/useSystemSettings";
 import { useStoreMode } from "@/context/StoreModeContext";
+import type { CardState } from "@/lib/site-week";
 
 type Props = {
   product: Product;
@@ -23,6 +24,15 @@ type Props = {
   priority?: boolean;
   /** Nothing can be ordered right now: "can't order now", not "sold out". */
   orderingClosed?: boolean;
+  /** What the card says this part of the week (docs/stock-plan.md §5.1). Without it: the old behaviour. */
+  state?: CardState;
+  /** Add one (moves the cart to next Friday when the bouquet is sold out this week). */
+  onAdd?: (movesToNextFriday: boolean) => void;
+  /** Waitlist / "לבקש בכל זאת" for a sold-out bouquet. */
+  onRequest?: () => void;
+  requestLabel?: string;
+  /** Friday: the stalls (and "משלוח") that still have it. */
+  availableNow?: string[];
 };
 
 export function ProductCard({
@@ -34,6 +44,11 @@ export function ProductCard({
   stock = 0,
   priority = false,
   orderingClosed = false,
+  state,
+  onAdd,
+  onRequest,
+  requestLabel = "רשימת המתנה",
+  availableNow,
 }: Props) {
   // Same rule the server uses in /api/orders (never the stored price_member).
   const discountedPrice = applyDiscount(
@@ -48,9 +63,13 @@ export function ProductCard({
   const { isPreorderPhase: inPreorder } = useCycleTime();
   const { mode } = useStoreMode();
   const isRealtimeMode = mode === "realtime";
-  const isSoldOut = isRealtimeMode && (stock <= 0 || product.is_available === false);
+  // With a week state a sold-out bouquet is never blocked: it goes to next Friday.
+  const isSoldOut = state ? false : isRealtimeMode && (stock <= 0 || product.is_available === false);
   // Two different notices: sold out (no bouquets left) / can't order right now.
   const isOutOfStock = isSoldOut || orderingClosed;
+  // In the cart for this Friday: no more than what is left.
+  const atMax = !!state && !state.soldOut && state.max !== null && qty >= state.max;
+  const add = () => (onAdd ? onAdd(!!state?.movesToNextFriday) : onChange(qty + 1));
   const blockedLabel = orderingClosed ? "לא ניתן להזמין כרגע" : "אזל מהמלאי";
 
   const [expanded, setExpanded] = useState(false);
@@ -80,6 +99,12 @@ export function ProductCard({
         priority={priority}
         imageClassName="transition-transform duration-500 ease-out group-hover:scale-105"
       >
+        {/* Sold out this week: a small soft tag, the card stays as it is. */}
+        {state?.soldOut && !orderingClosed && (
+          <span className="absolute right-3 top-3 z-20 rounded-full bg-background/90 px-3 py-1 text-xs font-medium text-foreground shadow-sm">
+            {state.note}
+          </span>
+        )}
         {/* Out of Stock Overlay */}
         {isOutOfStock && (
           <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/40 backdrop-blur-sm rounded-2xl">
@@ -169,6 +194,19 @@ export function ProductCard({
           )}
         </div>
 
+        {state && !orderingClosed && (
+          <div className="space-y-0.5 text-sm">
+            <p className={state.soldOut ? "text-muted-foreground" : "font-medium text-primary"}>
+              {state.left !== null ? `נשארו ${state.left}` : state.soldOut ? "אפשר להזמין לשישי הבא" : state.note}
+            </p>
+            {availableNow && !state.soldOut && (
+              <p className="text-xs text-muted-foreground">
+                {availableNow.length > 0 ? `זמין עכשיו: ${availableNow.join(" · ")}` : "אזל בדוכנים"}
+              </p>
+            )}
+          </div>
+        )}
+
         {showMemberPrice ? (
           <p className="text-[11px] leading-snug text-gold-foreground">
             *הנחת לקוח קבוע של {discountPercent}% מוענקת לכם באופן
@@ -186,12 +224,14 @@ export function ProductCard({
             <Button
               variant={isOutOfStock ? "outline" : "default"}
               className="w-full rounded-full shadow-sm"
-              onClick={() => !isOutOfStock && onChange(1)}
+              onClick={() => !isOutOfStock && add()}
               disabled={isOutOfStock}
             >
               <ShoppingBag className="h-4 w-4" />
               {isOutOfStock
                 ? blockedLabel
+                : state
+                ? state.button
                 : isRealtimeMode
                 ? "הוסף לסל"
                 : inPreorder
@@ -206,7 +246,7 @@ export function ProductCard({
                 className="h-8 w-8 rounded-full"
                 onClick={() => onChange(qty + 1)}
                 aria-label="הוסף עוד אחד"
-                disabled={isOutOfStock}
+                disabled={isOutOfStock || atMax}
               >
                 <Plus className="h-4 w-4" />
               </Button>
@@ -223,6 +263,15 @@ export function ProductCard({
                 <Minus className="h-4 w-4" />
               </Button>
             </div>
+          )}
+          {state?.soldOut && onRequest && (
+            <button
+              type="button"
+              onClick={onRequest}
+              className="mt-2 w-full text-center text-xs font-medium text-primary underline-offset-2 hover:underline"
+            >
+              {requestLabel}
+            </button>
           )}
         </div>
       </div>

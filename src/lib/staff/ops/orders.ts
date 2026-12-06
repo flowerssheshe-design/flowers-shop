@@ -116,6 +116,7 @@ export function normalizeOrder(row: Record<string, unknown>, names: Map<string, 
     pickup_stall_id: row.pickup_stall_id ? String(row.pickup_stall_id) : null,
     refund_due: row.refund_due === null || row.refund_due === undefined ? null : Number(row.refund_due) || 0,
     refunded_at: (row.refunded_at as string | null | undefined) ?? null,
+    for_friday: typeof row.for_friday === "string" ? row.for_friday : null,
   };
 }
 

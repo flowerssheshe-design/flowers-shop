@@ -1,4 +1,5 @@
 import "server-only";
+import { inOrderWeek } from "@/lib/staff/order-week";
 import type { createAdminClient } from "@/lib/supabase/admin";
 import { getServerSettings } from "@/lib/settings-server";
 import { addDays, currentBusinessWeek, israelTimeToDate, type BusinessWeek } from "@/lib/staff/week";
@@ -96,14 +97,12 @@ export async function loadStallSplit(admin: Admin, opts: { now?: Date } = {}): P
     admin.from("products").select("id, title, sort_order").eq("is_active", true).order("sort_order").order("title"),
     admin.from("inventory").select("product_id, live_stock_count"),
     admin.from("stall_plan").select("stall_id, product_id, qty").eq("week_start", week.weekStart),
-    admin
-      .from("orders")
-      .select("items, pickup_stall_id")
-      .not("pickup_stall_id", "is", null)
-      .neq("order_type", "stall")
-      .neq("status", "cancelled")
-      .gte("created_at", range.from)
-      .lt("created_at", range.to),
+    inOrderWeek(
+      admin,
+      admin.from("orders").select("items, pickup_stall_id").not("pickup_stall_id", "is", null).neq("order_type", "stall").neq("status", "cancelled"),
+      range,
+      week.weekStart,
+    ),
     // Stall sales of the last 3 weeks: each stall's share for Thursday's suggestion.
     admin
       .from("orders")
@@ -113,13 +112,12 @@ export async function loadStallSplit(admin: Admin, opts: { now?: Date } = {}): P
       .gte("created_at", historyFrom)
       .lt("created_at", historyTo),
     admin.from("supplier_order_lines").select("*").eq("week_start", week.weekStart),
-    admin
-      .from("orders")
-      .select("items")
-      .neq("order_type", "stall")
-      .neq("status", "cancelled")
-      .gte("created_at", range.from)
-      .lt("created_at", range.to),
+    inOrderWeek(
+      admin,
+      admin.from("orders").select("items").neq("order_type", "stall").neq("status", "cancelled"),
+      range,
+      week.weekStart,
+    ),
   ]);
   const err =
     weekRes.error ?? stallsRes.error ?? productsRes.error ?? invRes.error ?? planRes.error ?? ordersRes.error ?? historyRes.error ?? linesRes.error ?? webRes.error;

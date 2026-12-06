@@ -15,7 +15,9 @@ import { TRACKING_COOKIE, resolveTrackingLinkId } from "@/lib/staff/owner/tracki
 import { loadStallSplit, takeOrderStock, type StallSplitState } from "@/lib/staff/ops/stall-split-server";
 import { deliveryStallFor, shortItem } from "@/lib/staff/ops/stall-split";
 import { notifyStallOfNewOrder } from "@/lib/staff/work/new-order-push";
-import { israelWeekday } from "@/lib/staff/week";
+import { currentBusinessWeek, israelWeekday } from "@/lib/staff/week";
+import { ordersHaveFriday } from "@/lib/staff/order-week";
+import { pickFriday, shortDate, sitePhase, siteWeek } from "@/lib/site-week";
 import { clientIp, rateLimit } from "@/lib/staff/marketing/rate-limit";
 import type { Order } from "@/types";
 
@@ -70,6 +72,8 @@ const BodySchema = z.object({
   greeting_note: z.string().max(1000).nullish(),
   /** The stall the customer picks the order up from (when stalls are pickup points). */
   pickup_stall_id: z.string().uuid().nullish(),
+  /** The Friday the order is for: this one (default) or up to 3 ahead. */
+  for_friday: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish(),
 });
 
 export async function POST(req: Request) {
@@ -161,16 +165,6 @@ export async function POST(req: Request) {
 
   const settings = await getServerSettings();
 
-  // The owner can turn off same-day pickup / delivery on Friday itself.
-  if (israelWeekday() === 5) {
-    if (body.delivery_type === "delivery" && !settings.friday_delivery) {
-      return NextResponse.json({ error: "היום (שישי) אין משלוחים. אפשר לבחור איסוף עצמי." }, { status: 400 });
-    }
-    if (body.delivery_type === "pickup" && !settings.friday_pickup) {
-      return NextResponse.json({ error: "היום (שישי) אין איסוף עצמי מהאתר. אפשר לבחור משלוח." }, { status: 400 });
-    }
-  }
-
   const deliveryFee =
     body.delivery_type === "delivery" ? Number(settings.delivery_fee) || 0 : 0;
 
@@ -194,8 +188,6 @@ export async function POST(req: Request) {
   // Live stock exists only once the supplier order is marked; do it if due.
   await autoMarkSupplierOrderIfDue(createAdminClient());
   const storeMode = await getStoreMode();
-  const isRealtime = isRealtimeMode(storeMode);
-  const orderType = orderTypeForMode(storeMode);
 
   // Pickup point and per-stall stock. If the split can't be loaded (e.g. the DB
   // isn't migrated yet), fall back to one general pickup address and the general stock.
@@ -205,11 +197,51 @@ export async function POST(req: Request) {
   } catch (e) {
     console.error("Order stall split load failed (falling back to general stock):", e);
   }
-  if (split?.noOrders) {
+
+  // Which Friday (docs/stock-plan.md §5.1): this one, or up to 3 ahead. A later
+  // Friday is a pre-order with no stock limit; once the stalls closed, only later ones.
+  // Before migration 058 an order can't say its Friday: everything stays as it was.
+  const hasFriday = await ordersHaveFriday(createAdminClient());
+  if (!hasFriday && split?.noOrders) {
     return NextResponse.json({ error: "הדוכנים נסגרו להיום, ולכן לא ניתן להזמין כרגע." }, { status: 409 });
   }
+  const phase = sitePhase({ mode: storeMode, weekday: israelWeekday(), stallsDone: split?.noOrders === true });
+  const site = siteWeek(currentBusinessWeek(settings).weekStart, !hasFriday && phase === "closed" ? "live" : phase);
+  const forFriday = pickFriday(site, body.for_friday);
+  if (!forFriday) {
+    return NextResponse.json(
+      {
+        error:
+          site.phase === "closed"
+            ? "הדוכנים נסגרו להיום. אפשר להזמין לשישי הבא."
+            : "אפשר להזמין לשישי הקרוב או עד 3 שבועות קדימה. רעננו את הדף ונסו שוב.",
+      },
+      { status: 400 },
+    );
+  }
+  const later = forFriday !== site.thisFriday;
+  if (later && !hasFriday) {
+    return NextResponse.json(
+      { error: `עדיין אי אפשר להזמין לשישי ${shortDate(forFriday)} באתר. אפשר להתקשר אלינו או לשלוח וואטסאפ.` },
+      { status: 409 },
+    );
+  }
+  const isRealtime = !later && isRealtimeMode(storeMode);
+  const orderType = later ? "preorder" : orderTypeForMode(storeMode);
+
+  // The owner can turn off same-day pickup / delivery on Friday itself.
+  if (!later && israelWeekday() === 5) {
+    if (body.delivery_type === "delivery" && !settings.friday_delivery) {
+      return NextResponse.json({ error: "היום (שישי) אין משלוחים. אפשר לבחור איסוף עצמי או שישי אחר." }, { status: 400 });
+    }
+    if (body.delivery_type === "pickup" && !settings.friday_pickup) {
+      return NextResponse.json({ error: "היום (שישי) אין איסוף עצמי מהאתר. אפשר לבחור משלוח או שישי אחר." }, { status: 400 });
+    }
+  }
+
   const configuredPickup = (split?.stalls ?? []).filter((s) => s.is_pickup_point);
-  const pickupPoints = configuredPickup.filter((s) => !split?.closedForOrders.has(s.id));
+  // A stall that closed today still takes orders for a later Friday.
+  const pickupPoints = later ? configuredPickup : configuredPickup.filter((s) => !split?.closedForOrders.has(s.id));
   let pickupStallId: string | null = null;
   if (body.delivery_type === "pickup" && configuredPickup.length > 0) {
     if (pickupPoints.length === 0) {
@@ -223,7 +255,9 @@ export async function POST(req: Request) {
   }
   // Delivery: the courier takes the bouquets from a delivery-point stall (if any).
   let deliveryStallId: string | null = null;
-  if (body.delivery_type === "delivery" && split) {
+  if (body.delivery_type === "delivery" && split && later) {
+    deliveryStallId = split.stalls.find((s) => s.is_delivery_point)?.id ?? null;
+  } else if (body.delivery_type === "delivery" && split) {
     const d = deliveryStallFor(split.stalls, split.split, priced.items, split.closedForOrders);
     if (d === null) {
       // Pre-orders aren't limited by stock: just take the first delivery point.
@@ -287,7 +321,13 @@ export async function POST(req: Request) {
     };
     let { data, error } = await admin
       .from("orders")
-      .insert({ ...baseRow, order_type: orderType, tracking_link_id: trackingLinkId, pickup_stall_id: sourceStallId })
+      .insert({
+        ...baseRow,
+        order_type: orderType,
+        tracking_link_id: trackingLinkId,
+        pickup_stall_id: sourceStallId,
+        ...(hasFriday ? { for_friday: forFriday } : {}),
+      })
       .select("*")
       .single();
     if (error && /pickup_stall_id/.test(`${error.message ?? ""} ${error.details ?? ""}`)) {
@@ -368,7 +408,7 @@ export async function POST(req: Request) {
   // Friday, stall open: the sellers there get "new order, set it aside" on their phone.
   // Awaited briefly (a serverless function may stop right after the answer), never fails the order.
   try {
-    await Promise.race([
+    if (!later) await Promise.race([
       notifyStallOfNewOrder(createAdminClient(), {
         stallId: sourceStallId,
         customerName: body.customer_name,

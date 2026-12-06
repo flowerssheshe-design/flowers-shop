@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { inOrderWeek } from "@/lib/staff/order-week";
 import { requireStaff } from "@/lib/staff/guard";
 import { preorderTotals } from "@/lib/staff/work/forecast";
 import { canDecideDistribution, totalsByStall } from "@/lib/staff/work/distribution";
@@ -92,12 +93,12 @@ export async function GET() {
 
     if ((linesRes.data ?? []).length === 0) {
       source = "forecast";
-      const { data: preorders, error } = await admin
-        .from("orders")
-        .select("status, items")
-        .eq("order_type", "preorder")
-        .gte("created_at", range.from)
-        .lt("created_at", range.to);
+      const { data: preorders, error } = await inOrderWeek(
+        admin,
+        admin.from("orders").select("status, items").eq("order_type", "preorder"),
+        range,
+        week.weekStart,
+      );
       if (error) return jsonError("לא הצלחנו לחשב את הצפי מההזמנות", 500);
       lines = preorderTotals(preorders ?? [], titles).map((l) => ({ ...l, picked_up: false }));
     }

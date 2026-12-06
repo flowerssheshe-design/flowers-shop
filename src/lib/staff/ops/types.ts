@@ -120,6 +120,8 @@ export type StaffOrder = {
   /** A cancelled paid order: the amount to send back by hand (null = nothing to send back). */
   refund_due: number | null;
   refunded_at: string | null;
+  /** The Friday the order is for, when it is not the week it was made in (migration 058). */
+  for_friday: string | null;
 };
 
 export type OrdersSummary = {

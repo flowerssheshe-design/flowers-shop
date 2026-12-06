@@ -4,6 +4,8 @@ export const ORDER_STATE_KEY = "flowerswab_order_state";
 
 export type OrderState = {
   qty: Record<string, number>;
+  /** The Friday the cart is for (null = the default one). */
+  friday?: string | null;
   checkout: {
     name: string;
     phone: string;
