@@ -2,12 +2,12 @@
 
 import { z } from "zod";
 
-const roleEnum = z.enum(["owner", "ops_manager", "marketing", "worker"], {
+const roleEnum = z.enum(["owner", "ops_manager", "customer_manager", "worker"], {
   errorMap: () => ({ message: "בחרו תפקיד" }),
 });
 const workTypeEnum = z.enum(["stall_seller", "courier", "supply_runner"]);
 // Responsibilities, separate from work types. An empty list = a regular worker.
-const responsibilities = z.array(z.enum(["owner", "ops_manager", "marketing"])).max(3);
+const responsibilities = z.array(z.enum(["owner", "ops_manager", "customer_manager"])).max(3);
 // Pay is set on the pay page (/staff/payroll), never when creating or editing
 // an employee. The fields are still read so the API can answer with a clear
 // pointer (see payFieldsError) instead of silently dropping them.

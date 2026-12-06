@@ -105,6 +105,9 @@ export async function POST(req: Request) {
     );
     if (error) {
       if (isDuplicatePhoneError(error)) return jsonError(DUPLICATE_PHONE_ERROR, 409);
+      if (/employees_roles?_check/.test(error.message ?? "")) {
+        return jsonError("כדי לתת אחריות \"אחראי לקוחות ואתר\" צריך להריץ את מיגרציה 057.", 409);
+      }
       return serverError(error, "team POST");
     }
     let saved = data as unknown as EmployeeRow;

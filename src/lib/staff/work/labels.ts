@@ -25,7 +25,7 @@ export const W = {
   stallTitle: "דוכן",
   stallDesc: "מכירה, מלאי וציוד של הדוכן",
   chooseStall: "בחירת דוכן",
-  noStallToday: "לא שובצת לדוכן השבוע. אם זו טעות, פנו למנהל המשמרות.",
+  noStallToday: "לא שובצת לדוכן השבוע. אם זו טעות, פנו למנהל התפעול.",
   noActiveStalls: "אין דוכנים פעילים. אפשר להוסיף דוכן במסך הדוכנים.",
   sell: "מכירה",
   stockLive: "מלאי בדוכן",
@@ -75,7 +75,7 @@ export const W = {
   // deliveries
   deliveriesTitle: "משלוחים",
   deliveriesDesc: "כל המשלוחים של השבוע",
-  notCourier: "השבוע לא שובצת כשליח. אם זו טעות, פנו למנהל המשמרות.",
+  notCourier: "השבוע לא שובצת כשליח. אם זו טעות, פנו למנהל התפעול.",
   toDeliver: "לחלוקה",
   delivered: "נמסרו",
   noDeliveries: "אין משלוחים לחלוקה כרגע",

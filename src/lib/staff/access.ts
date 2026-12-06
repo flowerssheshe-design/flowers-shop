@@ -2,28 +2,39 @@
 // the staff layout and every /api/staff/* route, so keep it free of
 // server-only imports.
 
-export type StaffRole = "owner" | "ops_manager" | "marketing" | "worker";
+/**
+ * Responsibilities (docs/stock-plan.md, section 3): owner, מנהל תפעול
+ * (ops_manager) and אחראי לקוחות ואתר (customer_manager). "marketing" is the
+ * old name of customer_manager, still read until migration 057 converts it.
+ */
+export type StaffRole = "owner" | "ops_manager" | "customer_manager" | "marketing" | "worker";
 export type WorkType = "stall_seller" | "courier" | "supply_runner";
 
 export type StaffIdentity = {
-  /** The primary responsibility (owner > ops_manager > marketing > worker). */
+  /** The primary responsibility (owner > ops_manager > customer_manager > worker). */
   role: StaffRole;
   /** Every responsibility the person has. Missing on old sessions: falls back to role. */
   roles?: string[];
   work_types: string[];
+  /** This week's "אחראי דוכנים" for Friday (set in the schedule; default the ops manager). */
+  stalls_lead?: boolean;
 };
 
 /** Responsibilities, highest first. "worker" means none. */
-export const RESPONSIBILITIES: Exclude<StaffRole, "worker">[] = ["owner", "ops_manager", "marketing"];
+export const RESPONSIBILITIES: Exclude<StaffRole, "worker" | "marketing">[] = ["owner", "ops_manager", "customer_manager"];
 
 /** Does this person hold the responsibility (as primary or as an extra one)? */
 export function hasRole(w: StaffIdentity, role: Exclude<StaffRole, "worker">): boolean {
-  return w.role === role || (w.roles ?? []).includes(role);
+  const has = (r: string) => w.role === r || (w.roles ?? []).includes(r);
+  // The old "marketing" counts as the customer manager.
+  if (role === "customer_manager" || role === "marketing") return has("customer_manager") || has("marketing");
+  return has(role);
 }
 
 /** The primary role stored in employees.role, derived from all responsibilities. */
 export function primaryRole(roles: string[]): StaffRole {
-  return RESPONSIBILITIES.find((r) => roles.includes(r)) ?? "worker";
+  const r = roles.map((x) => (x === "marketing" ? "customer_manager" : x));
+  return RESPONSIBILITIES.find((x) => r.includes(x)) ?? "worker";
 }
 
 export type SectionKey =
@@ -76,8 +87,14 @@ export type Section = {
 
 const isOwner = (w: StaffIdentity) => hasRole(w, "owner");
 const isOwnerOrOps = (w: StaffIdentity) => isOwner(w) || hasRole(w, "ops_manager");
-const isOwnerOrMarketing = (w: StaffIdentity) => isOwner(w) || hasRole(w, "marketing");
-// Work types are separate from responsibilities: a marketing lead can also sell at a stall.
+const isCustomerManager = (w: StaffIdentity) => hasRole(w, "customer_manager");
+// Marketing decisions are the owner's; the customer manager carries them out.
+const isOwnerOrCustomers = (w: StaffIdentity) => isOwner(w) || isCustomerManager(w);
+// Website orders: payments, preparing, the customers' WhatsApp.
+const handlesOrders = (w: StaffIdentity) => isOwnerOrOps(w) || isCustomerManager(w);
+// Friday closing: the ops manager by default, or whoever is this week's stalls lead.
+const closesFriday = (w: StaffIdentity) => isOwnerOrOps(w) || w.stalls_lead === true;
+// Work types are separate from responsibilities: a customer manager can also sell at a stall.
 const hasWork = (type: WorkType) => (w: StaffIdentity) => isOwnerOrOps(w) || w.work_types.includes(type);
 
 export const GROUP_LABELS: Record<SectionGroup, string> = {
@@ -121,10 +138,10 @@ export const SECTIONS: Section[] = [
   { key: "tasks", href: "/staff/tasks", label: "משימות", group: "overview", icon: "ListChecks", allow: isOwnerOrOps },
 
   { key: "stall", href: "/staff/stall", label: "מכירה בדוכן", group: "stall", icon: "ShoppingBasket", allow: hasWork("stall_seller") },
-  { key: "closing", href: "/staff/closing", label: "סגירת שישי", group: "stall", icon: "ClipboardCheck", allow: isOwnerOrOps },
+  { key: "closing", href: "/staff/closing", label: "סגירת שישי", group: "stall", icon: "ClipboardCheck", allow: closesFriday },
   { key: "stalls", href: "/staff/stalls", label: "ניהול דוכנים ושיבוץ", group: "stall", icon: "Store", allow: isOwnerOrOps },
 
-  { key: "orders", href: "/staff/orders", label: "הזמנות לקוחות", group: "orders", icon: "ClipboardList", allow: isOwnerOrOps },
+  { key: "orders", href: "/staff/orders", label: "הזמנות לקוחות", group: "orders", icon: "ClipboardList", allow: handlesOrders },
   { key: "deliveries", href: "/staff/deliveries", label: "משלוחים", group: "orders", icon: "Bike", allow: hasWork("courier") },
   { key: "supply", href: "/staff/supply", label: "איסוף מהספק", group: "orders", icon: "PackageOpen", allow: hasWork("supply_runner") },
   // Quantities only (supplier prices stay the owner's): the ops manager sends it on Tuesday.
@@ -144,10 +161,10 @@ export const SECTIONS: Section[] = [
   { key: "inventory", href: "/staff/inventory", label: "מלאי", group: "products", icon: "Package", allow: isOwnerOrOps },
 
   { key: "customers", href: "/staff/customers", label: "לקוחות", group: "marketing", icon: "Users", allow: isOwner },
-  { key: "marketing", href: "/staff/marketing", label: "נתוני שיווק", group: "marketing", icon: "TrendingUp", allow: isOwnerOrMarketing },
-  { key: "marketing_links", href: "/staff/marketing/links", label: "קישורי מעקב", group: "marketing", icon: "Link", allow: isOwnerOrMarketing },
-  { key: "marketing_whatsapp", href: "/staff/marketing/whatsapp", label: "הודעות וואטסאפ", group: "marketing", icon: "MessageCircle", allow: isOwnerOrMarketing },
-  { key: "marketing_push", href: "/staff/marketing/push", label: "התראות ובאנר", group: "marketing", icon: "Bell", allow: isOwnerOrMarketing },
+  { key: "marketing", href: "/staff/marketing", label: "נתוני שיווק", group: "marketing", icon: "TrendingUp", allow: isOwnerOrCustomers },
+  { key: "marketing_links", href: "/staff/marketing/links", label: "קישורי מעקב", group: "marketing", icon: "Link", allow: isOwnerOrCustomers },
+  { key: "marketing_whatsapp", href: "/staff/marketing/whatsapp", label: "הודעות וואטסאפ", group: "marketing", icon: "MessageCircle", allow: isOwnerOrCustomers },
+  { key: "marketing_push", href: "/staff/marketing/push", label: "התראות ובאנר", group: "marketing", icon: "Bell", allow: isOwnerOrCustomers },
 
   { key: "settings", href: "/staff/settings", label: "הגדרות", group: "settings", icon: "Settings", allow: isOwner },
 ];
@@ -176,7 +193,8 @@ export function homeHref(who: StaffIdentity): string {
   const preferred: Record<StaffRole, SectionKey[]> = {
     owner: ["dashboard"],
     ops_manager: ["tasks", "orders", "schedule"],
-    marketing: ["marketing"],
+    customer_manager: ["orders", "marketing_whatsapp"],
+    marketing: ["orders", "marketing_whatsapp"],
     // A worker lands on their own tool, then "my area".
     worker: ["stall", "deliveries", "supply", "me"],
   };
@@ -191,8 +209,9 @@ export function canManageTeam(who: StaffIdentity): boolean {
 
 export const ROLE_LABELS: Record<StaffRole, string> = {
   owner: "מנהל ראשי",
-  ops_manager: "מנהל הזמנות ומשמרות",
-  marketing: "אחראי שיווק",
+  ops_manager: "מנהל תפעול",
+  customer_manager: "אחראי לקוחות ואתר",
+  marketing: "אחראי לקוחות ואתר",
   worker: "עובד",
 };
 

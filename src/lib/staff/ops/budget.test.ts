@@ -85,10 +85,12 @@ describe("shift manager and employees", () => {
 describe("multiple responsibilities", () => {
   it("stores the highest responsibility as the primary role", async () => {
     const { resolveRoles } = await import("./team");
-    expect(resolveRoles({ roles: ["marketing", "ops_manager"] })).toEqual({ roles: ["ops_manager", "marketing"], role: "ops_manager" });
+    expect(resolveRoles({ roles: ["customer_manager", "ops_manager"] })).toEqual({ roles: ["ops_manager", "customer_manager"], role: "ops_manager" });
+    // The old marketing responsibility is saved as the customer manager.
+    expect(resolveRoles({ roles: ["marketing", "ops_manager"] })).toEqual({ roles: ["ops_manager", "customer_manager"], role: "ops_manager" });
     expect(resolveRoles({ roles: [] })).toEqual({ roles: [], role: "worker" });
     expect(resolveRoles({ role: "owner" })).toEqual({ roles: ["owner"], role: "owner" });
-    expect(resolveRoles({}, { role: "marketing", roles: null })).toEqual({ roles: ["marketing"], role: "marketing" });
+    expect(resolveRoles({}, { role: "marketing", roles: null })).toEqual({ roles: ["customer_manager"], role: "customer_manager" });
   });
 
   it("a marketing lead with stall work can be scheduled and paid from the budget", async () => {

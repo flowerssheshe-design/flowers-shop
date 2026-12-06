@@ -56,7 +56,7 @@ export type Earnings = {
 };
 
 /** Responsibilities that may carry a weekly responsibility pay. */
-export const PAID_RESPONSIBILITIES: readonly string[] = ["ops_manager", "marketing"];
+export const PAID_RESPONSIBILITIES: readonly string[] = ["ops_manager", "customer_manager", "marketing"];
 
 function rolesOf(employee: Pick<PayEmployee, "role" | "roles">): string[] {
   const roles = Array.isArray(employee.roles) ? employee.roles : [];

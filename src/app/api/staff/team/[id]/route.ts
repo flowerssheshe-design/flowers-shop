@@ -57,7 +57,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
 
     if (!canManageTeam(me)) {
       if (!isOpsManageable(target)) {
-        return jsonError("מנהל משמרות יכול לערוך רק מוכרי דוכן ושליחים.", 403);
+        return jsonError("מנהל תפעול יכול לערוך רק מוכרי דוכן ושליחים.", 403);
       }
       const opsError = checkOpsEmployeeInput(v);
       if (opsError) return jsonError(opsError, 403);
@@ -124,6 +124,9 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
       .single();
     if (error) {
       if (isDuplicatePhoneError(error)) return jsonError(DUPLICATE_PHONE_ERROR, 409);
+      if (/employees_roles?_check/.test(error.message ?? "")) {
+        return jsonError("כדי לתת אחריות \"אחראי לקוחות ואתר\" צריך להריץ את מיגרציה 057.", 409);
+      }
       return serverError(error, "team PATCH");
     }
 
@@ -178,7 +181,7 @@ export async function DELETE(_req: Request, ctx: { params: Promise<{ id: string 
     if (!target || target.deleted_at) return jsonError("עובד לא נמצא", 404);
 
     if (!canManageTeam(me) && !isOpsManageable(target)) {
-      return jsonError("מנהל משמרות יכול למחוק רק מוכרי דוכן ושליחים.", 403);
+      return jsonError("מנהל תפעול יכול למחוק רק מוכרי דוכן ושליחים.", 403);
     }
 
     if (target.role === "owner" && target.is_active) {

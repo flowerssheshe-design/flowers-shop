@@ -23,11 +23,12 @@ type Responsibility = Exclude<StaffRole, "worker">;
 
 const RESPONSIBILITY_HINTS: Record<Responsibility, string> = {
   owner: "רואה ומשנה הכל: כסף, שכר, מוצרים והגדרות.",
-  ops_manager: "הזמנות, שיבוץ משמרות, חלוקת התקציב, דוכנים ומוכרים.",
-  marketing: "נתוני שיווק, קישורי מעקב, הודעות והתראות.",
+  ops_manager: "שיבוץ, רשימה לספק, חלוקה לדוכנים, שטח בשישי, ובברירת מחדל אחראי הדוכנים.",
+  customer_manager: "הזמנות האתר, אישור ביט/פייבוקס, וואטסאפ עם לקוחות ושיווק. אפשר לסמן לכל עובד (גם לכמה) ולהוריד בכל רגע; תשלום על זה לא חובה.",
+  marketing: "הזמנות האתר, אישור ביט/פייבוקס, וואטסאפ עם לקוחות ושיווק.",
 };
 
-/** "מנהל ראשי · אחראי שיווק", or "עובד" when there is no responsibility. */
+/** "מנהל ראשי · אחראי לקוחות ואתר", or "עובד" when there is no responsibility. */
 function rolesText(m: { role: StaffRole; roles?: Responsibility[] }): string {
   const list = m.roles?.length ? m.roles : m.role === "worker" ? [] : [m.role as Responsibility];
   return list.length ? list.map((r) => ROLE_LABELS[r]).join(" · ") : ROLE_LABELS.worker;
@@ -296,7 +297,10 @@ function EmployeeForm({
   const isNew = member === null;
   const [fullName, setFullName] = React.useState(member?.full_name ?? "");
   const [phone, setPhone] = React.useState(member?.phone ?? "");
-  const [roles, setRoles] = React.useState<Responsibility[]>(member?.roles ?? []);
+  // The old "marketing" is the customer manager now.
+  const [roles, setRoles] = React.useState<Responsibility[]>(
+    Array.from(new Set((member?.roles ?? []).map((r) => (r === "marketing" ? "customer_manager" : r)))) as Responsibility[],
+  );
   const [workTypes, setWorkTypes] = React.useState<WorkType[]>(member?.work_types ?? []);
   const [active, setActive] = React.useState(member?.is_active ?? true);
   // A new supply runner gets their pay right away (not from the weekly budget).

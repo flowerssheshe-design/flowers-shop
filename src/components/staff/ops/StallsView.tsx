@@ -14,7 +14,7 @@ import { OPS } from "@/lib/staff/ops/labels";
 import { opsFetch } from "@/lib/staff/ops/client";
 import type { EquipmentItem, Stall, StallWithToday } from "@/lib/staff/ops/types";
 import { Collapsible, ConfirmDialog, EmptyBlock, ErrorBlock, Field, FormError, FormSheet, LoadingBlock, useOpsData } from "./common";
-import { CourierCard, FridayBar, StallFridayStaff, SupplyCard, useFriday } from "./FridayPanel";
+import { CourierCard, FridayBar, StallFridayStaff, StallsLeadCard, SupplyCard, useFriday } from "./FridayPanel";
 import { BudgetPanel } from "./BudgetPanel";
 import { StallSplitPanel } from "./StallSplitPanel";
 import { SupplyReceiptsPanel } from "./SupplyReceiptsPanel";
@@ -176,6 +176,7 @@ export function StallsView({ me }: { me: ShellEmployee }) {
           <StallSplitPanel key={splitKey} onChanged={reload} />
 
           <div className="grid gap-4 lg:grid-cols-2">
+            <StallsLeadCard f={friday} meId={me.id} />
             <CourierCard f={friday} meId={me.id} />
             <SupplyCard f={friday} meId={me.id} />
           </div>

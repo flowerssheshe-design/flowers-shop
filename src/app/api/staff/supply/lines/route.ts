@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireStaff } from "@/lib/staff/guard";
+import { hasRole } from "@/lib/staff/access";
 import { jsonError, parseBody, workContext } from "@/lib/staff/work/server";
 import { cutStallsForShortage, loadStallSplit, undoStallMoves } from "@/lib/staff/ops/stall-split-server";
 import { checkFreeQty } from "@/lib/staff/ops/stall-split";
@@ -43,6 +44,10 @@ export async function PATCH(req: Request) {
   const body = await parseBody(req, Body);
   if (!body.ok) return body.response;
   const v = body.data;
+  // Supplier prices are the owner's only.
+  if (v.unit_cost !== undefined && !hasRole(guard.session.employee, "owner")) {
+    return jsonError("רק המנהל הראשי רושם מחירי ספק.", 403);
+  }
 
   try {
     const { admin, week } = await workContext();

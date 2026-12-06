@@ -29,27 +29,46 @@ describe("staff menu topics", () => {
     expect(homeHref(seller)).toBe("/staff/stall");
   });
 
-  it("a courier lands on deliveries; marketing on its data", () => {
+  it("a courier lands on deliveries; the customer manager on the website orders", () => {
     expect(homeHref({ role: "worker", work_types: ["courier"] })).toBe("/staff/deliveries");
-    expect(homeHref({ role: "marketing", work_types: [] })).toBe("/staff/marketing");
-    expect(topicsOf({ role: "marketing", work_types: [] })).toEqual(["marketing"]);
+    expect(homeHref({ role: "customer_manager", work_types: [] })).toBe("/staff/orders");
+    expect(topicsOf({ role: "customer_manager", work_types: [] })).toEqual(["orders", "marketing"]);
+  });
+
+  it("the old marketing role counts as the customer manager until migration 057", () => {
+    const old: StaffIdentity = { role: "marketing", roles: ["marketing"], work_types: [] };
+    expect(homeHref(old)).toBe("/staff/orders");
+    expect(allowedSections(old).map((s) => s.key)).toEqual(expect.arrayContaining(["orders", "marketing_whatsapp"]));
+  });
+
+  it("the customer manager sees no money, pay, supplier, stock or stalls", () => {
+    const cm: StaffIdentity = { role: "customer_manager", roles: ["customer_manager"], work_types: [] };
+    const keys = allowedSections(cm).map((s) => s.key);
+    for (const k of ["money", "payroll", "supplier", "inventory", "stalls", "closing", "customers", "settings"]) expect(keys).not.toContain(k);
   });
 });
 
 describe("responsibilities and work types are separate", () => {
-  it("a shift manager who is also the marketing lead gets both areas", () => {
-    const both: StaffIdentity = { role: "ops_manager", roles: ["ops_manager", "marketing"], work_types: [] };
+  it("an ops manager who is also the customer manager gets both areas", () => {
+    const both: StaffIdentity = { role: "ops_manager", roles: ["ops_manager", "customer_manager"], work_types: [] };
     const keys = allowedSections(both).map((s) => s.key);
     expect(keys).toContain("schedule");
     expect(keys).toContain("marketing_whatsapp");
     expect(keys).not.toContain("money");
   });
 
-  it("a marketing lead who also sells at the stall gets the stall and my area", () => {
-    const m: StaffIdentity = { role: "marketing", roles: ["marketing"], work_types: ["stall_seller"] };
+  it("a customer manager who also sells at the stall gets the stall, orders and my area", () => {
+    const m: StaffIdentity = { role: "customer_manager", roles: ["customer_manager"], work_types: ["stall_seller"] };
     const keys = allowedSections(m).map((s) => s.key);
-    expect(keys).toEqual(expect.arrayContaining(["stall", "me", "marketing"]));
-    expect(keys).not.toContain("orders");
+    expect(keys).toEqual(expect.arrayContaining(["stall", "me", "marketing", "orders"]));
+  });
+
+  it("a seller who is this week's stalls lead closes Friday", () => {
+    const seller: StaffIdentity = { role: "worker", work_types: ["stall_seller"] };
+    expect(allowedSections(seller).map((s) => s.key)).not.toContain("closing");
+    expect(allowedSections({ ...seller, stalls_lead: true }).map((s) => s.key)).toContain("closing");
+    // The ops manager is the stalls lead by default.
+    expect(allowedSections({ role: "ops_manager", work_types: [] }).map((s) => s.key)).toContain("closing");
   });
 });
 

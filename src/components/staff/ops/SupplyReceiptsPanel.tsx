@@ -10,11 +10,12 @@ type SupplyData = {
   source: "supplier" | "forecast";
   lines: ReceiptLine[];
   products: { id: string; title: string }[];
+  isOwner?: boolean;
 };
 
 /**
  * "What arrived from the supplier", for the managers: how many of each bouquet
- * really came and what was paid. The website stock and the supplier cost follow.
+ * really came, and (the owner only) what was paid. The website stock and the supplier cost follow.
  * The supply runner has the same screen in "מה הגיע" on the supply page.
  */
 export function SupplyReceiptsPanel({ onChanged }: { onChanged?: () => void }) {
@@ -36,6 +37,7 @@ export function SupplyReceiptsPanel({ onChanged }: { onChanged?: () => void }) {
         lines={data.lines}
         products={data.products}
         isForecast={data.source === "forecast"}
+        showPrices={data.isOwner === true}
         onChanged={() => {
           void reload();
           onChanged?.();

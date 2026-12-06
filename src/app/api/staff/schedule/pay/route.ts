@@ -129,7 +129,7 @@ export async function PUT(req: Request) {
     if (w.closed) return jsonError("השבוע הזה כבר נסגר", 409);
     const allocatedTotal = w.allocations.reduce((sum, a) => sum + (Number(a.amount) || 0), 0);
     if (body.data.amount < allocatedTotal) {
-      return jsonError(`מנהל המשמרות כבר חילק ${allocatedTotal} ₪. אי אפשר לקבוע תקציב נמוך מזה.`, 409);
+      return jsonError(`מנהל התפעול כבר חילק ${allocatedTotal} ₪. אי אפשר לקבוע תקציב נמוך מזה.`, 409);
     }
     const { error } = await w.admin.from("weekly_budgets").upsert(
       {

@@ -6,7 +6,7 @@ import { RESPONSIBILITIES, canManageTeam, primaryRole } from "@/lib/staff/access
 import type { PayType } from "@/lib/staff/payroll";
 import type { TeamMember, TeamMemberOwnerView } from "./types";
 
-export const STAFF_ROLES: StaffRole[] = ["owner", "ops_manager", "marketing", "worker"];
+export const STAFF_ROLES: StaffRole[] = ["owner", "ops_manager", "customer_manager", "worker"];
 export const WORK_TYPES: WorkType[] = ["stall_seller", "courier", "supply_runner"];
 
 /** The employees columns read by the team API (never pin_hash), before migration 038. */
@@ -64,8 +64,11 @@ function cleanWorkTypes(list: string[] | null | undefined): WorkType[] {
   return (list ?? []).filter((w): w is WorkType => (WORK_TYPES as string[]).includes(w));
 }
 
+/** The old "marketing" responsibility is now the customer manager (migration 057). */
+const modern = (r: string) => (r === "marketing" ? "customer_manager" : r);
+
 function cleanRoles(list: string[] | null | undefined, role: StaffRole): Exclude<StaffRole, "worker">[] {
-  const all = new Set([...(list ?? []), ...(role === "worker" ? [] : [role])]);
+  const all = new Set([...(list ?? []), ...(role === "worker" ? [] : [role])].map(modern));
   return RESPONSIBILITIES.filter((r) => all.has(r));
 }
 
@@ -85,7 +88,8 @@ export function resolveRoles(
         : current
           ? cleanRoles(current.roles, current.role)
           : [];
-  const roles = RESPONSIBILITIES.filter((r) => list.includes(r));
+  const wanted = list.map(modern);
+  const roles = RESPONSIBILITIES.filter((r) => wanted.includes(r));
   return { roles, role: primaryRole(roles) };
 }
 
@@ -228,12 +232,12 @@ export function checkOpsEmployeeInput(input: {
   pay_rate?: unknown;
   responsibility_pay?: unknown;
 }): string | null {
-  if (input.role !== undefined && input.role !== "worker") return "מנהל משמרות יכול להוסיף רק עובדים.";
+  if (input.role !== undefined && input.role !== "worker") return "מנהל תפעול יכול להוסיף רק עובדים.";
   if (input.roles !== undefined && input.roles.length > 0) return "רק המנהלים הראשיים קובעים אחריות.";
   if (input.work_types !== undefined) {
     if (input.work_types.length === 0) return "בחרו לפחות סוג עבודה אחד: מוכר בדוכן, שליח או איסוף מהספק.";
     if (!input.work_types.every((w) => (OPS_WORK_TYPES as string[]).includes(w))) {
-      return "מנהל משמרות יכול להוסיף רק מוכרי דוכן, שליחים ואיסוף מהספק.";
+      return "מנהל תפעול יכול להוסיף רק מוכרי דוכן, שליחים ואיסוף מהספק.";
     }
   }
   if (((input.pay_type ?? null) !== null || (input.pay_rate ?? null) !== null) && !(input.work_types ?? []).includes("supply_runner")) {

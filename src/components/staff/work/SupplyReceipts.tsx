@@ -30,6 +30,7 @@ export function SupplyReceipts({
   products,
   isForecast,
   canFixOrders = true,
+  showPrices = true,
   onChanged,
 }: {
   lines: ReceiptLine[];
@@ -37,11 +38,16 @@ export function SupplyReceipts({
   isForecast: boolean;
   /** Managers swap or cancel customers' orders of a missing bouquet; the supply runner only sees that a manager is needed. */
   canFixOrders?: boolean;
+  /** Supplier prices are the owner's only (docs/stock-plan.md, section 9). */
+  showPrices?: boolean;
   onChanged: () => void;
 }) {
   return (
     <div className="space-y-4">
-      <Card title="מה הגיע מהספק" description="כמה הגיע בפועל וכמה שולם לכל זר. המלאי באתר ועלות הספק מתעדכנים לפי זה.">
+      <Card
+        title="מה הגיע מהספק"
+        description={showPrices ? "כמה הגיע בפועל וכמה שולם לכל זר. המלאי באתר ועלות הספק מתעדכנים לפי זה." : "כמה הגיע בפועל מכל זר. המלאי באתר מתעדכן לפי זה."}
+      >
         {isForecast ? (
           <EmptyBlock text="ההזמנה מהספק עוד לא נשלחה. אחרי שהיא נשלחת אפשר לעדכן כאן מה הגיע." />
         ) : lines.length === 0 ? (
@@ -49,13 +55,13 @@ export function SupplyReceipts({
         ) : (
           <ul className="space-y-2">
             {lines.map((l) => (
-              <ReceiptRow key={l.product_id} line={l} products={products} canFixOrders={canFixOrders} onChanged={onChanged} />
+              <ReceiptRow key={l.product_id} line={l} products={products} canFixOrders={canFixOrders} showPrices={showPrices} onChanged={onChanged} />
             ))}
           </ul>
         )}
         {!isForecast && <AddExisting products={products.filter((p) => !lines.some((l) => l.product_id === p.id))} onChanged={onChanged} />}
       </Card>
-      <NewBouquet onChanged={onChanged} />
+      {showPrices && <NewBouquet onChanged={onChanged} />}
     </div>
   );
 }
@@ -64,11 +70,13 @@ function ReceiptRow({
   line,
   products,
   canFixOrders,
+  showPrices,
   onChanged,
 }: {
   line: ReceiptLine;
   products: { id: string; title: string }[];
   canFixOrders: boolean;
+  showPrices: boolean;
   onChanged: () => void;
 }) {
   const { toast } = useToast();
@@ -105,7 +113,7 @@ function ReceiptRow({
       const body: Record<string, unknown> = { product_id: line.product_id };
       if (q !== got) body.received_qty = q;
       if (f !== gotFree) body.free_qty = f;
-      if (c !== price) body.unit_cost = c;
+      if (showPrices && c !== price) body.unit_cost = c;
       const res = await api<{ toSplit?: number; cutFromStalls?: number }>("/api/staff/supply/lines", { method: "PATCH", json: body });
       const extra = res.toSplit
         ? ` ${res.toSplit} נוספו לזרים שעוד לא חולקו: אפשר לתת אותם לדוכנים בטבלת החלוקה.`
@@ -160,6 +168,7 @@ function ReceiptRow({
             className="h-11 w-24 text-center tabular-nums"
           />
         </label>
+        {showPrices && (
         <label className="text-xs">
           <span className="mb-1 block text-muted-foreground">שולם לזר (₪)</span>
           <Input
@@ -172,6 +181,7 @@ function ReceiptRow({
             className="h-11 w-24 text-center tabular-nums"
           />
         </label>
+        )}
         <Button className="h-11" onClick={() => void save()} disabled={busy || !dirty}>
           {busy ? T.saving : T.save}
         </Button>
@@ -179,10 +189,12 @@ function ReceiptRow({
       {diff !== 0 && Number.isFinite(diff) && (
         <p className="mt-1 text-xs text-amber-700">{diff > 0 ? `${diff} יותר מההזמנה` : `${-diff} פחות מההזמנה`}: המלאי יתעדכן בהתאם.</p>
       )}
-      <p className="mt-1 text-xs text-muted-foreground">
-        סה״כ לספק: {formatILS(paidUnits * (Number(cost) || 0))}
-        {Number(free) > 0 && ` (${free} בחינם לא נספרים)`}
-      </p>
+      {showPrices && (
+        <p className="mt-1 text-xs text-muted-foreground">
+          סה״כ לספק: {formatILS(paidUnits * (Number(cost) || 0))}
+          {Number(free) > 0 && ` (${free} בחינם לא נספרים)`}
+        </p>
+      )}
       {Number.isFinite(diff) && diff < 0 &&
         (canFixOrders ? (
           <MissingOrders key={ordersKey} productId={line.product_id} title={line.title} products={products} />

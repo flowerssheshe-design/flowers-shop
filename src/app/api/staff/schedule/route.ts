@@ -24,7 +24,7 @@ export async function GET(req: Request) {
     const settings = await getServerSettings();
     const week = resolveWeek(new URL(req.url).searchParams.get("week"), settings);
     const admin = createAdminClient();
-    const [shiftsRes, employeesRes, stallsRes, courierRes] = await Promise.all([
+    const [shiftsRes, employeesRes, stallsRes, courierRes, leadRes] = await Promise.all([
       admin
         .from("shifts")
         .select(SHIFT_COLUMNS)
@@ -41,6 +41,13 @@ export async function GET(req: Request) {
         .eq("week_start", week.weekStart)
         .eq("assignment", "courier")
         .maybeSingle(),
+      // The Friday stalls lead (none = the ops manager). Read errors are ignored before migration 057.
+      admin
+        .from("week_assignments")
+        .select("employee_id")
+        .eq("week_start", week.weekStart)
+        .eq("assignment", "stalls_lead")
+        .maybeSingle(),
     ]);
     const err = shiftsRes.error ?? employeesRes.error ?? stallsRes.error ?? courierRes.error;
     if (err) return serverError(err, "schedule GET");
@@ -48,6 +55,8 @@ export async function GET(req: Request) {
     const shifts = (shiftsRes.data ?? []).map((r) => toShift(r as Record<string, unknown>));
     const referenced = new Set(shifts.map((s) => s.employee_id));
     if (courierRes.data?.employee_id) referenced.add(String(courierRes.data.employee_id));
+    const stallsLeadId = !leadRes.error && leadRes.data?.employee_id ? String(leadRes.data.employee_id) : null;
+    if (stallsLeadId) referenced.add(stallsLeadId);
     // Active employees, plus inactive ones that still appear in this week.
     const employees = ((employeesRes.data ?? []) as unknown as EmployeeRow[])
       .filter((e) => e.is_active || referenced.has(String(e.id)))
@@ -61,6 +70,7 @@ export async function GET(req: Request) {
       employees,
       stalls: (stallsRes.data ?? []) as Stall[],
       courierId: courierRes.data?.employee_id ? String(courierRes.data.employee_id) : null,
+      stallsLeadId,
     };
     return NextResponse.json(data);
   } catch (e) {

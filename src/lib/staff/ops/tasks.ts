@@ -14,6 +14,6 @@ export type Task = {
 
 export const TASK_GROUP_LABELS: Record<TaskGroup, string> = {
   owner: "מנהל ראשי",
-  ops: "מנהל משמרות",
+  ops: "מנהל תפעול",
   orders: "הזמנות",
 };

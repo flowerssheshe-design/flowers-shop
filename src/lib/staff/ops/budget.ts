@@ -64,7 +64,7 @@ export function checkAllocations(
     seen.add(a.employee_id);
     const emp = employees.get(a.employee_id);
     if (!emp || !canReceiveBudget(emp)) {
-      return { ok: false, error: "אפשר לחלק רק למוכרי דוכן, לשליחים ולמנהל המשמרות" };
+      return { ok: false, error: "אפשר לחלק רק למוכרי דוכן, לשליחים ולמנהל התפעול" };
     }
     if (!Number.isFinite(a.amount) || a.amount < 0) return { ok: false, error: "סכום לא תקין" };
     if (assigned && a.amount > 0 && !assigned.has(a.employee_id)) return { ok: false, error: NOT_ASSIGNED_ERROR };

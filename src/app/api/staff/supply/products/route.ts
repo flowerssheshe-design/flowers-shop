@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireStaff } from "@/lib/staff/guard";
+import { hasRole } from "@/lib/staff/access";
 import { jsonError, parseBody, workContext } from "@/lib/staff/work/server";
 
 export const runtime = "nodejs";
@@ -23,7 +24,8 @@ const Body = z.object({
  */
 export async function POST(req: Request) {
   // The supply runner, and the managers (who write what arrived, from stall management).
-  const guard = await requireStaff(["supply", "stalls"]);
+  // A new bouquet carries its supplier price: the owner's only.
+  const guard = await requireStaff(["supply", "stalls"], (w) => hasRole(w, "owner"));
   if (!guard.ok) return guard.response;
   const body = await parseBody(req, Body);
   if (!body.ok) return body.response;

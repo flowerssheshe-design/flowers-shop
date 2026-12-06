@@ -11,11 +11,13 @@ export const MIN_SECRET_LENGTH = 32;
 export const MISSING_SECRET_MESSAGE = "המערכת לא מוגדרת: חסר STAFF_SESSION_SECRET";
 
 export type TokenKind = "admin" | "stall" | "courier" | "staff";
-export type StaffRole = "owner" | "ops_manager" | "marketing" | "worker";
+/** "marketing" is the old name of customer_manager (until migration 057 converts it). */
+export type StaffRole = "owner" | "ops_manager" | "customer_manager" | "marketing" | "worker";
 
 export const STAFF_ROLES: readonly StaffRole[] = [
   "owner",
   "ops_manager",
+  "customer_manager",
   "marketing",
   "worker",
 ];
