@@ -1,16 +1,15 @@
 "use client";
 
 import * as React from "react";
-import { Equal, Lock, LockOpen, Package, Save, Undo2 } from "lucide-react";
+import { Package, Send, Sparkles, Truck, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/components/ui/toaster";
 import { T } from "@/lib/staff/labels";
 import { cn } from "@/lib/utils";
 import { opsFetch } from "@/lib/staff/ops/client";
-import { equalDistribution, type SplitMode } from "@/lib/staff/ops/stall-split";
-import { Collapsible, ConfirmDialog, ErrorBlock, LoadingBlock, useOpsData } from "./common";
+import type { SplitMode } from "@/lib/staff/ops/stall-split";
+import { Collapsible, ErrorBlock, LoadingBlock, useOpsData } from "./common";
 
 type SplitStall = { id: string; name: string; location: string | null; is_pickup_point: boolean; is_delivery_point?: boolean };
 type SplitProduct = {
@@ -23,8 +22,16 @@ type SplitProduct = {
   undistributed: number;
   deliveryFree: number;
   orderable: number;
+  /** Thursday's suggestion: free bouquets per stall by recent stall sales. */
+  suggested?: Record<string, number>;
+  /** Ordered from the supplier (what arrived, once written). */
+  ordered?: number;
+  /** Sold on the website this week. */
+  webSold?: number;
 };
 type SplitData = {
+  /** Each stall's share of the stall sales in the last 3 weeks ({} = none: equal). */
+  history?: Record<string, number>;
   week: string;
   mode: SplitMode;
   percents: Record<string, number>;
@@ -59,15 +66,15 @@ function draftsFrom(data: SplitData): Drafts {
 }
 
 /**
- * How the week's free bouquets are split between the stalls. The manager types
- * every number (or fills them with "equal split"), then saves once. The orders
- * taken from a stall come on top of its share. Locked only by hand.
+ * Thursday: how the week's free bouquets go to the stalls. The system suggests
+ * (by each stall's recent sales), the ops manager fixes and approves; if nobody
+ * approves, the suggestion goes in by itself. Customer orders for a stall go
+ * there whole, on top. The driver's first "הורדתי" on Friday fixes the lists.
  */
 export function StallSplitPanel({ onChanged }: { onChanged?: () => void }) {
   const { data, error, loading, reload, setData } = useOpsData<SplitData>(SPLIT_URL, (u) => opsFetch(u));
   const [drafts, setDrafts] = React.useState<Drafts>({});
   const [busy, setBusy] = React.useState(false);
-  const [confirm, setConfirm] = React.useState<"lock" | "unlock" | null>(null);
   const { toast } = useToast();
 
   React.useEffect(() => {
@@ -105,13 +112,13 @@ export function StallSplitPanel({ onChanged }: { onChanged?: () => void }) {
     }
   }
 
-  const quickSplit = () => {
-    const dist = equalDistribution(
-      stalls.map((s) => s.id),
-      data.products,
+  const toSuggestion = () =>
+    setDrafts(
+      Object.fromEntries(
+        data.products.map((p) => [p.id, Object.fromEntries(stalls.map((st) => [st.id, String(p.suggested?.[st.id] ?? p.stallFree[st.id] ?? 0)]))]),
+      ),
     );
-    setDrafts(Object.fromEntries(Object.entries(dist).map(([pid, row]) => [pid, Object.fromEntries(Object.entries(row).map(([sid, n]) => [sid, String(n)]))])));
-  };
+  const byHistory = Object.keys(data.history ?? {}).length > 0;
 
   const save = () =>
     run(
@@ -126,11 +133,8 @@ export function StallSplitPanel({ onChanged }: { onChanged?: () => void }) {
             seen: Object.fromEntries(data.products.map((p) => [p.id, Object.fromEntries(stalls.map((st) => [st.id, p.stallFree[st.id] ?? 0]))])),
           },
         }),
-      locked ? "הזרים הועברו" : "החלוקה נשמרה",
+      locked ? "הזרים הועברו" : "החלוקה אושרה ונשלחה לנהג",
     );
-
-  const lockOrUnlock = (lock: boolean) =>
-    run(() => opsFetch<SplitData>(SPLIT_URL, { method: "POST", body: { locked: lock } }), lock ? "החלוקה ננעלה" : "החלוקה נפתחה");
 
   /** One stall's share of one bouquet: the field (or the number when it can't be edited) and its orders. */
   const shareCell = (p: SplitProduct, st: SplitStall, wide = false) => {
@@ -183,15 +187,15 @@ export function StallSplitPanel({ onChanged }: { onChanged?: () => void }) {
     data.resetAt && !locked
       ? "⚠ צריך לחלק מחדש: מה שהגיע מהספק השתנה"
       : locked
-        ? `ננעל (${when(data.lockedAt!)})`
+        ? `הנהג התחיל להוריד (${when(data.lockedAt!)})`
         : saved
-          ? "נשמרה חלוקה · עוד לא ננעל"
-          : "עוד לא נשמרה חלוקה (כרגע: חלוקה שווה)";
+          ? "אושרה ונשלחה לנהג"
+          : "עוד לא אושרה: אם לא יאושר, ההצעה נכנסת לבד";
 
   return (
     <Collapsible
       id="stall-split"
-      title="חלוקת זרים בין הדוכנים"
+      title="חלוקה לדוכנים (חמישי)"
       summary={summary}
       icon={<Package className="h-5 w-5 shrink-0 text-primary" aria-hidden="true" />}
       className={cn(busy && "opacity-70")}
@@ -200,29 +204,26 @@ export function StallSplitPanel({ onChanged }: { onChanged?: () => void }) {
         <p className="text-xs text-muted-foreground">
           מחלקים רק את מה שפנוי. כל דוכן מקבל בנוסף את הזרים של ההזמנות שיוצאות ממנו (איסוף{stalls.some((st) => st.is_delivery_point) ? " או משלוח" : ""}).
           {!stalls.some((st) => st.is_delivery_point) && " מה שלא חולק נשאר למשלוחים."}
+          {" "}
+          {byHistory ? "ההצעה: לפי המכירות בכל דוכן ב-3 השבועות האחרונים." : "ההצעה: חלוקה שווה (עוד אין מכירות קודמות)."}
         </p>
-        {locked ? (
-          <Badge className="gap-1">
-            <Lock className="h-3.5 w-3.5" aria-hidden="true" />
-            ננעל ({when(data.lockedAt!)})
-          </Badge>
-        ) : (
-          <Badge variant="outline" className="gap-1">
-            <LockOpen className="h-3.5 w-3.5" aria-hidden="true" />
-            פתוח עד שמנהל נועל
-          </Badge>
+        {locked && (
+          <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
+            <Truck className="h-3.5 w-3.5" aria-hidden="true" />
+            הנהג התחיל להוריד
+          </span>
         )}
       </div>
 
       {!locked && data.resetAt && (
         <p className="mb-3 rounded-md border border-destructive/40 bg-destructive/10 p-2 text-sm text-destructive">
-          <b>צריך לחלק מחדש.</b> {data.resetNote} החלוקה הקודמת בוטלה. חלקו, שמרו, ואז לחצו &quot;נעילה עכשיו&quot;.
+          <b>צריך לחלק מחדש.</b> {data.resetNote} החלוקה הקודמת בוטלה. בדקו את ההצעה ואשרו שוב.
         </p>
       )}
 
       {locked && (
         <p className="mb-3 rounded-md border border-primary/30 bg-primary/5 p-2 text-sm">
-          הזרים כבר בדוכנים. כל מכירה או הזמנה לאיסוף יורדת רק מהדוכן שלה. אפשר עדיין להעביר זרים בין הדוכנים: משנים את המספרים ושומרים.
+          הנהג כבר התחיל להוריד בדוכנים. שינוי כאן מעביר זרים בין הדוכנים (ובשישי עצמו עדיף &quot;רישום העברה&quot; בדף סגירת שישי).
         </p>
       )}
 
@@ -232,9 +233,9 @@ export function StallSplitPanel({ onChanged }: { onChanged?: () => void }) {
         <>
           {editable && (
             <div className="mb-3 flex flex-wrap items-center gap-2">
-              <Button variant="outline" className="h-11" onClick={quickSplit} disabled={busy}>
-                <Equal className="h-4 w-4" aria-hidden="true" />
-                חלוקה שווה ({Math.round(100 / stalls.length)}% לכל דוכן)
+              <Button variant="outline" className="h-11" onClick={toSuggestion} disabled={busy || locked}>
+                <Sparkles className="h-4 w-4" aria-hidden="true" />
+                החזרה להצעה
               </Button>
               {dirty && (
                 <Button variant="ghost" className="h-11" onClick={() => setDrafts(draftsFrom(data))} disabled={busy}>
@@ -243,8 +244,8 @@ export function StallSplitPanel({ onChanged }: { onChanged?: () => void }) {
                 </Button>
               )}
               <Button className="h-11 ms-auto" onClick={save} disabled={busy || (!dirty && (saved || locked)) || over.length > 0}>
-                <Save className="h-4 w-4" aria-hidden="true" />
-                {T.save}
+                <Send className="h-4 w-4" aria-hidden="true" />
+                {locked ? "שמירת ההעברה" : "אישור ושליחת רשימת פריקה לנהג"}
               </Button>
             </div>
           )}
@@ -270,6 +271,9 @@ export function StallSplitPanel({ onChanged }: { onChanged?: () => void }) {
                         {left}
                       </b>
                       {ordered > 0 && <span className="block">+{ordered} בהזמנות</span>}
+                      <span className="block">
+                        הוזמנו {p.ordered ?? 0} · נמכרו באתר {p.webSold ?? 0}
+                      </span>
                     </span>
                   </div>
                   <div className="grid grid-cols-[repeat(auto-fit,minmax(5rem,1fr))] gap-2">
@@ -305,7 +309,7 @@ export function StallSplitPanel({ onChanged }: { onChanged?: () => void }) {
               <thead className="bg-muted/50 text-right text-xs text-muted-foreground">
                 <tr>
                   <th className="p-2 font-medium">זר</th>
-                  <th className="p-2 font-medium">לחלוקה</th>
+                  <th className="p-2 font-medium">נשאר לחלק</th>
                   {stalls.map((st) => (
                     <th key={st.id} className="p-2 font-medium">
                       {st.name}
@@ -325,7 +329,12 @@ export function StallSplitPanel({ onChanged }: { onChanged?: () => void }) {
                   const left = p.live - sumOf(p);
                   return (
                     <tr key={p.id} className="border-t align-top">
-                      <td className="p-2 font-medium">{p.title}</td>
+                      <td className="p-2 font-medium">
+                        {p.title}
+                        <span className="block text-xs font-normal text-muted-foreground">
+                          הוזמנו {p.ordered ?? 0} · נמכרו באתר {p.webSold ?? 0}
+                        </span>
+                      </td>
                       <td className="p-2">
                         <span className={cn("block font-semibold tabular-nums", p.live === 0 && "text-destructive")}>{p.live}</span>
                         {ordered > 0 && <span className="block text-xs text-muted-foreground">+{ordered} בהזמנות</span>}
@@ -366,46 +375,14 @@ export function StallSplitPanel({ onChanged }: { onChanged?: () => void }) {
             </table>
           </div>
 
-          {canEdit && (
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-              <p className="text-xs text-muted-foreground">
-                {locked
-                  ? "פתיחה מחדש מבטלת את המלאי הקבוע בדוכנים. החלוקה תישאר פתוחה עד שתנעלו שוב."
-                  : dirty
-                    ? "יש שינויים שלא נשמרו. שמרו לפני הנעילה."
-                    : "החלוקה לא ננעלת לבד. בנעילה כל דוכן מקבל מלאי קבוע, ומאז הזרים עוברים בין הדוכנים רק כשמנהל משנה כאן."}
-              </p>
-              <Button
-                variant={locked ? "outline" : "default"}
-                className="h-11"
-                disabled={busy || (!locked && dirty)}
-                onClick={() => setConfirm(locked ? "unlock" : "lock")}
-              >
-                {locked ? <LockOpen className="h-4 w-4" aria-hidden="true" /> : <Lock className="h-4 w-4" aria-hidden="true" />}
-                {locked ? "פתיחת החלוקה מחדש" : "נעילה עכשיו"}
-              </Button>
-            </div>
+          {canEdit && !locked && (
+            <p className="mt-3 text-xs text-muted-foreground">
+              {dirty ? "יש שינויים שלא אושרו." : "הרשימה של כל דוכן מגיעה לנהג (איסוף מהספק → פריקה בדוכנים). בשישי הנהג מתקן לפי מה שהגיע ולוחץ \"הורדתי\"."}
+            </p>
           )}
         </>
       )}
 
-      <ConfirmDialog
-        open={confirm !== null}
-        title={confirm === "lock" ? "לנעול את החלוקה עכשיו?" : "לפתוח את החלוקה מחדש?"}
-        description={
-          confirm === "lock"
-            ? "כל דוכן יקבל את הכמות שמוצגת עכשיו (ועוד ההזמנות שלו). אחר כך אפשר עדיין להעביר זרים בין הדוכנים מכאן."
-            : "המלאי הקבוע בדוכנים יבוטל והחלוקה תחושב מחדש. לא לעשות את זה בזמן שהדוכנים מוכרים."
-        }
-        confirmLabel={confirm === "lock" ? "נעילה" : "פתיחה"}
-        busy={busy}
-        onConfirm={() => {
-          const lock = confirm === "lock";
-          setConfirm(null);
-          void lockOrUnlock(lock);
-        }}
-        onCancel={() => setConfirm(null)}
-      />
     </Collapsible>
   );
 }

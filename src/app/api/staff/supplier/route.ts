@@ -2,11 +2,15 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireStaff } from "@/lib/staff/guard";
+import { hasRole } from "@/lib/staff/access";
 
 import {
   autoMarkSupplierOrderIfDue,
   loadSupplierState,
+  fixOrderedQty,
   markSupplierOrderSent,
+  NEED_056,
+  proposeSupplierOrder,
   saveSupplierLines,
   serializeSupplierState,
 } from "@/lib/staff/owner/supplier-server";
@@ -28,7 +32,15 @@ const LinesSchema = z
   .max(500);
 
 const PutSchema = z.object({ lines: LinesSchema });
-const PostSchema = z.object({ action: z.literal("send"), lines: LinesSchema.optional() });
+/** "propose": the ops manager sends the list for approval. "send": the owner approves (the website moves to live sale). */
+const PostSchema = z.object({ action: z.enum(["send", "propose"]), lines: LinesSchema.optional() });
+
+const PatchSchema = z.object({
+  fixes: z.array(z.object({ product_id: z.string().uuid(), final_qty: z.number().int().min(0).max(100000) })).min(1).max(500),
+});
+
+const isOwner = (who: Parameters<typeof hasRole>[0]) => hasRole(who, "owner");
+const OWNER_ONLY = "רק המנהל הראשי מאשר את ההזמנה לספק. שלחו לו את הרשימה לאישור.";
 
 export async function GET() {
   const guard = await requireStaff("supplier");
@@ -39,7 +51,7 @@ export async function GET() {
     const admin = createAdminClient();
     await autoMarkSupplierOrderIfDue(admin);
     const state = await loadSupplierState(admin);
-    return NextResponse.json(serializeSupplierState(state));
+    return NextResponse.json({ ...serializeSupplierState(state), isOwner: isOwner(guard.session.employee) });
   } catch (e) {
     return serverError("supplier", e);
   }
@@ -60,15 +72,17 @@ export async function PUT(req: Request) {
       return NextResponse.json({ error: "ההזמנה לספק כבר נשלחה השבוע, ואי אפשר לשנות אותה כאן." }, { status: 409 });
     }
     await saveSupplierLines(admin, state.week.weekStart, parsed.data.lines, state.preorders);
-    return NextResponse.json(serializeSupplierState(await loadSupplierState(admin)));
+    return NextResponse.json({ ...serializeSupplierState(await loadSupplierState(admin)), isOwner: isOwner(guard.session.employee) });
   } catch (e) {
     return serverError("supplier", e);
   }
 }
 
 /**
- * "ההזמנה נשלחה לספק": saves the lines, marks the week as ordered (once) and
- * sets the global live stock to final − pre-ordered for every product.
+ * "propose": the ops manager sends the list to the owner (it can be updated
+ * until approved). "send" (owner only): approves — saves the lines, marks the
+ * week as ordered (once) and sets the live stock to final − pre-ordered.
+ * Not approved by the supplier-order time = approved by itself.
  */
 export async function POST(req: Request) {
   const guard = await requireStaff("supplier");
@@ -77,10 +91,22 @@ export async function POST(req: Request) {
   if (nc) return nc;
   const parsed = PostSchema.safeParse(await readJson(req));
   if (!parsed.success) return badRequest("הבקשה לא תקינה.");
+  const me = guard.session.employee;
   try {
-    const res = await markSupplierOrderSent(createAdminClient(), parsed.data.lines);
-    if (!res.ok) return NextResponse.json({ error: "ההזמנה לספק כבר סומנה כנשלחה." }, { status: 409 });
-    return NextResponse.json(serializeSupplierState(res.state));
+    if (parsed.data.action === "propose") {
+      const res = await proposeSupplierOrder(createAdminClient(), parsed.data.lines, me.id);
+      if (!res.ok) {
+        return NextResponse.json(
+          { error: res.reason === "migration" ? NEED_056 : "ההזמנה לספק כבר אושרה השבוע." },
+          { status: 409 },
+        );
+      }
+      return NextResponse.json({ ...serializeSupplierState(res.state), isOwner: isOwner(me) });
+    }
+    if (!isOwner(me)) return NextResponse.json({ error: OWNER_ONLY }, { status: 403 });
+    const res = await markSupplierOrderSent(createAdminClient(), parsed.data.lines, undefined, me.id);
+    if (!res.ok) return NextResponse.json({ error: "ההזמנה לספק כבר אושרה." }, { status: 409 });
+    return NextResponse.json({ ...serializeSupplierState(res.state), isOwner: true });
   } catch (e) {
     return serverError("supplier", e);
   }
@@ -92,7 +118,7 @@ export async function POST(req: Request) {
  * and the order sent again.
  */
 export async function DELETE() {
-  const guard = await requireStaff("supplier");
+  const guard = await requireStaff("supplier", isOwner);
   if (!guard.ok) return guard.response;
   const nc = notConfigured();
   if (nc) return nc;
@@ -140,5 +166,25 @@ export async function DELETE() {
     return NextResponse.json(serializeSupplierState(await loadSupplierState(admin)));
   } catch (e) {
     return serverError("supplier undo", e);
+  }
+}
+
+/**
+ * The owner fixes what was really ordered after the approval ("בסוף הוזמן
+ * בפועל אחרת"). The website stock moves by the difference.
+ */
+export async function PATCH(req: Request) {
+  const guard = await requireStaff("supplier", isOwner);
+  if (!guard.ok) return guard.response;
+  const nc = notConfigured();
+  if (nc) return nc;
+  const parsed = PatchSchema.safeParse(await readJson(req));
+  if (!parsed.success) return badRequest("הכמויות לא תקינות. מספרים שלמים מ-0 ומעלה בלבד.");
+  try {
+    const res = await fixOrderedQty(createAdminClient(), parsed.data.fixes);
+    if (!res.ok) return NextResponse.json({ error: res.error }, { status: 409 });
+    return NextResponse.json({ ...serializeSupplierState(res.state), isOwner: true });
+  } catch (e) {
+    return serverError("supplier", e);
   }
 }

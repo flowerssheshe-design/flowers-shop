@@ -78,13 +78,29 @@ export async function loadTasks(admin: Admin, who: StaffIdentity, now: Date = ne
     if (!budgetRes.error && !budgetRes.data) {
       tasks.push({ id: "set-budget", group: "owner", title: "לקבוע את תקציב השכר לשבוע", href: "/staff/stalls" });
     }
-    const ordered = Boolean((bwRes.data as { supplier_ordered_at?: string | null } | null)?.supplier_ordered_at);
-    if (!ordered) {
+  }
+
+  // ---------- Tuesday: the ops manager proposes the supplier list, the owner approves ----------
+  const ordered = Boolean((bwRes.data as { supplier_ordered_at?: string | null } | null)?.supplier_ordered_at);
+  if (ops && !ordered) {
+    // Before migration 056 there is no proposal: the column read fails and counts as "not proposed".
+    const { data: prop } = await admin.from("business_weeks").select("supplier_proposed_at").eq("week_start", week.weekStart).maybeSingle();
+    const proposed = Boolean((prop as { supplier_proposed_at?: string | null } | null)?.supplier_proposed_at);
+    const deadline = week.supplierOrderAt.toLocaleString("he-IL", { timeZone: "Asia/Jerusalem", weekday: "long", hour: "2-digit", minute: "2-digit" });
+    if (owner && proposed) {
+      tasks.push({
+        id: "supplier-approve",
+        group: "owner",
+        title: "לאשר את ההזמנה לספק",
+        detail: `מנהל התפעול שלח רשימה. אם לא תאשרו עד ${deadline}, היא תאושר לבד.`,
+        href: "/staff/supplier",
+      });
+    } else if (!proposed) {
       tasks.push({
         id: "supplier-order",
-        group: "owner",
-        title: "לשלוח את ההזמנה לספק",
-        detail: `עד ${week.supplierOrderAt.toLocaleString("he-IL", { timeZone: "Asia/Jerusalem", weekday: "long", hour: "2-digit", minute: "2-digit" })}`,
+        group: "ops",
+        title: "רשימה לספק: להכין ולשלוח לאישור",
+        detail: `אם לא תאושר עד ${deadline}, הרשימה המוצעת תאושר לבד`,
         href: "/staff/supplier",
       });
     }
@@ -127,23 +143,17 @@ export async function loadTasks(admin: Admin, who: StaffIdentity, now: Date = ne
           href: "/staff/stalls",
         });
       }
-      const configured = split.mode === "count" ? split.plan.size > 0 : Object.values(split.percents).some((v) => Number(v) > 0);
-      if (!split.lockedAt && !split.resetAt && week.phase === "live" && !configured && split.stalls.length > 1) {
+      // Approved = the ops manager saved a split; otherwise the suggestion goes in by itself.
+      const approved = split.mode === "count" && split.plan.size > 0;
+      if (!split.lockedAt && !split.resetAt && week.phase === "live" && !approved && split.stalls.length > 1) {
+        const evening = now >= split.lockAt;
         tasks.push({
           id: "split-bouquets",
           group: "ops",
-          title: "לחלק זרים בין הדוכנים",
-          detail: "עוד לא נשמרה חלוקה (כרגע: חלוקה שווה).",
-          href: "/staff/stalls",
-        });
-      }
-      // Nothing locks by itself: without a lock the stalls have no stock to sell on Friday.
-      if (!split.lockedAt && !split.resetAt && now >= split.lockAt && split.stalls.length > 0) {
-        tasks.push({
-          id: "lock-bouquet-split",
-          group: "ops",
-          title: "לנעול את חלוקת הזרים לדוכנים",
-          detail: "בלי נעילה לדוכנים אין מלאי למכירה ביום שישי.",
+          title: "לאשר את החלוקה לדוכנים",
+          detail: evening
+            ? "תזכורת לחמישי בערב: אם לא תאשרו, ההצעה של המערכת תיכנס לבד ותגיע לנהג."
+            : "המערכת הציעה חלוקה לפי המכירות בדוכנים. בדקו, תקנו ואשרו.",
           href: "/staff/stalls",
         });
       }

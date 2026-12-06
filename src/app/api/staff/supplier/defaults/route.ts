@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireStaff } from "@/lib/staff/guard";
+import { hasRole } from "@/lib/staff/access";
 import { badRequest, notConfigured, readJson, serverError } from "@/lib/staff/owner/api";
 
 export const runtime = "nodejs";
@@ -23,7 +24,8 @@ const Schema = z.object({
 
 /** Sets products.default_order_qty and order_mode (the admin product API does not accept these). */
 export async function PATCH(req: Request) {
-  const guard = await requireStaff(["supplier", "products"]);
+  // Bouquet defaults are the owner's (the ops manager only prepares the week's list).
+  const guard = await requireStaff(["supplier", "products"], (w) => hasRole(w, "owner"));
   if (!guard.ok) return guard.response;
   const nc = notConfigured();
   if (nc) return nc;

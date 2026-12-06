@@ -266,3 +266,35 @@ export async function loadClosing(
   });
   return { friday, stalls, transfers: transfers.rows, ready: closingsReady && transfers.ready, products };
 }
+
+/**
+ * The ops manager may change the split at any time. On Friday, after the
+ * driver pressed "הורדתי" at a stall, a change there moves real bouquets: keep
+ * that stall's drop list in step, so the closing page shows no false gap.
+ */
+export async function adjustDropsForMoves(
+  admin: Admin,
+  friday: string,
+  moves: { stall_id: string; product_id: string; delta: number }[],
+): Promise<void> {
+  const drops = await loadDrops(admin, friday);
+  for (const m of moves) {
+    const drop = drops[m.stall_id];
+    if (!drop || m.delta === 0) continue; // nothing dropped there yet: the list follows the split by itself
+    const next = Math.max(0, (drop.qty[m.product_id] ?? 0) + m.delta);
+    drop.qty[m.product_id] = next;
+    const { error: delErr } = await admin
+      .from("stall_distributions")
+      .delete()
+      .eq("work_date", friday)
+      .eq("stall_id", m.stall_id)
+      .eq("product_id", m.product_id);
+    if (delErr) throw new Error(`drop adjust: ${delErr.message}`);
+    if (next > 0) {
+      const { error } = await admin
+        .from("stall_distributions")
+        .insert({ stall_id: m.stall_id, product_id: m.product_id, qty: next, work_date: friday });
+      if (error) throw new Error(`drop adjust: ${error.message}`);
+    }
+  }
+}

@@ -2,7 +2,7 @@
 
 import { copyText } from "@/lib/copy-text";
 import { useEffect, useMemo, useState } from "react";
-import { CheckCircle2, Copy, Loader2, MessageCircle, Save, Undo2 } from "lucide-react";
+import { CheckCircle2, Clock, Copy, Loader2, MessageCircle, Pencil, Save, Send, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
@@ -16,8 +16,16 @@ import { Card, EmptyState, ErrorState, LoadingState, fmtDateTime, fmtWeek, sendJ
 type State = {
   week: { weekStart: string; weekEnd: string; phase: "preorder" | "live"; supplierOrderAt: string };
   supplierOrderedAt: string | null;
+  /** The ops manager sent the list for approval. */
+  proposedAt?: string | null;
+  proposedBy?: string | null;
+  /** Who approved (null with an approval = approved by itself at the deadline). */
+  approvedBy?: string | null;
+  stage?: "draft" | "proposed" | "approved";
   lines: SupplierLine[];
   message: string;
+  /** Product defaults ("שמירה כברירת מחדל") are the owner's. */
+  isOwner?: boolean;
 };
 
 type Draft = Record<string, { mode: OrderMode; amount: string }>;
@@ -36,7 +44,10 @@ export function SupplierView() {
   const { data, setData, error, loading, reload } = useStaffJson<State>("/api/staff/supplier");
   const [draft, setDraft] = useState<Draft>({});
   const [dirty, setDirty] = useState(false);
-  const [busy, setBusy] = useState<"save" | "send" | "defaults" | "undo" | null>(null);
+  const [busy, setBusy] = useState<"save" | "send" | "propose" | "fix" | "defaults" | "undo" | null>(null);
+  // The owner, after the approval: "בסוף הוזמן בפועל אחרת".
+  const [fixing, setFixing] = useState(false);
+  const [fixDraft, setFixDraft] = useState<Record<string, string>>({});
   const { toast } = useToast();
 
   useEffect(() => {
@@ -44,6 +55,7 @@ export function SupplierView() {
   }, [data, dirty]);
 
   const sent = Boolean(data?.supplierOrderedAt);
+  const owner = data?.isOwner === true;
 
   const rows = useMemo(() => {
     return (data?.lines ?? []).map((l) => {
@@ -92,7 +104,7 @@ export function SupplierView() {
     setBusy("save");
     try {
       const next = await sendJson<State>("/api/staff/supplier", "PUT", { lines: payloadLines() });
-      setData(next);
+      setData((d) => ({ ...next, isOwner: d?.isOwner }));
       setDirty(false);
       toast({ title: T.saved, variant: "success" });
     } catch (e) {
@@ -107,9 +119,50 @@ export function SupplierView() {
     setBusy("send");
     try {
       const next = await sendJson<State>("/api/staff/supplier", "POST", { action: "send", lines: payloadLines() });
-      setData(next);
+      setData((d) => ({ ...next, isOwner: d?.isOwner }));
       setDirty(false);
       toast({ title: "סומן שההזמנה נשלחה. המלאי לבלייב עודכן.", variant: "success" });
+    } catch (e) {
+      toast({ title: e instanceof Error ? e.message : T.saveError, variant: "error" });
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function propose() {
+    setBusy("propose");
+    try {
+      const next = await sendJson<State>("/api/staff/supplier", "POST", { action: "propose", lines: payloadLines() });
+      setData((d) => ({ ...next, isOwner: d?.isOwner }));
+      setDirty(false);
+      toast({ title: "הרשימה נשלחה לאישור המנהל", variant: "success" });
+    } catch (e) {
+      toast({ title: e instanceof Error ? e.message : T.saveError, variant: "error" });
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  function startFix() {
+    setFixDraft(Object.fromEntries((data?.lines ?? []).map((l) => [l.product_id, String(l.final_qty)])));
+    setFixing(true);
+  }
+
+  async function saveFix() {
+    const fixes = (data?.lines ?? [])
+      .map((l) => ({ product_id: l.product_id, final_qty: int(fixDraft[l.product_id] ?? String(l.final_qty)), was: l.final_qty }))
+      .filter((f) => f.final_qty !== null && f.final_qty !== f.was)
+      .map((f) => ({ product_id: f.product_id, final_qty: f.final_qty as number }));
+    if (fixes.length === 0) {
+      setFixing(false);
+      return;
+    }
+    setBusy("fix");
+    try {
+      const next = await sendJson<State>("/api/staff/supplier", "PATCH", { fixes });
+      setData((d) => ({ ...next, isOwner: d?.isOwner }));
+      setFixing(false);
+      toast({ title: "הכמויות תוקנו והמלאי באתר עודכן", variant: "success" });
     } catch (e) {
       toast({ title: e instanceof Error ? e.message : T.saveError, variant: "error" });
     } finally {
@@ -127,7 +180,7 @@ export function SupplierView() {
     setBusy("undo");
     try {
       const next = await sendJson<State>("/api/staff/supplier", "DELETE", {});
-      setData(next);
+      setData((d) => ({ ...next, isOwner: d?.isOwner }));
       setDirty(false);
       toast({ title: "השליחה בוטלה. המלאי חזר למצב הקודם.", variant: "success" });
     } catch (e) {
@@ -179,37 +232,73 @@ export function SupplierView() {
                 <div>
                   <div className="font-medium">
                     {OT.supplier.sentAt} {fmtDateTime(data.supplierOrderedAt)}
+                    {data.approvedBy
+                      ? ` · ${data.approvedBy}`
+                      : data.supplierOrderedAt && new Date(data.supplierOrderedAt).getTime() >= new Date(data.week.supplierOrderAt).getTime()
+                        ? " · אוטומטית (לא אושרה עד המועד)"
+                        : ""}
                   </div>
                   <div className="text-sm">
-                    המלאי לבלייב נקבע לפי הכמויות שלמטה. סימנתם בטעות או צריך לשנות? ״ביטול השליחה״ מחזיר הכל למצב שלפני.
+                    האתר מוכר עכשיו רק ממה שהוזמן. שולחים לספק את ההודעה שלמטה.
+                    {owner && " בסוף הוזמן בפועל אחרת? \"תיקון כמויות\" מעדכן גם את המלאי באתר."}
                   </div>
                 </div>
               </div>
-              <Button variant="outline" className="h-11 border-emerald-300 bg-white md:h-10" onClick={undoSent} disabled={busy !== null}>
-                <Undo2 className="h-4 w-4" aria-hidden="true" />
-                {busy === "undo" ? T.saving : "ביטול השליחה"}
-              </Button>
+              {owner && (
+                <div className="flex flex-wrap gap-2">
+                  {!fixing && (
+                    <Button variant="outline" className="h-11 border-emerald-300 bg-white md:h-10" onClick={startFix} disabled={busy !== null}>
+                      <Pencil className="h-4 w-4" aria-hidden="true" />
+                      תיקון כמויות
+                    </Button>
+                  )}
+                  <Button variant="outline" className="h-11 border-emerald-300 bg-white md:h-10" onClick={undoSent} disabled={busy !== null}>
+                    <Undo2 className="h-4 w-4" aria-hidden="true" />
+                    {busy === "undo" ? T.saving : "ביטול האישור"}
+                  </Button>
+                </div>
+              )}
             </div>
           ) : (
+            <>
+            {data.proposedAt && (
+              <div className="flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-900">
+                <Clock className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+                <div className="text-sm">
+                  <div className="font-medium">
+                    נשלחה לאישור {fmtDateTime(data.proposedAt)}
+                    {data.proposedBy ? ` · ${data.proposedBy}` : ""}
+                  </div>
+                  {owner
+                    ? `בדקו, תקנו אם צריך ולחצו "${OT.supplier.send}". אם לא תאשרו עד ${fmtDateTime(data.week.supplierOrderAt)}, הרשימה תאושר לבד.`
+                    : `מחכה לאישור המנהל. אפשר עוד לעדכן ולשלוח שוב. אם לא יאושר עד ${fmtDateTime(data.week.supplierOrderAt)}, הרשימה תאושר לבד.`}
+                </div>
+              </div>
+            )}
             <p className="rounded-xl border bg-card p-4 text-sm text-muted-foreground">
               מועד ההזמנה מהספק: <b className="text-foreground">{fmtDateTime(data.week.supplierOrderAt)}</b>. “{OT.supplier.preordered}”
               כולל גם הזמנות שממתינות לתשלום, וגם הזמנות בלייב שכבר נעשו באתר. לכל זר בוחרים: <b className="text-foreground">תוספת</b> (מה שהוזמן באתר + עוד) או{" "}
               <b className="text-foreground">כמות קבועה</b> (סה״כ שכולל גם הזמנות מראש וגם לייב; מה שלא הוזמן מראש נשאר ללייב). ״שמירה כברירת מחדל״
               שומרת את הבחירה לשבועות הבאים.
+              <span className="mt-2 block">
+                ״צפי לדוכנים״: כמה הדוכנים צפויים למכור (ממוצע 3 השבועות האחרונים; בהתחלה לפי ההזמנות הקודמות). זר שלא נשמר מוצע כ״תוספת״ בגודל הצפי.
+              </span>
               <span className="mt-2 block font-medium text-foreground">
-                אם לא תלחצו ״ההזמנה נשלחה לספק״ עד {fmtDateTime(data.week.supplierOrderAt)}, המערכת תסמן לבד לפי הכמויות שכאן, והאתר יעבור
-                למכירה בלייב עם המלאי. את ההודעה לספק שולחים אתם, מתי שנוח באותו יום.
+                מנהל התפעול מכין ושולח לאישור; המנהל הראשי מאשר, ומאז האתר מוכר רק ממה שהוזמן. אם לא אושר עד{" "}
+                {fmtDateTime(data.week.supplierOrderAt)}, הרשימה כפי שהיא מאושרת לבד. אחרי האישור שולחים לספק את ההודעה שלמטה.
               </span>
             </p>
+            </>
           )}
 
           {rows.length === 0 ? (
             <EmptyState title="אין מוצרים פעילים" hint="מוסיפים זרים במסך המוצרים." />
           ) : (
             <Card>
-              <div className="hidden grid-cols-[1fr_5rem_11rem_6rem_5rem_5rem] gap-2 border-b pb-2 text-sm font-medium text-muted-foreground md:grid">
+              <div className="hidden grid-cols-[1fr_5rem_5rem_11rem_6rem_5rem_5rem] gap-2 border-b pb-2 text-sm font-medium text-muted-foreground md:grid">
                 <span>זר</span>
                 <span>{OT.supplier.preordered}</span>
+                <span>צפי לדוכנים</span>
                 <span>איך מזמינים</span>
                 <span>כמה</span>
                 <span>{OT.supplier.final}</span>
@@ -219,12 +308,16 @@ export function SupplierView() {
                 {rows.map((r) => (
                   <li
                     key={r.product_id}
-                    className="grid grid-cols-2 items-center gap-2 py-3 md:grid-cols-[1fr_5rem_11rem_6rem_5rem_5rem]"
+                    className="grid grid-cols-2 items-center gap-2 py-3 md:grid-cols-[1fr_5rem_5rem_11rem_6rem_5rem_5rem]"
                   >
                     <div className="col-span-2 font-medium md:col-span-1">{r.title}</div>
                     <div className="col-span-2 text-sm md:col-span-1">
                       <span className="text-xs text-muted-foreground md:hidden">{OT.supplier.preordered}: </span>
                       <span className="tabular-nums">{r.preorder_qty}</span>
+                    </div>
+                    <div className="col-span-2 text-sm md:col-span-1">
+                      <span className="text-xs text-muted-foreground md:hidden">צפי לדוכנים: </span>
+                      <span className="tabular-nums">{r.forecast ?? "—"}</span>
                     </div>
                     <div
                       className="col-span-2 grid grid-cols-2 gap-1 rounded-lg bg-muted p-1 md:col-span-1"
@@ -271,14 +364,26 @@ export function SupplierView() {
                     </label>
                     <div className="text-sm">
                       <span className="text-xs text-muted-foreground md:hidden">{OT.supplier.final}: </span>
-                      <b className="text-base tabular-nums">{r.final ?? "—"}</b>
+                      {fixing ? (
+                        <Input
+                          inputMode="numeric"
+                          type="number"
+                          min={0}
+                          value={fixDraft[r.product_id] ?? String(r.final ?? 0)}
+                          aria-label={`הוזמן בפועל: ${r.title}`}
+                          onChange={(e) => setFixDraft((d) => ({ ...d, [r.product_id]: e.target.value }))}
+                          className="h-11 w-20"
+                        />
+                      ) : (
+                        <b className="text-base tabular-nums">{r.final ?? "—"}</b>
+                      )}
                     </div>
                     <div className="text-sm">
                       <span className="text-xs text-muted-foreground md:hidden">{OT.supplier.live}: </span>
                       <span className="tabular-nums">{liveStockFor(r.final ?? 0, r.preorder_qty)}</span>
                     </div>
                     {r.mode === "total" && r.amount !== null && r.amount < r.preorder_qty && !sent && (
-                      <p className="col-span-2 text-xs text-amber-700 md:col-span-6">
+                      <p className="col-span-2 text-xs text-amber-700 md:col-span-7">
                         הוזמנו באתר {r.preorder_qty}, יותר מ-{r.amount}. מזמינים {r.preorder_qty} כדי לכסות את ההזמנות.
                       </p>
                     )}
@@ -298,20 +403,40 @@ export function SupplierView() {
                     {busy === "save" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
                     {T.save}
                   </Button>
-                  <Button onClick={() => void saveDefaults()} disabled={busy !== null || invalid} variant="ghost" size="lg">
-                    {busy === "defaults" && <Loader2 className="h-4 w-4 animate-spin" />}
-                    {OT.supplier.saveDefault}
+                  {data.isOwner && (
+                    <Button onClick={() => void saveDefaults()} disabled={busy !== null || invalid} variant="ghost" size="lg">
+                      {busy === "defaults" && <Loader2 className="h-4 w-4 animate-spin" />}
+                      {OT.supplier.saveDefault}
+                    </Button>
+                  )}
+                  {owner ? (
+                    <Button onClick={() => void markSent()} disabled={busy !== null || invalid} size="lg" className="sm:ms-auto">
+                      {busy === "send" ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
+                      {OT.supplier.send}
+                    </Button>
+                  ) : (
+                    <Button onClick={() => void propose()} disabled={busy !== null || invalid} size="lg" className="sm:ms-auto">
+                      {busy === "propose" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+                      {data.proposedAt ? "עדכון ושליחה שוב לאישור" : OT.supplier.propose}
+                    </Button>
+                  )}
+                </div>
+              )}
+              {sent && fixing && (
+                <div className="mt-4 flex flex-wrap gap-2">
+                  <Button onClick={() => void saveFix()} disabled={busy !== null} size="lg">
+                    {busy === "fix" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+                    שמירת התיקון
                   </Button>
-                  <Button onClick={() => void markSent()} disabled={busy !== null || invalid} size="lg" className="sm:ms-auto">
-                    {busy === "send" ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
-                    {OT.supplier.send}
+                  <Button variant="ghost" size="lg" onClick={() => setFixing(false)} disabled={busy !== null}>
+                    ביטול
                   </Button>
                 </div>
               )}
             </Card>
           )}
 
-          <Card title="הודעה לספק">
+          <Card title={sent ? "הודעה לספק" : "הודעה לספק (שולחים אחרי האישור)"}>
             <pre className="max-h-80 overflow-auto whitespace-pre-wrap rounded-lg bg-muted p-3 font-sans text-sm">{message}</pre>
             <div className="mt-3 flex flex-col gap-2 sm:flex-row">
               <Button variant="outline" size="lg" onClick={() => void copyMessage()}>

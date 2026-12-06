@@ -3,6 +3,7 @@ import { SUPABASE_CONFIGURED } from "@/lib/constants";
 import { getServerSettings } from "@/lib/settings-server";
 import { currentBusinessWeek, type BusinessWeek } from "@/lib/staff/week";
 import {
+  effectivePhase,
   parseStoreModeSetting,
   resolveStoreMode,
   type StoreMode,
@@ -39,14 +40,33 @@ async function readModeSetting(): Promise<StoreModeSetting> {
   }
 }
 
+/** When the current week's supplier order was marked as sent (null = not yet, or unknown). */
+async function readSupplierOrderedAt(weekStart: string): Promise<string | null> {
+  if (!SUPABASE_CONFIGURED) return null;
+  try {
+    const { data, error } = await createAdminClient()
+      .from("business_weeks")
+      .select("supplier_ordered_at")
+      .eq("week_start", weekStart)
+      .maybeSingle();
+    if (error) return null;
+    return (data as { supplier_ordered_at?: string | null } | null)?.supplier_ordered_at ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Store mode plus the business week it was derived from.
- * 'auto' follows the week phase: before the supplier order → pre-orders,
- * after it → live sale. A manual override in store_settings.mode wins.
+ * 'auto' follows the week phase: pre-orders until "נשלח לספק" is pressed (or
+ * the fallback supplier-order time passes), then live sale from what was
+ * ordered. A manual override in store_settings.mode wins.
  */
 export async function getStoreModeInfo(now: Date = new Date()): Promise<StoreModeInfo> {
   const [setting, settings] = await Promise.all([readModeSetting(), getServerSettings()]);
-  const week = currentBusinessWeek(settings, now);
+  const timeWeek = currentBusinessWeek(settings, now);
+  const orderedAt = timeWeek.phase === "preorder" ? await readSupplierOrderedAt(timeWeek.weekStart) : null;
+  const week = { ...timeWeek, phase: effectivePhase(timeWeek.phase, orderedAt) };
   return { setting, mode: resolveStoreMode(setting, week.phase), week };
 }
 

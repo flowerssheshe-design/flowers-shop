@@ -7,6 +7,8 @@ import { ensureBusinessWeek } from "@/lib/staff/owner/data";
 import { checkDistribution, lockedMoves, planRows } from "@/lib/staff/ops/stall-split";
 import { applyStallMoves, loadStallSplit, lockStalls, splitPayload, unlockStalls } from "@/lib/staff/ops/stall-split-server";
 import { jsonError, notConfigured, parseBody, serverError } from "@/lib/staff/ops/http";
+import { adjustDropsForMoves, fridayOf } from "@/lib/staff/work/closing-server";
+import { israelWeekday } from "@/lib/staff/week";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -106,6 +108,10 @@ async function moveLockedStock(
     const m = res.failed;
     const stall = state.stalls.find((s) => s.id === m.stall_id)?.name ?? "הדוכן";
     return jsonError(`ב${stall} כבר אין מספיק "${titleOf.get(m.product_id) ?? "זר"}" (אולי נמכר בינתיים). רעננו ונסו שוב.`, 409);
+  }
+  // Friday after "הורדתי": the drop lists follow (a log fix only; the stock already moved).
+  if (israelWeekday() === 5) {
+    await adjustDropsForMoves(admin, fridayOf(state.week), plan.moves).catch((e) => console.error("split: drop lists", e));
   }
   return NextResponse.json(splitPayload(await loadStallSplit(admin)));
 }

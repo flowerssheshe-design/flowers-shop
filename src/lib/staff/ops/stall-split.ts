@@ -20,8 +20,10 @@
 // orders included, so a later pickup order comes off its own stall). Until a
 // split is saved, the free stock is split equally ("percent" with no percents).
 //
-// A manager locks the split by hand (nothing locks by itself): every stall
-// gets a fixed stock that no longer moves between stalls. From then on a pickup order, a stall sale or
+// Until the ops manager approves a split on Thursday, the suggestion is used:
+// the free stock split by each stall's share of the stall sales in the last 3
+// weeks (equal when there are none). The driver's first "הורדתי" on Friday
+// locks it: every stall gets a fixed stock that no longer moves between stalls. From then on a pickup order, a stall sale or
 // a write-off comes off that stall only (and off the general stock).
 //
 // A stall with nothing left of a bouquet can't be picked for it. A bouquet with
@@ -112,6 +114,24 @@ export function effectivePercents(stalls: SplitStall[], percents: Record<string,
   const given = stalls.map((s) => Math.max(0, Number(percents[s.id]) || 0));
   if (given.some((p) => p > 0)) return given;
   return stalls.map(() => (stalls.length ? 100 / stalls.length : 0));
+}
+
+/**
+ * Thursday's suggestion: each stall's share of the stall sales in the last
+ * weeks (in percent, adding up to 100). No sales at all = {} (equal split).
+ */
+export function sharesFromSales(stallIds: string[], unitsByStall: Record<string, number>): Record<string, number> {
+  const units = stallIds.map((id) => Math.max(0, Number(unitsByStall[id]) || 0));
+  const total = units.reduce((a, b) => a + b, 0);
+  if (total <= 0) return {};
+  const out: Record<string, number> = {};
+  let given = 0;
+  stallIds.forEach((id, i) => {
+    const pct = i === stallIds.length - 1 ? 100 - given : (units[i] / total) * 100;
+    out[id] = pct;
+    given += pct;
+  });
+  return out;
 }
 
 export function computeSplit(input: SplitInput): Map<string, ProductSplit> {

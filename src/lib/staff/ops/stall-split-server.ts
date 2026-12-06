@@ -10,6 +10,7 @@ import {
   STALL_LOCK_MINUTES,
   computeSplit,
   parseSplitMode,
+  sharesFromSales,
   shortageCuts,
   stallsDoneForTheDay,
   type ProductSplit,
@@ -45,6 +46,14 @@ export type StallSplitState = {
   closedForOrders: Set<string>;
   /** Friday and every pickup / delivery stall is done for the day: nothing can be ordered. */
   noOrders: boolean;
+  /** Thursday's suggestion per product: free bouquets per stall by recent stall sales. */
+  suggested: Map<string, Record<string, number>>;
+  /** Each stall's share of the stall sales in the last 3 weeks (percent; {} = none). */
+  history: Record<string, number>;
+  /** Ordered from the supplier this week (what arrived, once written). */
+  ordered: Map<string, number>;
+  /** Sold on the website this week (not cancelled). */
+  webSold: Map<string, number>;
   /** The split was cancelled because the supplier delivery changed after the lock: split again. */
   resetAt: string | null;
   resetNote: string | null;
@@ -68,7 +77,9 @@ export async function loadStallSplit(admin: Admin, opts: { now?: Date } = {}): P
   const week = currentBusinessWeek(settings, now);
   const range = weekOrdersRange(week, settings);
 
-  const [weekRes, stallsRes, productsRes, invRes, planRes, ordersRes] = await Promise.all([
+  const historyFrom = israelTimeToDate(addDays(week.weekStart, -21), 0).toISOString();
+  const historyTo = israelTimeToDate(week.weekStart, 0).toISOString();
+  const [weekRes, stallsRes, productsRes, invRes, planRes, ordersRes, historyRes, linesRes, webRes] = await Promise.all([
     admin
       .from("business_weeks")
       // "*" so newer columns (split_reset_*, migration 048) come along when they exist.
@@ -93,8 +104,25 @@ export async function loadStallSplit(admin: Admin, opts: { now?: Date } = {}): P
       .neq("status", "cancelled")
       .gte("created_at", range.from)
       .lt("created_at", range.to),
+    // Stall sales of the last 3 weeks: each stall's share for Thursday's suggestion.
+    admin
+      .from("orders")
+      .select("stall_id, items")
+      .eq("order_type", "stall")
+      .eq("status", "completed")
+      .gte("created_at", historyFrom)
+      .lt("created_at", historyTo),
+    admin.from("supplier_order_lines").select("*").eq("week_start", week.weekStart),
+    admin
+      .from("orders")
+      .select("items")
+      .neq("order_type", "stall")
+      .neq("status", "cancelled")
+      .gte("created_at", range.from)
+      .lt("created_at", range.to),
   ]);
-  const err = weekRes.error ?? stallsRes.error ?? productsRes.error ?? invRes.error ?? planRes.error ?? ordersRes.error;
+  const err =
+    weekRes.error ?? stallsRes.error ?? productsRes.error ?? invRes.error ?? planRes.error ?? ordersRes.error ?? historyRes.error ?? linesRes.error ?? webRes.error;
   if (err) throw new Error(`stall split: ${err.message}`);
 
   const w = weekRes.data as {
@@ -147,8 +175,34 @@ export async function loadStallSplit(admin: Admin, opts: { now?: Date } = {}): P
     for (const r of data ?? []) addQty(lockedStock, String(r.stall_id), String(r.product_id), Number(r.stock) || 0);
   }
 
+  const unitsByStall: Record<string, number> = {};
+  for (const o of historyRes.data ?? []) {
+    if (!o.stall_id) continue;
+    for (const it of normalizeItems(o.items)) unitsByStall[String(o.stall_id)] = (unitsByStall[String(o.stall_id)] ?? 0) + it.qty;
+  }
+  const history = sharesFromSales(stalls.map((s) => s.id), unitsByStall);
+
+  const ordered = new Map<string, number>();
+  for (const l of (linesRes.data ?? []) as { product_id: string; final_qty?: number; received_qty?: number | null }[]) {
+    ordered.set(String(l.product_id), Number(l.received_qty ?? l.final_qty) || 0);
+  }
+  const webSold = new Map<string, number>();
+  for (const o of webRes.data ?? []) for (const it of normalizeItems(o.items)) webSold.set(it.productId, (webSold.get(it.productId) ?? 0) + it.qty);
+
   const mode = parseSplitMode(w?.stall_split_mode);
-  const percents = (w?.stall_split_percents && typeof w.stall_split_percents === "object" ? w.stall_split_percents : {}) as Record<string, number>;
+  const savedPercents = (w?.stall_split_percents && typeof w.stall_split_percents === "object" ? w.stall_split_percents : {}) as Record<string, number>;
+  // Nothing approved yet: the suggestion (by recent stall sales) goes in by itself.
+  const percents = Object.values(savedPercents).some((v) => Number(v) > 0) ? savedPercents : history;
+  const common = {
+    stalls,
+    productIds: products.map((p) => p.id),
+    live,
+    pickups,
+    closedForOrders,
+    noOrders,
+  };
+  const suggestedSplit = computeSplit({ ...common, mode: "percent", plan: new Map(), percents: history, locked: false, lockedStock: new Map() });
+  const suggested = new Map(Array.from(suggestedSplit.entries()).map(([pid, p]) => [pid, p.stallFree]));
   const split = computeSplit({
     mode,
     stalls,
@@ -175,6 +229,10 @@ export async function loadStallSplit(admin: Admin, opts: { now?: Date } = {}): P
     split,
     closedForOrders,
     noOrders,
+    suggested,
+    history,
+    ordered,
+    webSold,
     resetAt,
     resetNote: resetAt ? w?.split_reset_note ?? null : null,
   };
@@ -318,8 +376,12 @@ export function splitPayload(state: StallSplitState) {
         undistributed: s.undistributed,
         deliveryFree: s.deliveryFree,
         orderable: s.orderable,
+        suggested: state.suggested.get(p.id) ?? {},
+        ordered: state.ordered.get(p.id) ?? 0,
+        webSold: state.webSold.get(p.id) ?? 0,
       };
     }),
+    history: state.history,
   };
 }
 

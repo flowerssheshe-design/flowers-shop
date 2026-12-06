@@ -127,7 +127,8 @@ export const SECTIONS: Section[] = [
   { key: "orders", href: "/staff/orders", label: "הזמנות לקוחות", group: "orders", icon: "ClipboardList", allow: isOwnerOrOps },
   { key: "deliveries", href: "/staff/deliveries", label: "משלוחים", group: "orders", icon: "Bike", allow: hasWork("courier") },
   { key: "supply", href: "/staff/supply", label: "איסוף מהספק", group: "orders", icon: "PackageOpen", allow: hasWork("supply_runner") },
-  { key: "supplier", href: "/staff/supplier", label: "הזמנה מהספק", group: "orders", icon: "Truck", allow: isOwner },
+  // Quantities only (supplier prices stay the owner's): the ops manager sends it on Tuesday.
+  { key: "supplier", href: "/staff/supplier", label: "רשימה לספק", group: "orders", icon: "Truck", allow: isOwnerOrOps },
 
   // Opened from the name at the bottom of the menu, not listed in it.
   { key: "me", href: "/staff/me", label: "האזור האישי", group: "team", icon: "UserRound", allow: () => true, inMenu: () => false },
