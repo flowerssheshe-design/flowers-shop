@@ -35,9 +35,16 @@ const PutSchema = z.object({ lines: LinesSchema });
 /** "propose": the ops manager sends the list for approval. "send": the owner approves (the website moves to live sale). */
 const PostSchema = z.object({ action: z.enum(["send", "propose"]), lines: LinesSchema.optional() });
 
-const PatchSchema = z.object({
-  fixes: z.array(z.object({ product_id: z.string().uuid(), final_qty: z.number().int().min(0).max(100000) })).min(1).max(500),
-});
+/** A total ("final_qty"), or the bouquet's rule again ("mode" + "extra_qty", owner's decision 2026-12-09). */
+const FixSchema = z
+  .object({
+    product_id: z.string().uuid(),
+    final_qty: z.number().int().min(0).max(100000).optional(),
+    mode: z.enum(["extra", "total"]).optional(),
+    extra_qty: z.number().int().min(0).max(100000).optional(),
+  })
+  .refine((f) => f.final_qty !== undefined || (f.mode !== undefined && f.extra_qty !== undefined));
+const PatchSchema = z.object({ fixes: z.array(FixSchema).min(1).max(500) });
 
 const isOwner = (who: Parameters<typeof hasRole>[0]) => hasRole(who, "owner");
 const OWNER_ONLY = "רק המנהל הראשי מאשר את ההזמנה לספק. שלחו לו את הרשימה לאישור.";
@@ -171,7 +178,8 @@ export async function DELETE() {
 
 /**
  * The owner fixes what was really ordered after the approval ("בסוף הוזמן
- * בפועל אחרת"). The website stock moves by the difference.
+ * בפועל אחרת"), any time in the week. The website stock moves by the
+ * difference, and the Thursday split reads the new totals.
  */
 export async function PATCH(req: Request) {
   const guard = await requireStaff("supplier", isOwner);

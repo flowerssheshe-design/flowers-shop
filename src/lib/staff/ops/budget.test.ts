@@ -68,6 +68,15 @@ describe("shift manager and employees", () => {
     expect(isOpsManageable({ role: "worker", work_types: ["stall_seller", "supply_runner"] })).toBe(true);
     expect(isOpsManageable({ role: "ops_manager", work_types: [] })).toBe(false);
     expect(isOpsManageable({ role: "worker", work_types: [] })).toBe(false);
+    // An order manager (and nothing higher) is the ops manager's to add and remove.
+    expect(isOpsManageable({ role: "customer_manager", roles: ["customer_manager"], work_types: [] })).toBe(true);
+    expect(isOpsManageable({ role: "customer_manager", roles: ["customer_manager", "ops_manager"], work_types: [] })).toBe(false);
+  });
+
+  it("may add an order manager, but no higher responsibility", () => {
+    expect(checkOpsEmployeeInput({ roles: ["customer_manager"], work_types: [] })).toBeNull();
+    expect(checkOpsEmployeeInput({ roles: ["ops_manager"], work_types: [] })).not.toBeNull();
+    expect(checkOpsEmployeeInput({ roles: ["customer_manager", "owner"] })).not.toBeNull();
   });
 
   it("may not set roles, other work types or pay", () => {

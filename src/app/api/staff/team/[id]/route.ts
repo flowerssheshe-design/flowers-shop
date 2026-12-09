@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireStaff } from "@/lib/staff/guard";
+import { forgetStaffSessions } from "@/lib/staff/session";
 import { canManageTeam } from "@/lib/staff/access";
 import { normalizePhone } from "@/lib/staff/phone";
 import { hashPin } from "@/lib/staff/pin";
@@ -36,6 +37,8 @@ export const revalidate = 0;
 export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const guard = await requireStaff("team");
   if (!guard.ok) return guard.response;
+  // The employee may change: staff sessions read them fresh (see session.ts).
+  forgetStaffSessions();
   const nc = notConfigured();
   if (nc) return nc;
   const id = (await ctx.params).id;
@@ -168,6 +171,8 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
 export async function DELETE(_req: Request, ctx: { params: Promise<{ id: string }> }) {
   const guard = await requireStaff("team");
   if (!guard.ok) return guard.response;
+  // The employee may change: staff sessions read them fresh (see session.ts).
+  forgetStaffSessions();
   const nc = notConfigured();
   if (nc) return nc;
   const id = (await ctx.params).id;

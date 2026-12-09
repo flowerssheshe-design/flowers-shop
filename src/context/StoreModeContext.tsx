@@ -1,6 +1,7 @@
 "use client";
 
-import { createContext, useContext, useEffect, useState, ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, ReactNode } from "react";
+import { usePathname } from "next/navigation";
 import { SETTINGS_UPDATED_EVENT } from "@/context/SystemSettingsContext";
 
 export type StoreMode = "preorder" | "realtime";
@@ -25,7 +26,14 @@ export function StoreModeProvider({ children }: { children: ReactNode }) {
   const [isStallOpen, setStallOpenState] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
 
+  // No staff screen reads the store mode: staff pages skip this fetch.
+  const pathname = usePathname();
+  const staff = !!pathname && (pathname === "/staff" || pathname.startsWith("/staff/"));
+  const staffRef = useRef(staff);
+  staffRef.current = staff;
+
   const loadMode = async () => {
+    if (staffRef.current) return;
     try {
       const res = await fetch("/api/admin/store-mode", { cache: "no-store" });
       if (res.ok) {
@@ -60,7 +68,8 @@ export function StoreModeProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     loadMode();
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [staff]);
 
   useEffect(() => {
     function handleStorage(e: StorageEvent) {

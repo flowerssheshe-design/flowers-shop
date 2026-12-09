@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireStaff } from "@/lib/staff/guard";
-import { getServerSettings } from "@/lib/settings-server";
+import { getServerSettings, invalidateServerSettings } from "@/lib/settings-server";
 import { getStoreModeInfo } from "@/lib/storeMode";
 import { SettingsPostSchema, weekTimesValid } from "@/lib/staff/owner/settings-schema";
 import { badRequest, notConfigured, readJson, serverError } from "@/lib/staff/owner/api";
@@ -61,6 +61,7 @@ export async function POST(req: Request) {
       const rows = Object.entries(settings).map(([key, value]) => ({ key, value, updated_at: now }));
       const { error } = await admin.from("system_settings").upsert(rows, { onConflict: "key" });
       if (error) throw new Error(`system_settings: ${error.message}`);
+      invalidateServerSettings();
     }
 
     if (store_mode) {

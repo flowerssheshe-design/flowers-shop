@@ -1,241 +1,26 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { Check } from "lucide-react";
-import { useToast } from "@/components/ui/toaster";
-import { cn, formatILS } from "@/lib/utils";
-import { T } from "@/lib/staff/labels";
-import { W } from "@/lib/staff/work/labels";
-import { api, useStaffData } from "@/lib/staff/work/client";
-import { SupplyReceipts, type ReceiptLine } from "./SupplyReceipts";
-import { DriverArrivals } from "./DriverArrivals";
-import { DropList } from "./DropList";
-import { Card, EmptyBlock, ErrorBlock, LoadingBlock, RefreshButton } from "./common";
+import { StaffPageHeader } from "@/components/staff/StaffShell";
+import { Btn, Quiet } from "@/components/staff/ui/kit";
+import { useStaffData } from "@/lib/staff/work/client";
+import { DriverView, type DriverData } from "./DriverView";
 
-type SupplyData = {
-  /** The Friday the stalls work this week. */
-  friday?: string;
-  /** Owners and ops managers: link to the stock page, where the split is set. */
-  canManage?: boolean;
-  week: { start: string; end: string; phase: string };
-  source: "supplier" | "forecast";
-  lines: (ReceiptLine & { picked_up: boolean })[];
-  products: { id: string; title: string; image_url: string | null; stock: number | null }[];
-  stalls: { id: string; name: string; location: string | null }[];
-  scheduled: Record<string, { name: string; start_time: string; end_time: string }[]>;
-  distributedToday: Record<string, Record<string, number>>;
-  /** Supplier prices and the full "what arrived" form are the owner's only. */
-  isOwner?: boolean;
-  reserved?: Record<string, Record<string, number>>;
-  drops?: Record<string, { qty: Record<string, number>; at: string; by: string | null }>;
-};
-
-/** "YYYY-MM-DD" (Israel) is today, Israel time. */
-function isToday(date: string | undefined): boolean {
-  if (!date) return false;
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jerusalem" }).format(new Date()) === date;
-}
-
-type Tab = "pickup" | "receipts" | "stalls";
-
-function forecastKey(weekStart: string) {
-  return `staff.supply.forecast-picked.${weekStart}`;
-}
-
-function readForecastPicked(weekStart: string): Set<string> {
-  try {
-    const raw = window.localStorage.getItem(forecastKey(weekStart));
-    return new Set(raw ? (JSON.parse(raw) as string[]) : []);
-  } catch {
-    return new Set();
-  }
-}
-
-function PickupList({ data, onChanged }: { data: SupplyData; onChanged: () => void }) {
-  const { toast } = useToast();
-  const [localPicked, setLocalPicked] = useState<Set<string>>(new Set());
-  const [optimistic, setOptimistic] = useState<Record<string, boolean>>({});
-  // Saves still on their way, per bouquet; each bouquet's saves run in order.
-  const inflight = useRef(new Map<string, number>());
-  const chains = useRef(new Map<string, Promise<void>>());
-  const isForecast = data.source === "forecast";
-
-  useEffect(() => {
-    if (isForecast) setLocalPicked(readForecastPicked(data.week.start));
-  }, [isForecast, data.week.start]);
-
-  // Fresh data from the server: it wins, except for a bouquet still being saved
-  // (otherwise its check would jump back until its own save finishes).
-  useEffect(
-    () => setOptimistic((o) => Object.fromEntries(Object.entries(o).filter(([id]) => (inflight.current.get(id) ?? 0) > 0))),
-    [data.lines],
-  );
-
-  const isPicked = (l: SupplyData["lines"][number]) =>
-    isForecast ? localPicked.has(l.product_id) : (optimistic[l.product_id] ?? l.picked_up);
-
-  async function toggle(l: SupplyData["lines"][number]) {
-    const next = !isPicked(l);
-    if (isForecast) {
-      const set = new Set(localPicked);
-      if (next) set.add(l.product_id);
-      else set.delete(l.product_id);
-      setLocalPicked(set);
-      try {
-        window.localStorage.setItem(forecastKey(data.week.start), JSON.stringify(Array.from(set)));
-      } catch {
-        /* only a convenience */
-      }
-      return;
-    }
-    const id = l.product_id;
-    setOptimistic((o) => ({ ...o, [id]: next }));
-    inflight.current.set(id, (inflight.current.get(id) ?? 0) + 1);
-    const run = (chains.current.get(id) ?? Promise.resolve()).then(async () => {
-      try {
-        await api("/api/staff/supply/lines", { method: "PATCH", json: { product_id: id, picked_up: next } });
-      } catch (e) {
-        // Show what the server has for this bouquet again.
-        setOptimistic((o) => {
-          const rest = { ...o };
-          delete rest[id];
-          return rest;
-        });
-        toast({ title: e instanceof Error ? e.message : T.saveError, variant: "error" });
-      } finally {
-        inflight.current.set(id, (inflight.current.get(id) ?? 1) - 1);
-        // Reload once, after the last save, so no check jumps back meanwhile.
-        if (Array.from(inflight.current.values()).every((n) => n <= 0)) onChanged();
-      }
-    });
-    chains.current.set(id, run);
-    await run;
-  }
-
-  const pickedCount = data.lines.filter(isPicked).length;
-  const totalUnits = data.lines.reduce((s, l) => s + l.qty, 0);
-  // What is paid per bouquet: what the manager wrote, else the bouquet's cost price.
-  const priceOf = (l: SupplyData["lines"][number]) => (l.unit_cost ?? l.cost_price ?? 0);
-  // Paid for: what came (once a manager wrote it), without the free ones.
-  const paidOf = (l: SupplyData["lines"][number]) => Math.max(0, (l.received_qty ?? l.qty) - (l.free_qty ?? 0));
-  const totalToPay = data.lines.reduce((s, l) => s + paidOf(l) * priceOf(l), 0);
-
-  return (
-    <Card
-      title={`${W.pickupList} (${pickedCount}/${data.lines.length})`}
-      description={isForecast ? W.forecast : `${totalUnits} יחידות`}
-    >
-      {data.lines.length === 0 ? (
-        <EmptyBlock text={W.noLines} />
-      ) : (
-        <ul className="space-y-2">
-          {data.lines.map((l) => {
-            const on = isPicked(l);
-            return (
-              <li key={l.product_id}>
-                <button
-                  type="button"
-                  onClick={() => void toggle(l)}
-                  aria-pressed={on}
-                  className={cn(
-                    "flex min-h-[56px] w-full items-center gap-3 rounded-lg border px-3 text-start",
-                    on ? "border-primary bg-primary/10" : "bg-background",
-                  )}
-                >
-                  <span
-                    className={cn(
-                      "flex h-7 w-7 shrink-0 items-center justify-center rounded border",
-                      on ? "border-primary bg-primary text-primary-foreground" : "border-input",
-                    )}
-                    aria-hidden="true"
-                  >
-                    {on && <Check className="h-5 w-5" />}
-                  </span>
-                  <span className={cn("min-w-0 flex-1", on && "line-through opacity-70")}>
-                    <span className="block text-base">{l.title}</span>
-                    {priceOf(l) > 0 && (
-                      <span className="block text-sm text-muted-foreground">
-                        {formatILS(priceOf(l))} לזר · {formatILS(paidOf(l) * priceOf(l))}
-                      </span>
-                    )}
-                    {(l.free_qty ?? 0) > 0 && <span className="block text-sm text-primary">{l.free_qty} בחינם</span>}
-                  </span>
-                  <span className="text-2xl font-bold tabular-nums">{l.qty}</span>
-                  <span className="sr-only">{on ? W.pickedUp : ""}</span>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-      {data.lines.length > 0 && totalToPay > 0 && (
-        <div className="mt-3 flex min-h-[56px] items-center justify-between rounded-lg bg-primary/10 px-3 font-bold">
-          <span className="text-lg">סה״כ לתשלום לספק</span>
-          <span className="text-2xl tabular-nums">{formatILS(totalToPay)}</span>
-        </div>
-      )}
-    </Card>
-  );
-}
-
+/** The driver's Friday (/staff/supply): loads the week's supply data, polled. */
 export function SupplyView() {
-  const { data, error, loading, reload } = useStaffData<SupplyData>("/api/staff/supply");
-  const [tab, setTab] = useState<Tab>("pickup");
-
-  if (loading && !data) return <LoadingBlock />;
-  if (error && !data) return <ErrorBlock text={error} onRetry={() => void reload()} />;
+  const { data, error, loading, reload } = useStaffData<DriverData>("/api/staff/supply", 20_000);
+  if (loading && !data) return <StaffPageHeader title="נהג" refresh={false} />;
+  if (error && !data)
+    return (
+      <>
+        <StaffPageHeader title="נהג" refresh={false} />
+        <Quiet>
+          {error}
+          <Btn tone="outline" small className="mx-auto mt-3" onClick={() => void reload()}>
+            לנסות שוב
+          </Btn>
+        </Quiet>
+      </>
+    );
   if (!data) return null;
-
-  return (
-    <div className="space-y-4">
-      <div className="flex items-center gap-2">
-        <div className="grid flex-1 grid-cols-3 gap-1 rounded-lg bg-muted p-1" role="tablist">
-          {(
-            [
-              ["pickup", "מה לקחת מהספק"],
-              ["receipts", "מה הגיע"],
-              ["stalls", "פריקה בדוכנים"],
-            ] as [Tab, string][]
-          ).map(([key, label]) => (
-            <button
-              key={key}
-              role="tab"
-              aria-selected={tab === key}
-              onClick={() => setTab(key)}
-              className={cn(
-                "min-h-[44px] rounded-md text-sm font-medium",
-                tab === key ? "bg-background shadow-sm" : "text-muted-foreground",
-              )}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-        <RefreshButton onClick={() => void reload()} busy={loading} />
-      </div>
-
-      {tab === "pickup" ? (
-        <PickupList data={data} onChanged={() => void reload(true)} />
-      ) : tab === "receipts" ? (
-        data.isOwner ? (
-          <SupplyReceipts
-            lines={data.lines}
-            products={data.products}
-            isForecast={data.source === "forecast"}
-            canFixOrders={Boolean(data.canManage)}
-            onChanged={() => void reload(true)}
-          />
-        ) : (
-          <DriverArrivals
-            lines={data.lines}
-            products={data.products}
-            isForecast={data.source === "forecast"}
-            onChanged={() => void reload(true)}
-          />
-        )
-      ) : (
-        <DropList data={data} isFriday={isToday(data.friday)} onChanged={() => void reload(true)} />
-      )}
-    </div>
-  );
+  return <DriverView data={data} reload={() => void reload(true)} />;
 }

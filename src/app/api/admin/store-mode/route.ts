@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { invalidateServerSettings } from "@/lib/settings-server";
 import { SUPABASE_CONFIGURED } from "@/lib/constants";
 import { requireAdmin } from "@/lib/admin-auth";
 import { getStoreMode } from "@/lib/storeMode";
@@ -106,6 +107,7 @@ export async function POST(req: Request) {
         return NextResponse.json({ error: "שגיאה בעדכון סטטוס דוכן" }, { status: 500 });
       }
 
+      invalidateServerSettings();
       const savedStallOpen = data.value as boolean;
       return NextResponse.json({ stall_open: savedStallOpen });
     } catch (e) {

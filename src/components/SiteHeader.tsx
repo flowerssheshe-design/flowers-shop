@@ -61,7 +61,7 @@ export function SiteHeader({ cartCount, onCartClick, user, hasSubmittedOrder }: 
         {/* Logo / Brand */}
         <Link
           href="/"
-          className="flex items-center justify-center gap-3 text-center"
+          className="flex min-w-0 items-center justify-center gap-2 text-center sm:gap-3"
           aria-label="לתת מהלב - פרחים בכל שישי"
         >
           <Image
@@ -72,12 +72,12 @@ export function SiteHeader({ cartCount, onCartClick, user, hasSubmittedOrder }: 
             height={56}
             unoptimized
             priority
-            className="hidden h-11 w-11 shrink-0 sm:block md:h-14 md:w-14"
+            className="h-9 w-9 shrink-0 sm:h-11 sm:w-11 md:h-14 md:w-14"
           />
           <span className="leading-tight">
-            <span className="brand-serif inline-flex items-baseline text-[2.5rem] font-extrabold tracking-tight text-primary sm:text-[3rem] md:text-[3.5rem]">
+            <span className="brand-serif inline-flex items-baseline whitespace-nowrap text-[2.15rem] font-extrabold tracking-tight text-primary sm:text-[3rem] md:text-[3.5rem]">
               לתת מהלב
-              <span className="ms-3 text-sm font-semibold leading-tight text-foreground/80 sm:text-base md:text-lg">
+              <span className="ms-2 text-[0.8rem] font-semibold sm:ms-3 leading-tight text-foreground/80 sm:text-base md:text-lg">
                 פרחים בכל שישי
               </span>
             </span>

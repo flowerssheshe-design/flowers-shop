@@ -22,6 +22,15 @@ export function finalQtyFor(mode: OrderMode, amount: number, preorderQty: number
   return mode === "total" ? Math.max(a, pre) : pre + a;
 }
 
+/** A fix after the send: a total, or the bouquet's rule again (number + "כולל הזמנות"). */
+export type SupplierFix = { product_id: string; final_qty?: number; mode?: OrderMode; extra_qty?: number };
+
+/** The new total of a fix. The rule counts the pre-orders as they were at the send. */
+export function fixedFinalQty(f: SupplierFix, preorderAtSend: number): number {
+  if (f.mode !== undefined && f.extra_qty !== undefined) return finalQtyFor(f.mode, f.extra_qty, preorderAtSend);
+  return Math.max(0, Math.floor(Number(f.final_qty) || 0));
+}
+
 export type SupplierLine = {
   product_id: string;
   title: string;

@@ -16,8 +16,6 @@ export type StaffIdentity = {
   /** Every responsibility the person has. Missing on old sessions: falls back to role. */
   roles?: string[];
   work_types: string[];
-  /** This week's "אחראי דוכנים" for Friday (set in the schedule; default the ops manager). */
-  stalls_lead?: boolean;
 };
 
 /** Responsibilities, highest first. "worker" means none. */
@@ -58,6 +56,7 @@ export type SectionKey =
   | "marketing_whatsapp"
   | "marketing_push"
   | "me"
+  | "more"
   | "stall"
   | "closing"
   | "deliveries"
@@ -90,11 +89,10 @@ const isOwner = (w: StaffIdentity) => hasRole(w, "owner");
 const isOwnerOrOps = (w: StaffIdentity) => isOwner(w) || hasRole(w, "ops_manager");
 const isCustomerManager = (w: StaffIdentity) => hasRole(w, "customer_manager");
 // Marketing decisions are the owner's; the customer manager carries them out.
-const isOwnerOrCustomers = (w: StaffIdentity) => isOwner(w) || isCustomerManager(w);
 // Website orders: payments, preparing, the customers' WhatsApp.
 const handlesOrders = (w: StaffIdentity) => isOwnerOrOps(w) || isCustomerManager(w);
-// Friday closing: the ops manager by default, or whoever is this week's stalls lead.
-const closesFriday = (w: StaffIdentity) => isOwnerOrOps(w) || w.stalls_lead === true;
+// Friday closing and transfers between stalls: the ops manager.
+const closesFriday = isOwnerOrOps;
 // Work types are separate from responsibilities: a customer manager can also sell at a stall.
 const hasWork = (type: WorkType) => (w: StaffIdentity) => isOwnerOrOps(w) || w.work_types.includes(type);
 
@@ -146,11 +144,13 @@ export const SECTIONS: Section[] = [
   { key: "orders", href: "/staff/orders", label: "הזמנות לקוחות", group: "orders", icon: "ClipboardList", allow: handlesOrders },
   { key: "deliveries", href: "/staff/deliveries", label: "משלוחים", group: "orders", icon: "Bike", allow: hasWork("courier") },
   { key: "supply", href: "/staff/supply", label: "איסוף מהספק", group: "orders", icon: "PackageOpen", allow: hasWork("supply_runner") },
-  // Quantities only (supplier prices stay the owner's): the ops manager sends it on Tuesday.
-  { key: "supplier", href: "/staff/supplier", label: "רשימה לספק", group: "orders", icon: "Truck", allow: isOwnerOrOps },
+  // The owners' only (owner's decision 2026-12-08): the ops manager works with what was locked.
+  { key: "supplier", href: "/staff/supplier", label: "הזמנה מהספק", group: "orders", icon: "Truck", allow: isOwner },
 
   // Opened from the name at the bottom of the menu, not listed in it.
   { key: "me", href: "/staff/me", label: "האזור האישי", group: "team", icon: "UserRound", allow: () => true, inMenu: () => false },
+  // The owner's "עוד" tab: every other page, by topic.
+  { key: "more", href: "/staff/more", label: "עוד", group: "overview", icon: "LayoutGrid", allow: isOwner, inMenu: () => false },
   // The shift manager staffs Friday from "ניהול דוכנים"; the full weekly grid is for owners.
   { key: "schedule", href: "/staff/schedule", label: "לוח משמרות שבועי", group: "team", icon: "CalendarDays", allow: isOwnerOrOps, inMenu: isOwner },
   { key: "team", href: "/staff/team", label: "עובדים", group: "team", icon: "UserCog", allow: isOwnerOrOps },
@@ -163,10 +163,10 @@ export const SECTIONS: Section[] = [
   { key: "inventory", href: "/staff/inventory", label: "מלאי", group: "products", icon: "Package", allow: isOwnerOrOps },
 
   { key: "customers", href: "/staff/customers", label: "לקוחות", group: "marketing", icon: "Users", allow: isOwner },
-  { key: "marketing", href: "/staff/marketing", label: "נתוני שיווק", group: "marketing", icon: "TrendingUp", allow: isOwnerOrCustomers },
-  { key: "marketing_links", href: "/staff/marketing/links", label: "קישורי מעקב", group: "marketing", icon: "Link", allow: isOwnerOrCustomers },
-  { key: "marketing_whatsapp", href: "/staff/marketing/whatsapp", label: "הודעות וואטסאפ", group: "marketing", icon: "MessageCircle", allow: isOwnerOrCustomers },
-  { key: "marketing_push", href: "/staff/marketing/push", label: "התראות ובאנר", group: "marketing", icon: "Bell", allow: isOwnerOrCustomers },
+  { key: "marketing", href: "/staff/marketing", label: "נתוני שיווק", group: "marketing", icon: "TrendingUp", allow: isOwner },
+  { key: "marketing_links", href: "/staff/marketing/links", label: "קישורי מעקב", group: "marketing", icon: "Link", allow: isOwner },
+  { key: "marketing_whatsapp", href: "/staff/marketing/whatsapp", label: "הודעות וואטסאפ", group: "marketing", icon: "MessageCircle", allow: isOwner },
+  { key: "marketing_push", href: "/staff/marketing/push", label: "התראות ובאנר", group: "marketing", icon: "Bell", allow: isOwner },
 
   { key: "settings", href: "/staff/settings", label: "הגדרות", group: "settings", icon: "Settings", allow: isOwner },
 ];

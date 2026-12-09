@@ -150,34 +150,3 @@ export function returnByProduct(
   return qtyByProduct(items.map((it) => ({ productId: it.productId, qty: it[field] ?? it.qty })));
 }
 
-/** Same seller, same stall, same method and same flowers at the same prices. */
-export function saleSignature(
-  paymentMethod: string | null | undefined,
-  items: { productId: string; qty: number; price: number }[],
-): string {
-  const parts = items
-    .map((it) => `${it.productId}:${Math.trunc(Number(it.qty) || 0)}:${roundMoney(it.price)}`)
-    .sort();
-  return `${paymentMethod ?? ""}|${parts.join(",")}`;
-}
-
-/** Seconds in which an identical sale from the same seller counts as a double tap. */
-export const DUPLICATE_SALE_SECONDS = 6;
-
-/** The recent sale that this one repeats (a double tap or a network retry), if any. */
-export function findDuplicateSale<O extends { created_at: string; payment_method: string | null; items: { productId: string; qty: number; price: number }[] | null; status?: string | null }>(
-  recent: O[],
-  paymentMethod: string,
-  items: { productId: string; qty: number; price: number }[],
-  now: Date,
-  seconds: number = DUPLICATE_SALE_SECONDS,
-): O | null {
-  const sig = saleSignature(paymentMethod, items);
-  const since = now.getTime() - seconds * 1000;
-  for (const o of recent) {
-    if (o.status && o.status !== "completed") continue;
-    if (new Date(o.created_at).getTime() < since) continue;
-    if (saleSignature(o.payment_method, o.items ?? []) === sig) return o;
-  }
-  return null;
-}

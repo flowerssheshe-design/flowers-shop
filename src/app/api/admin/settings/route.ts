@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { invalidateServerSettings } from "@/lib/settings-server";
 import { SUPABASE_CONFIGURED } from "@/lib/constants";
 import { requireAdmin } from "@/lib/admin-auth";
 import { z } from "zod";
@@ -103,6 +104,7 @@ export async function POST(req: Request) {
       console.error("System settings upsert error:", error);
       return NextResponse.json({ error: "Failed to save settings" }, { status: 500 });
     }
+    invalidateServerSettings();
 
     return NextResponse.json({ ok: true });
   } catch (e) {

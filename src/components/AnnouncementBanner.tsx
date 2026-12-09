@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { usePathname } from "next/navigation";
-import { useSystemSettings } from "@/lib/useSystemSettings";
+import { useSystemSettingsContext } from "@/context/SystemSettingsContext";
+import { DEFAULTS } from "@/lib/useSystemSettings.types";
 
 const CUSTOMER_ROUTES = ["/", "/storefront", "/catalog", "/cart", "/checkout"];
 
@@ -13,7 +14,8 @@ function isCustomerRoute(pathname: string): boolean {
 
 export function AnnouncementBanner() {
   const pathname = usePathname();
-  const settings = useSystemSettings();
+  // Read without asking: the banner never shows on staff pages, so it must not make them fetch the settings.
+  const settings = useSystemSettingsContext()?.settings ?? DEFAULTS;
   const text = settings.announcement_banner_text?.trim() ?? "";
   const [visible, setVisible] = useState(false);
   const [mounted, setMounted] = useState(false);

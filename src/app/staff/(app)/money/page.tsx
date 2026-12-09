@@ -1,9 +1,19 @@
 import { requireStaffPage } from "@/lib/staff/page-guard";
 import { MoneyView } from "@/components/staff/owner/MoneyView";
+import { OwnerMoney } from "@/components/staff/owner2/OwnerMoney";
+import { Preload } from "@/components/staff/Preload";
+import { preload } from "@/lib/staff/preload-server";
 
 export const dynamic = "force-dynamic";
 
-export default async function MoneyPage() {
+/** "כסף": one week at a time; ?full=1 opens the full money page (month, since the start, best sellers). */
+export default async function MoneyPage({ searchParams }: { searchParams: Promise<{ full?: string }> }) {
   await requireStaffPage("money");
-  return <MoneyView />;
+  if ((await searchParams).full) return <MoneyView />;
+  const data = await preload(["/api/staff/money?weeks=12", "/api/staff/closing", "/api/staff/supply"]);
+  return (
+    <Preload data={data}>
+      <OwnerMoney />
+    </Preload>
+  );
 }

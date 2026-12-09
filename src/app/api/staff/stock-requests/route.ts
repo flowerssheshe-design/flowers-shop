@@ -6,6 +6,7 @@ import { getServerSettings } from "@/lib/settings-server";
 import { currentBusinessWeek } from "@/lib/staff/week";
 import { fridayOfWeek } from "@/lib/staff/order-week";
 import { jsonError, notConfigured, serverError } from "@/lib/staff/ops/http";
+import { loadStallSplit } from "@/lib/staff/ops/stall-split-server";
 import { STOCK_REQUEST_STATUSES, missingRequestsTable, type StockRequest } from "@/lib/stock-requests";
 
 export const runtime = "nodejs";
@@ -23,19 +24,55 @@ export async function GET() {
   try {
     const settings = await getServerSettings();
     const friday = fridayOfWeek(currentBusinessWeek(settings).weekStart);
-    const { data, error } = await createAdminClient()
-      .from("stock_requests")
-      .select("*")
-      .or(`for_friday.gte.${friday},status.eq.open`)
-      .order("created_at", { ascending: false })
-      .limit(300);
+    // The stalls (what is left, who sells) load alongside the list.
+    const [{ data, error }, stalls] = await Promise.all([
+      createAdminClient()
+        .from("stock_requests")
+        .select("*")
+        .or(`for_friday.gte.${friday},status.eq.open`)
+        .order("created_at", { ascending: false })
+        .limit(300),
+      stallsNow(friday),
+    ]);
     if (error) {
       if (missingRequestsTable(error)) return NextResponse.json({ requests: [], missing: NEED_058 });
       return serverError(error, "stock-requests GET");
     }
-    return NextResponse.json({ requests: (data ?? []) as StockRequest[] });
+    return NextResponse.json({ requests: (data ?? []) as StockRequest[], stalls });
   } catch (e) {
     return serverError(e, "stock-requests GET");
+  }
+}
+
+/**
+ * For "לבקש בכל זאת" on Friday: what each stall still has free, and the
+ * seller to call there. Never fails the list.
+ */
+async function stallsNow(friday: string) {
+  try {
+    const admin = createAdminClient();
+    const [split, shifts] = await Promise.all([
+      loadStallSplit(admin),
+      admin
+        .from("shifts")
+        .select("stall_id, employees!shifts_employee_id_fkey(full_name, phone)")
+        .eq("work_date", friday)
+        .eq("shift_type", "stall")
+        .order("start_time", { ascending: true }),
+    ]);
+    const seller = new Map<string, { name: string; phone: string | null }>();
+    for (const s of (shifts.data ?? []) as unknown as { stall_id: string | null; employees: { full_name: string; phone: string | null } | null }[]) {
+      if (s.stall_id && s.employees && !seller.has(s.stall_id)) seller.set(s.stall_id, { name: s.employees.full_name, phone: s.employees.phone });
+    }
+    return split.stalls.map((st) => ({
+      id: st.id,
+      name: st.name,
+      seller: seller.get(st.id) ?? null,
+      left: Object.fromEntries(Array.from(split.split.entries()).map(([pid, ps]) => [pid, ps.stallFree[st.id] ?? 0])),
+    }));
+  } catch (e) {
+    console.error("stock-requests stalls:", e);
+    return [];
   }
 }
 

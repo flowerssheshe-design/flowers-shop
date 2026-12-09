@@ -45,10 +45,12 @@ export async function GET(req: Request) {
     const admin = createAdminClient();
     const settings = await getServerSettings();
     const current = currentBusinessWeek(settings, now);
-    await carryBudgetForward(admin, current.weekStart);
 
-    // The business started with its first order.
-    const firstRes = await admin.from("orders").select("created_at").order("created_at", { ascending: true }).limit(1);
+    // The business started with its first order. (Together with the budget carry: each trip is slow.)
+    const [, firstRes] = await Promise.all([
+      carryBudgetForward(admin, current.weekStart),
+      admin.from("orders").select("created_at").order("created_at", { ascending: true }).limit(1),
+    ]);
     if (firstRes.error) throw new Error(`orders: ${firstRes.error.message}`);
     const since = (firstRes.data?.[0] as { created_at?: string } | undefined)?.created_at ?? null;
     const firstOrderDate = since ? new Date(since).toLocaleDateString("en-CA", { timeZone: "Asia/Jerusalem" }) : null;
@@ -64,7 +66,7 @@ export async function GET(req: Request) {
     const to = weekWindow(current, settings).to;
     const starts = list.map((w) => w.weekStart);
 
-    const [orders, products, expenses, employees, shifts, snapshots, businessWeeks, supplierLines, budgets, ctx] = await Promise.all([
+    const [orders, products, expenses, employees, shifts, snapshots, businessWeeks, supplierLines, budgets, ctx, exRes] = await Promise.all([
       loadOrders(admin, from, to),
       loadProducts(admin),
       loadExpenses(admin),
@@ -75,9 +77,9 @@ export async function GET(req: Request) {
       loadSupplierLines(admin, starts),
       loadBudgets(admin, starts),
       loadPayContext(admin),
+      // ✗ pay parts from the payments page (migration 047; none before it).
+      admin.from("payroll_exclusions").select("week_start, employee_id, part").in("week_start", starts),
     ]);
-    // ✗ pay parts from the payments page (migration 047; none before it).
-    const exRes = await admin.from("payroll_exclusions").select("week_start, employee_id, part").in("week_start", starts);
     const exclusions = new Set(
       ((exRes.error ? [] : exRes.data ?? []) as { week_start: string; employee_id: string; part: string }[]).map((x) =>
         exclusionKey(String(x.week_start).slice(0, 10), String(x.employee_id), String(x.part)),

@@ -1,9 +1,22 @@
 import { requireStaffPage } from "@/lib/staff/page-guard";
+import { hasRole } from "@/lib/staff/access";
 import { StallsView } from "@/components/staff/ops/StallsView";
+import { OpsField } from "@/components/staff/ops2/OpsField";
+import { Preload } from "@/components/staff/Preload";
+import { preload } from "@/lib/staff/preload-server";
 
 export const dynamic = "force-dynamic";
 
-export default async function Page() {
+/** The ops manager's "שישי בשטח". The owner keeps stall management, or this one with ?as=ops. */
+export default async function Page({ searchParams }: { searchParams: Promise<{ as?: string }> }) {
   const { employee } = await requireStaffPage("stalls");
+  if (!hasRole(employee, "owner") || (await searchParams).as === "ops") {
+    const data = await preload(["/api/staff/closing", "/api/staff/supply"]);
+    return (
+      <Preload data={data}>
+        <OpsField />
+      </Preload>
+    );
+  }
   return <StallsView me={employee} />;
 }

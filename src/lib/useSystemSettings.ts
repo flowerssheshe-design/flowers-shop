@@ -104,6 +104,12 @@ export function useSystemSettings(): SystemSettings {
   const context = useContext(SystemSettingsContext);
   const [settings, setSettings] = useState<SystemSettings>(DEFAULTS);
 
+  // On staff pages the provider loads the settings only once a screen asks.
+  const want = context?.want;
+  useEffect(() => {
+    want?.();
+  }, [want]);
+
   // Fallback (no provider): self-fetch + live-update listeners.
   useEffect(() => {
     if (context) return;

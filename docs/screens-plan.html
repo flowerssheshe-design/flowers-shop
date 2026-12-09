@@ -1,0 +1,495 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>תכנון מסכים לצוות · לתת מהלב</title>
+<link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;700&family=Frank+Ruhl+Libre:wght@500;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: hsl(60 30% 97%); --fg: hsl(160 30% 12%); --muted: hsl(160 10% 35%);
+    --line: hsl(60 20% 86%); --card: #fff; --primary: hsl(158 64% 22%); --on-primary: hsl(60 30% 97%);
+    --soft: hsl(158 40% 92%); --cream: hsl(42 55% 92%); --gold: hsl(42 65% 52%); --gold-fg: hsl(42 80% 18%);
+    --warn-bg: hsl(30 90% 94%); --warn-fg: hsl(25 75% 30%); --ok-fg: hsl(150 60% 25%);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font-family: Heebo, system-ui, sans-serif; line-height: 1.55; }
+  h1, h2, h3 { font-family: "Frank Ruhl Libre", Heebo, serif; margin: 0; }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 32px 20px 64px; }
+  header.top { margin-bottom: 28px; }
+  header.top h1 { font-size: 34px; color: var(--primary); }
+  header.top p { color: var(--muted); max-width: 720px; margin: 6px 0 0; }
+  .rules { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; margin: 20px 0 8px; }
+  .rule { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; }
+  .rule b { display: block; color: var(--primary); margin-bottom: 2px; }
+  .rule span { color: var(--muted); font-size: 14px; }
+  nav.jump { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0 0; }
+  nav.jump a { text-decoration: none; color: var(--primary); background: var(--soft); padding: 6px 14px; border-radius: 999px; font-size: 14px; font-weight: 500; }
+  section.role { border-top: 1px solid var(--line); padding: 36px 0 8px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 28px; align-items: start; }
+  @media (max-width: 900px) { section.role { grid-template-columns: 1fr; } }
+  .role-info h2 { font-size: 28px; color: var(--primary); }
+  .role-info .who { color: var(--muted); margin: 2px 0 14px; }
+  .role-info h3 { font-size: 17px; margin: 16px 0 6px; }
+  .role-info ul { margin: 0; padding-inline-start: 20px; }
+  .role-info li { margin: 3px 0; }
+  .tabs-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+  .tab-chip { display: inline-flex; align-items: center; gap: 6px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 5px 10px; font-size: 14px; }
+  .tab-chip svg { width: 16px; height: 16px; color: var(--primary); }
+  .gone { color: var(--muted); font-size: 14px; margin-top: 10px; }
+  .phones { display: flex; gap: 18px; flex-wrap: wrap; justify-content: center; }
+  .phone-wrap { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+  .phone-cap { font-size: 13px; color: var(--muted); }
+  .phone { width: 300px; height: 600px; background: var(--bg); border: 8px solid #1d2b25; border-radius: 34px; overflow: hidden; display: flex; flex-direction: column; position: relative; }
+  .ph-head { padding: 14px 16px 10px; display: flex; justify-content: space-between; align-items: center; }
+  .ph-head .t { font-family: "Frank Ruhl Libre", serif; font-size: 19px; font-weight: 700; color: var(--primary); }
+  .ph-head .s { font-size: 12px; color: var(--muted); }
+  .ph-body { flex: 1; overflow: hidden; padding: 0 12px; display: flex; flex-direction: column; gap: 8px; }
+  .ph-nav { display: flex; border-top: 1px solid var(--line); background: var(--card); }
+  .ph-nav div { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 0 10px; font-size: 11px; color: var(--muted); }
+  .ph-nav div.on { color: var(--primary); font-weight: 700; }
+  .ph-nav svg { width: 20px; height: 20px; }
+  .c { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px; font-size: 13px; }
+  .c.hero { border: 1.5px solid var(--primary); }
+  .c .k { font-size: 11px; color: var(--muted); }
+  .c .big { font-size: 17px; font-weight: 700; margin: 1px 0 4px; }
+  .c p { margin: 0; }
+  .btn { display: block; text-align: center; background: var(--primary); color: var(--on-primary); border-radius: 11px; padding: 9px 0; font-weight: 700; font-size: 14px; margin-top: 8px; }
+  .btn.ghost { background: transparent; color: var(--primary); border: 1px solid var(--primary); }
+  .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 7px 2px; border-bottom: 1px solid var(--line); font-size: 13px; }
+  .row:last-child { border-bottom: 0; }
+  .row .m { color: var(--muted); font-size: 12px; }
+  .ok { color: var(--ok-fg); }
+  .pill { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: var(--soft); color: var(--primary); font-weight: 500; white-space: nowrap; }
+  .pill.warn { background: var(--warn-bg); color: var(--warn-fg); }
+  .pill.gold { background: var(--cream); color: var(--gold-fg); }
+  .days { display: flex; gap: 4px; }
+  .days span { flex: 1; text-align: center; font-size: 12px; padding: 5px 0; border-radius: 8px; color: var(--muted); }
+  .days span.done { color: var(--ok-fg); }
+  .days span.now { background: var(--primary); color: var(--on-primary); font-weight: 700; }
+  .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .tile { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px 10px; text-align: center; }
+  .tile .n { font-weight: 700; font-size: 14px; }
+  .tile .p { color: var(--primary); font-size: 18px; font-weight: 700; }
+  .strip { background: var(--cream); color: var(--gold-fg); border-radius: 12px; padding: 8px 12px; font-size: 13px; display: flex; justify-content: space-between; align-items: center; }
+  .undo { position: absolute; inset-inline: 12px; bottom: 66px; background: var(--fg); color: var(--bg); border-radius: 12px; padding: 9px 12px; font-size: 13px; display: flex; justify-content: space-between; }
+  .undo b { color: var(--gold); }
+  .step { display: flex; gap: 8px; align-items: center; font-size: 12px; color: var(--muted); }
+  .step i { width: 22px; height: 22px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-style: normal; font-weight: 700; background: var(--line); color: var(--fg); }
+  .step.on i { background: var(--primary); color: var(--on-primary); }
+  .step.on { color: var(--fg); font-weight: 500; }
+  .qty { display: flex; align-items: center; gap: 8px; }
+  .qty span.b { width: 26px; height: 26px; border-radius: 8px; border: 1px solid var(--line); display: inline-flex; align-items: center; justify-content: center; font-weight: 700; }
+  .qty span.v { min-width: 22px; text-align: center; font-weight: 700; }
+  .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .stat { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 9px 11px; }
+  .stat .k { font-size: 11px; color: var(--muted); }
+  .stat .v { font-size: 20px; font-weight: 700; }
+  .stat.alert { border-color: var(--gold); background: var(--cream); }
+  .combo { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 18px 20px; margin-top: 36px; }
+  .combo h2 { font-size: 24px; color: var(--primary); margin-bottom: 6px; }
+  .icon-sm { width: 15px; height: 15px; vertical-align: -3px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <h1>איך נראה האזור של כל עובד</h1>
+  <p>הצעה לתכנון מחדש של האתר לצוות. כל אחד רואה רק את מה שהוא עושה, ובזמן שהוא עושה את זה. זו תמונה של הכיוון, עוד לא קוד.</p>
+  <div class="rules">
+    <div class="rule"><b>מסך הבית = מה לעשות עכשיו</b><span>כרטיס גדול אחד עם המשימה של היום וכפתור אחד. לא רשימה של כל מה שקיים.</span></div>
+    <div class="rule"><b>עד 4 לשוניות למטה</b><span>כמו אפליקציה בטלפון. בלי תפריט צד, בלי דפים בתוך דפים.</span></div>
+    <div class="rule"><b>מה שלא רלוונטי היום מוסתר</b><span>חלוקה לדוכנים מופיעה בחמישי, סגירה בשישי. בשאר הימים זה שורה קטנה של "מתי".</span></div>
+    <div class="rule"><b>הגדרות במקום אחד</b><span>דברים שמגדירים פעם אחת (דוכנים, ציוד, תקציב) יוצאים מהעבודה השוטפת.</span></div>
+  </div>
+  <nav class="jump">
+    <a href="#seller">מוכר בדוכן</a><a href="#driver">נהג</a><a href="#courier">שליח</a><a href="#ops">מנהל תפעול</a><a href="#cm">אחראי הזמנות</a><a href="#owner">בעלים</a><a href="#combo">מי שיש לו כמה תפקידים</a>
+  </nav>
+</header>
+
+<!-- Seller -->
+<section class="role" id="decisions-2026-12-08b">
+  <div class="role-info">
+    <h2>החלטות מההדגמה (2026-12-08)</h2>
+    <p>ההדגמה עם ההערות: https://claude.ai/artifact/YVR94T2DtVrKQRus4YVcjF</p>
+    <ul>
+      <li><b>כללי:</b> בלי שורות הסבר וכותרות משנה במסכים. ביטול מופיע בדיוק במקום של הכפתור שהוא מבטל (אחרי "נאסף" הכפתור נהיה "ביטול").</li>
+      <li><b>מוכר:</b> אין שעת סגירה: "סגור דוכן" מתי שהמוכר מחליט, מכפתור במסך המכירה. במכירה: היסטוריה של כל המכירות, עם ביטול בכל שורה. בחלון המכירה: כמה, שינוי מחיר לזר, ותשלום. הלשוניות מכירה/הזמנות למעלה, מתחת לכותרת.</li>
+      <li><b>מנהל תפעול, מסך הבית:</b> במקום כרטיס המשימה: מבט מהיר על מי עובד השבוע, כמה עולה, וכמה נשאר מהתקציב. כפתורי חיוג לבעלים ולשותף.</li>
+      <li><b>הזמנה מהספק:</b> לא אצל מנהל התפעול (החלטת הבעלים, 2026-12-08). הוא רק עובד עם מה שננעל: מה הגיע וחלוקה לדוכנים.</li>
+      <li><b>שיבוץ:</b> קובע שכר לכל משבצת לפי התקציב שהבעלים נתן. שכר שהבעלים קבע מופיע כקבוע ואי אפשר לשנות.</li>
+      <li><b>חלוקה לדוכנים:</b> חייבת להיות נוחה מאוד לשינוי: זר אחד בכל פעם, פלוס ומינוס לכל דוכן, "נשארו לחלק", ו"כמו שבוע שעבר".</li>
+      <li><b>שישי בשטח:</b> אפשר לשנות את החלוקה גם אחרי שהנהג אסף את המלאי. הנהג מקבל את השינוי.</li>
+      <li><b>צוות:</b> מנהל התפעול יוצר ומוחק עובדים. בלי קישור "הגדרות".</li>
+      <li><b>סגירת שישי:</b> אישור לכל דוכן, עם אפשרות לתקן מה שהמוכר רשם (נמכרו, מזומן, ביט/פייבוקס, נשארו).</li>
+      <li><b>בעלים ושותף:</b> שניהם רואים בדיוק אותו דבר. שלוש לשוניות: עכשיו, כסף, עוד.</li>
+      <li><b>עכשיו, באמצע השבוע:</b> אין אישורים. ההזמנה לספק נקבעת לפי ההגדרה של כל זר (למטה), רק הבעלים והשותף משנים, והיא ננעלת ונשלחת לבד בשלישי 23:00 (שליחה אוטומטית לספק צריכה את הוואטסאפ; עד אז מישהו לוחץ "העתק לוואטסאפ"). תקציב השכר: הבעלים קובע, וברירת המחדל כמו בשבוע שעבר. ומתחת, מספרי השבוע.</li>
+      <li><b>הכול ניתן לשינוי, תמיד:</b> כל מספר (הזמנה לספק, מה הגיע, חלוקה, מכירות, סגירה, שכר) אפשר לשנות במהלך השבוע וגם אחרי, כדי שהרישום יתאים למה שקרה בפועל. כל שבוע קודם נשאר פתוח לעריכה.</li>
+      <li><b>איך נקבעת ההזמנה מהספק (החלטת הבעלים, 2026-12-08):</b> לכל זר בנפרד בוחרים אחת משתיים: <b>כמות קבועה X</b>, או <b>האתר ועוד X</b> (מה שהוזמן באתר ועוד X לדוכנים). מה שהוזמן באתר הוא תמיד המינימום: אם באתר הוזמן יותר מ-X, ההזמנה עולה לבד. ההגדרה עוברת לשבוע הבא כשהשבוע נסגר להיסטוריה ונפתח חדש, עד שמשנים. ננעלת לבד בשלישי 23:00, ואפשר לשנות גם אחרי שננעלה. הכמות הסופית היא מה שהנהג ומנהל התפעול עובדים איתו.</li>
+      <li><b>מסך ההזמנה מהספק:</b> לפני שליחה: לכל זר מתג "קבוע / אתר +" ומספר גדול עם פלוס ומינוס, ומתחתיו שבוע שעבר, כמה נמכר וכמה באתר; סה"כ למעלה; הערה לספק; "העתק לוואטסאפ". אחרי: טבלה הוזמן / הגיע / עלות (עלות רק לבעלים ולשותף), וכמה שולם לספק. ורשימת הזמנות קודמות עם "עריכה".</li>
+      <li><b>ברירות מחדל:</b> תקציב, שכר וכל ערך שהבעלים קובע נשאר כמו בשבוע שעבר עד שהוא משנה אותו.</li>
+      <li><b>שליטה מלאה בלי עומס:</b> בלשונית "עוד" יש חיפוש לכל דבר (הזמנה, לקוח, עובד, זר), תחומים מקובצים, ו"לעבוד כמו" כל תפקיד, עם אותן פעולות שלו.</li>
+      <li><b>עכשיו, בשישי:</b> מצב כל הדוכנים: האם הנהג אסף ופיזר, האם הדוכן פתוח, כמה נמכר וכמה כסף נכנס.</li>
+      <li><b>כסף:</b> הכנסות לפי שבוע, הוצאות, רווח נקי, ואיפה הכסף נמצא (מזומן אצל מי, ביט ופייבוקס).</li>
+      <li><b>עוד:</b> זרים ומחירים, לקוחות, שיווק, צוות ושכר, סיכומי שבוע, הגדרות, ו"לראות כמו".</li>
+    </ul>
+  </div>
+</section>
+
+<section class="role" id="all-roles">
+  <div class="role-info">
+    <h2>לכל העובדים</h2>
+    <ul>
+      <li>אין לשונית "אני". במקומה יש אייקון של אדם בפינה העליונה, והוא פותח את האזור האישי: המשמרת הבאה, מה שולם, החלפת קוד (החלטת הבעלים, 2026-12-08).</li>
+      <li>למעלה תמיד כפתור חיוג למי שאחראי על העובד (החלטת הבעלים, 2026-12-08): נהג ושליח למנהל התפעול; מנהל התפעול ואחראי ההזמנות לבעלים. מוכר בדוכן גם למנהל התפעול.</li>
+      <li>למי מחייגים (החלטת הבעלים, 2026-12-08, שלב 1): אין שיבוץ שבועי למנהל תפעול, אז מוכר, נהג ושליח רואים כפתור חיוג לכל מי שמסומן "מנהל תפעול". מנהל התפעול ואחראי ההזמנות רואים כפתור לכל מי שמסומן "מנהל ראשי", כלומר לבעלים וגם לשותף.</li>
+      <li>החלטות בזמן הבנייה (2026-12-08, שלבים 2–8, לבדיקת הבעלים):
+        <ul>
+          <li>הספירה של המוכר בסגירה היא מה שנשאר. מה שנשאר בסוף היום נרשם כ"נתרם" בסגירת שישי. מנהל התפעול יכול לתקן את המספרים לפני "אשר", וחסר או עודף של 3 זרים ומעלה צריך הסבר.</li>
+          <li>מנהל התפעול מוסיף ומוחק מוכרים, נהגים, שליחים ואחראי הזמנות, כמו בטופס "עובד חדש" שבלוח. הוא לא נוגע בבעלים או במנהלי תפעול, ולא בשכר.</li>
+          <li>"הזמנה מהספק" נשארת רק אצל הבעלים. "קבוע X" או "אתר + X" לכל זר משתמשים בהגדרה שכבר קיימת לכל זר, ועוברים משבוע לשבוע. אחרי הנעילה רושמים מה הגיע ומחיר לזר. מה שהגיע השבוע עובר דרך מסך הנהג, כדי שהמלאי בדוכנים יישאר נכון.</li>
+          <li>אחראי ההזמנות יכול לערוך הזמנה פתוחה: כמויות, שישי, איסוף או משלוח, טלפון, ברכה והערה. זר שכבר היה בהזמנה שומר על המחיר שהלקוח קיבל. זר חדש נכנס במחיר של היום. זרים שמורים חוזרים למלאי ונלקחים שוב.</li>
+          <li>אחראי ההזמנות יכול גם ליצור הזמנה חדשה ללקוח קיים או בלי חשבון. מחפשים לקוח קיים לפי שם או טלפון מתוך הזמנות קודמות. המחירים נקבעים בשרת לפי מחיר הזר.</li>
+          <li>בקשות "לבקש בכל זאת": התשובה "יש" מסמנת את הבקשה כ"אושר". "זר אחר" ו"שבוע הבא" מסמנות אותה כ"הוצע".</li>
+          <li>אצל הבעלים, "עכשיו" ו"כסף" הם המסכים החדשים. הלוח המלא של השבוע נפתח מ"עוד" ("השבוע עכשיו, כל הפירוט"), ופירוט הכסף המלא נפתח מקישור בתחתית "כסף". "לעבוד כמו" פותח את המסך של כל תפקיד.</li>
+          <li>מיגרציה 061 קטנה יותר: אין בה עמודות החזר כסף, כי הן כבר קיימות ממיגרציה 050, ואין בה הגדרת ספק לכל זר, כי היא כבר קיימת.</li>
+        </ul>
+      </li>
+      <li>אין "אחראי דוכנים": מנהל התפעול רושם העברות וסוגר את שישי. אם יתברר בשטח שצריך, הבעלים יבקש להוסיף (החלטת הבעלים, 2026-12-08). בקוד כבר יש משבצת כזו משלב 4, והיא תוסר כשנבנה את המסכים.</li>
+    </ul>
+  </div>
+</section>
+
+<section class="role" id="seller">
+  <div class="role-info">
+    <h2>מוכר בדוכן</h2>
+    <p class="who">עובד רק בשישי. צריך למכור מהר, בלי לחשוב ובלי לספור.</p>
+    <div class="tabs-row">
+      <span class="tab-chip"><svg class="lucide" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 11-1 9"/><path d="m19 11-4-7"/><path d="M2 11h20"/><path d="m3.5 11 1.6 7.4a2 2 0 0 0 2 1.6h9.8a2 2 0 0 0 2-1.6l1.7-7.4"/><path d="M4.5 15.5h15"/><path d="m5 11 4-7"/><path d="m9 11 1 9"/></svg>מכירה</span>
+      <span class="tab-chip"><svg class="lucide" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 16 2 2 4-4"/><path d="M21 10V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l2-1.14"/><path d="m7.5 4.27 9 5.15"/><polyline points="3.29 7 12 12 20.71 7"/><line x1="12" x2="12" y1="22" y2="12"/></svg>להכנה</span>
+      <span class="tab-chip"><svg class="lucide" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/></svg>אני</span>
+    </div>
+    <h3>פתיחת דוכן (ראשון בשישי)</h3>
+    <ul>
+      <li>כשנכנסים בשישי, המסך הראשון: כמה זרים מכל סוג הגיעו לדוכן. סופרים, מאשרים, ורק אז נפתחת המכירה. (החלטת הבעלים, 2026-12-08)</li>
+    </ul>
+    <h3>מכירה</h3>
+    <ul>
+      <li>אריחים גדולים: תמונה קטנה, שם הזר ומחיר. בלי מספרי מלאי.</li>
+      <li>לחיצה על זר פותחת: כמה, מחיר (או "מחיר אחר" להנחה), ואז מזומן / ביט / פייבוקס.</li>
+      <li>אחרי כל מכירה: פס "נרשם · ביטול". אפשר לרשום כמה מכירות ברצף.</li>
+      <li>למעלה פס קטן: "2 הזמנות מהאתר להכין". לחיצה עוברת ל"להכנה".</li>
+    </ul>
+    <h3>הזמנות (לשונית נפרדת, עם שתי לשוניות פנימיות: "משלוח" ו"איסוף")</h3>
+    <ul>
+      <li>כל הזמנה מראה את הפרטים: שם, מה הוזמן, הערות, כרטיס ברכה (ואת הנוסח), ושיטת התשלום. מזומן משלמים במקום, וביט שולם מראש.</li>
+      <li><b>איסוף:</b> כפתור "נאסף", עם ביטול.</li>
+      <li><b>משלוח:</b> כפתור "נמסר לשליח", עם ביטול.</li>
+      <li>בלי שלב "הכנתי" ובלי תוויות מצב. (החלטת הבעלים, 2026-12-08)</li>
+    </ul>
+    <h3>סגירת דוכן (סוף שישי)</h3>
+    <ul>
+      <li>המוכר סופר כמה זרים נשארו וכמה מזומן יש, ומאשר. המערכת משווה למכירות שנרשמו.</li>
+    </ul>
+    <h3>אני</h3>
+    <ul>
+      <li>המשמרת הבאה, מה שולם לי, החלפת קוד. בשאר השבוע זה מה שהמוכר רואה כשהוא נכנס.</li>
+    </ul>
+  </div>
+  <div class="phones">
+    <div class="phone-wrap">
+      <div class="phone">
+        <div class="ph-head"><div><div class="t">דוכן מרכז</div><div class="s">שישי · נסגר ב-14:00</div></div><span class="pill">מכירה</span></div>
+        <div class="ph-body">
+          <div class="strip"><span>2 הזמנות מהאתר להכין</span><svg class="lucide icon-sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></div>
+          <div class="tiles">
+            <div class="tile"><div class="n">זר שבת קלאסי</div><div class="p">₪50</div></div>
+            <div class="tile"><div class="n">זר לבן</div><div class="p">₪60</div></div>
+            <div class="tile"><div class="n">טוליפים</div><div class="p">₪45</div></div>
+            <div class="tile"><div class="n">זר עונתי</div><div class="p">₪40</div></div>
+            <div class="tile"><div class="n">זר גדול</div><div class="p">₪90</div></div>
+            <div class="tile"><div class="n">ורדים</div><div class="p">₪55</div></div>
+          </div>
+        </div>
+        <div class="undo"><span>נרשם: זר לבן · ₪60 · ביט</span><b>ביטול</b></div>
+        <div class="ph-nav"><div class="on"><svg class="lucide" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 11-1 9"/><path d="m19 11-4-7"/><path d="M2 11h20"/><path d="m3.5 11 1.6 7.4a2 2 0 0 0 2 1.6h9.8a2 2 0 0 0 2-1.6l1.7-7.4"/><path d="M4.5 15.5h15"/><path d="m5 11 4-7"/><path d="m9 11 1 9"/></svg>מכירה</div><div><svg class="lucide" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 16 2 2 4-4"/><path d="M21 10V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l2-1.14"/><path d="m7.5 4.27 9 5.15"/><polyline points="3.29 7 12 12 20.71 7"/><line x1="12" x2="12" y1="22" y2="12"/></svg>להכנה</div><div><svg class="lucide" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/></svg>אני</div></div>
+      </div>
+      <span class="phone-cap">שישי, באמצע מכירה</span>
+    </div>
+  </div>
+</section>
+
+<!-- Driver -->
+<section class="role" id="driver">
+  <div class="role-info">
+    <h2>נהג / איסוף מהספק</h2>
+    <p class="who">בשישי בבוקר: אוסף מהספק ומפזר לדוכנים.</p>
+    <div class="tabs-row">
+      <span class="tab-chip"><svg class="lucide" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2"/><path d="M15 18H9"/><path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.624l-3.48-4.35A1 1 0 0 0 17.52 8H14"/><circle cx="17" cy="18" r="2"/><circle cx="7" cy="18" r="2"/></svg>היום</span>
+      <span class="tab-chip"><svg class="lucide" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/></svg>אני</span>
+    </div>
+    <h3>היום, שלושה שלבים לפי הסדר (החלטות הבעלים, 2026-12-08)</h3>
+    <ul>
+      <li><b>1. מה הגיע:</b> לכל זר כמה הוזמן, ופלוס ומינוס לכמה שהגיע. כפתור "סיימתי לבדוק". הנהג בודק, וגם מנהל התפעול יכול לבדוק או לתקן מהמסך שלו.</li>
+      <li><b>2. פיזור:</b> כל הדוכנים ברשימה, בלי סדר קבוע. בכל כרטיס: כמה להוריד מכל זר, וטלפון של המוכר (לחיצה מחייגת). כפתור "הורדתי". דוכן שסומן נהיה ירוק ויורד למטה.</li>
+      <li><b>3. סוף היום, החזרה:</b> הנהג אוסף מכל דוכן את הציוד ואת המוכר. כפתור "אספתי" לכל דוכן.</li>
+      <li>פס התקדמות למעלה: "2 מתוך 4 דוכנים".</li>
+      <li>למעלה תמיד כפתור חיוג למנהל התפעול (ראו "לכל העובדים").</li>
+    </ul>
+  </div>
+  <div class="phones">
+    <div class="phone-wrap">
+      <div class="phone">
+        <div class="ph-head"><div><div class="t">שישי בבוקר</div><div class="s">2 מתוך 4 דוכנים</div></div></div>
+        <div class="ph-body">
+          <div class="step"><i>✓</i>מה הגיע מהספק</div>
+          <div class="step on"><i>2</i>פריקה בדוכנים</div>
+          <div class="c hero">
+            <div class="k">הבא בתור</div>
+            <div class="big">דוכן מרכז</div>
+            <div class="row"><span>זר שבת קלאסי</span><b>12</b></div>
+            <div class="row"><span>זר לבן</span><b>8</b></div>
+            <div class="row"><span>טוליפים <span class="pill gold">3 שמורים</span></span><b>10</b></div>
+            <span class="btn">הורדתי</span>
+          </div>
+          <div class="c"><div class="row"><span>דוכן צפון</span><span class="m">אחר כך</span></div></div>
+          <div class="c"><div class="row"><span class="ok">דוכן שוק · הורד</span><svg class="lucide icon-sm ok" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></div><div class="row"><span class="ok">דוכן תחנה · הורד</span><svg class="lucide icon-sm ok" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></div></div>
+        </div>
+        <div class="ph-nav"><div class="on"><svg class="lucide" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2"/><path d="M15 18H9"/><path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.624l-3.48-4.35A1 1 0 0 0 17.52 8H14"/><circle cx="17" cy="18" r="2"/><circle cx="7" cy="18" r="2"/></svg>היום</div><div><svg class="lucide" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/></svg>אני</div></div>
+      </div>
+      <span class="phone-cap">שלב 2: פריקה</span>
+    </div>
+  </div>
+</section>
+
+<!-- Courier -->
+<section class="role" id="courier">
+  <div class="role-info">
+    <h2>שליח</h2>
+    <p class="who">בשישי: אוסף מהדוכן ומוסר ללקוח.</p>
+    <div class="tabs-row">
+      <span class="tab-chip"><svg class="lucide" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18.5" cy="17.5" r="3.5"/><circle cx="5.5" cy="17.5" r="3.5"/><circle cx="15" cy="5" r="1"/><path d="M12 17.5V14l-3-3 4-3 2 3h2"/></svg>משלוחים</span>
+      <span class="tab-chip"><svg class="lucide" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/></svg>אני</span>
+    </div>
+    <h3>משלוחים (החלטות הבעלים, 2026-12-08)</h3>
+    <ul>
+      <li>בדרך כלל יש שליח אחד, אבל כל משלוח מראה מאיזה דוכן לאסוף, כך שאפשר לאסוף מכמה דוכנים.</li>
+      <li>הדוכן מופיע בבולט בראש כל כרטיס, עם כפתור חיוג למוכר שבדוכן (החלטת הבעלים, 2026-12-08). בכרטיס הדוכן רואים את המשלוחים המוכנים עם סימון ליד כל אחד. השליח מסמן אילו לקח ולוחץ "לקחתי (2)", והם עוברים ל"אצלי". גם כשהמוכר מסמן "נמסר לשליח" המשלוח עובר ל"אצלי". (החלטת הבעלים, 2026-12-08)</li>
+      <li>בכל כרטיס: שם, כתובת (לחיצה פותחת ניווט), טלפון של הלקוח (לחיצה מחייגת), מה הוזמן והערות.</li>
+      <li>אין גבייה: כל משלוח משולם מראש, אז אין שדה תשלום.</li>
+      <li>כפתור "מסרתי". אם הלקוח לא עונה, השליח מתקשר בעצמו, ואין כפתור מיוחד לזה.</li>
+    </ul>
+  </div>
+  <div class="phones">
+    <div class="phone-wrap">
+      <div class="phone">
+        <div class="ph-head"><div><div class="t">משלוחים</div><div class="s">3 נשארו · 2 נמסרו</div></div></div>
+        <div class="ph-body">
+          <div class="c hero">
+            <div class="k">עד 12:00 · לאסוף מדוכן מרכז</div>
+            <div class="big">רחל לוי</div>
+            <p>הדקל 14, ירוחם · זר לבן</p>
+            <div style="display:flex;gap:6px"><span class="btn ghost" style="flex:1">התקשרות</span><span class="btn ghost" style="flex:1">ניווט</span></div>
+            <span class="btn">נמסר</span>
+          </div>
+          <div class="c"><div class="row"><span>משה כהן · הגפן 3</span><span class="m">עד 12:30</span></div><div class="row"><span>שרה אזולאי · התמר 8</span><span class="m">עד 13:00</span></div></div>
+          <div class="c" style="opacity:.6"><div class="row"><span>נמסרו: 2</span><svg class="lucide icon-sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></div></div>
+        </div>
+        <div class="ph-nav"><div class="on"><svg class="lucide" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18.5" cy="17.5" r="3.5"/><circle cx="5.5" cy="17.5" r="3.5"/><circle cx="15" cy="5" r="1"/><path d="M12 17.5V14l-3-3 4-3 2 3h2"/></svg>משלוחים</div><div><svg class="lucide" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/></svg>אני</div></div>
+      </div>
+      <span class="phone-cap">שישי</span>
+    </div>
+  </div>
+</section>
+
+<!-- Ops manager -->
+<section class="role" id="ops">
+  <div class="role-info">
+    <h2>מנהל תפעול</h2>
+    <p class="who">כל יום משהו אחר. היום יש לו 10 מסכים ודף דוכנים אחד ארוך שיש בו הכול.</p>
+    <div class="tabs-row">
+      <span class="tab-chip"><svg class="lucide" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/><path d="M8 14h.01"/><path d="M12 14h.01"/><path d="M16 14h.01"/><path d="M8 18h.01"/><path d="M12 18h.01"/><path d="M16 18h.01"/></svg>השבוע</span>
+      <span class="tab-chip"><svg class="lucide" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m2 7 4.41-4.41A2 2 0 0 1 7.83 2h8.34a2 2 0 0 1 1.42.59L22 7"/><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><path d="M15 22v-4a2 2 0 0 0-2-2h-2a2 2 0 0 0-2 2v4"/><path d="M2 7h20"/><path d="M22 7v3a2 2 0 0 1-2 2a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 16 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 12 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 8 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 4 12a2 2 0 0 1-2-2V7"/></svg>שישי בשטח</span>
+      <span class="tab-chip"><svg class="lucide" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>צוות</span>
+      <span class="tab-chip"><svg class="lucide" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/></svg>אני</span>
+    </div>
+    <h3>השבוע (מסך הבית)</h3>
+    <ul>
+      <li>משימות שבועיות: שיבוץ עובדים וחלוקה לדוכנים. ההזמנה מהספק כבר לא אצלו (עודכן 2026-12-08).</li>
+      <li>מסך הבית הוא שילוב: כרטיס גדול עם המשימה של היום ועד מתי, ומתחתיו שלוש המשימות של השבוע עם מצב (בוצע / היום / מחכה). בדומה ל-Connecteam ול-Deputy.</li>
+      <li>הכפתור פותח מסך מלא של המשימה הזו בלבד, וחוזר הביתה כשסיימת.</li>
+    </ul>
+    <h3>שישי בשטח (החלטות הבעלים, 2026-12-08)</h3>
+    <ul>
+      <li>כרטיס לכל דוכן: מי המוכר (לחיצה מחייגת), האם הנהג הוריד, כמה נמכר וכמה נשאר.</li>
+      <li>"רישום העברה" בין דוכנים.</li>
+    </ul>
+    <h3>צוות</h3>
+    <ul>
+      <li>העובדים, והשיבוץ של השבוע. מי השליח, מי הנהג, מי מוכר באיזה דוכן.</li>
+      <li>מנהל התפעול יכול להוסיף עובד חדש: שם, טלפון, תפקיד וקוד כניסה. את השכר קובע הבעלים (החלטת הבעלים, 2026-12-08).</li>
+    </ul>
+    <h3>הרשימה לספק</h3>
+    <ul>
+      <li>לא אצל מנהל התפעול. הבעלים והשותף קובעים, והיא ננעלת לבד בשלישי 23:00 (עודכן 2026-12-08).</li>
+    </ul>
+    <p class="gone">יוצא מהעבודה השוטפת, לתוך "צוות ← הגדרות": הוספת דוכן, ציוד לדוכנים, תקציב שכר. "מלאי" ו"איסוף מהספק" נבלעים בתוך המשימות.</p>
+  </div>
+  <div class="phones">
+    <div class="phone-wrap">
+      <div class="phone">
+        <div class="ph-head"><div><div class="t">השבוע</div><div class="s">שישי 12.12</div></div></div>
+        <div class="ph-body">
+          <div class="days"><span class="done">א</span><span class="done">ב</span><span class="now">ג</span><span>ד</span><span>ה</span><span>ו</span></div>
+          <div class="c hero">
+            <div class="k">היום, שלישי · עד 23:00</div>
+            <div class="big">לשלוח רשימה לספק</div>
+            <p class="m" style="color:var(--muted)">המערכת כבר חישבה. נשאר לבדוק, לתקן ולשלוח.</p>
+            <span class="btn">פתיחת הרשימה</span>
+          </div>
+          <div class="c">
+            <div class="row"><span><svg class="lucide icon-sm ok" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg> שיבוץ לשישי</span><span class="m">ראשון</span></div>
+            <div class="row"><span><svg class="lucide icon-sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg> חלוקה לדוכנים</span><span class="m">חמישי</span></div>
+            <div class="row"><span><svg class="lucide icon-sm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg> שטח וסגירה</span><span class="m">שישי</span></div>
+          </div>
+          <div class="c"><div class="row"><span>הזמנות מהאתר לשישי</span><b>34</b></div></div>
+        </div>
+        <div class="ph-nav"><div class="on"><svg class="lucide" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/><path d="M8 14h.01"/><path d="M12 14h.01"/><path d="M16 14h.01"/><path d="M8 18h.01"/><path d="M12 18h.01"/><path d="M16 18h.01"/></svg>השבוע</div><div><svg class="lucide" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m2 7 4.41-4.41A2 2 0 0 1 7.83 2h8.34a2 2 0 0 1 1.42.59L22 7"/><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><path d="M15 22v-4a2 2 0 0 0-2-2h-2a2 2 0 0 0-2 2v4"/><path d="M2 7h20"/><path d="M22 7v3a2 2 0 0 1-2 2a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 16 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 12 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 8 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 4 12a2 2 0 0 1-2-2V7"/></svg>שישי בשטח</div><div><svg class="lucide" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>צוות</div><div><svg class="lucide" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/></svg>אני</div></div>
+      </div>
+      <span class="phone-cap">שלישי</span>
+    </div>
+    <div class="phone-wrap">
+      <div class="phone">
+        <div class="ph-head"><div><div class="t">שישי בשטח</div><div class="s">11:20</div></div></div>
+        <div class="ph-body">
+          <div class="c"><div class="row"><b>דוכן מרכז</b><span class="pill">נמכרו 41</span></div><div class="row"><span class="m">יוסי, דנה</span><span class="pill warn">ורדים נגמרו</span></div></div>
+          <div class="c"><div class="row"><b>דוכן צפון</b><span class="pill">נמכרו 18</span></div><div class="row"><span class="m">אבי</span><span class="m">הכול בסדר</span></div></div>
+          <div class="c"><div class="row"><b>דוכן שוק</b><span class="pill gold">הנהג עוד לא הוריד</span></div></div>
+          <span class="btn ghost">רישום העברה בין דוכנים</span>
+          <span class="btn">סגירת שישי</span>
+        </div>
+        <div class="ph-nav"><div><svg class="lucide" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/><path d="M8 14h.01"/><path d="M12 14h.01"/><path d="M16 14h.01"/><path d="M8 18h.01"/><path d="M12 18h.01"/><path d="M16 18h.01"/></svg>השבוע</div><div class="on"><svg class="lucide" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m2 7 4.41-4.41A2 2 0 0 1 7.83 2h8.34a2 2 0 0 1 1.42.59L22 7"/><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><path d="M15 22v-4a2 2 0 0 0-2-2h-2a2 2 0 0 0-2 2v4"/><path d="M2 7h20"/><path d="M22 7v3a2 2 0 0 1-2 2a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 16 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 12 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 8 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 4 12a2 2 0 0 1-2-2V7"/></svg>שישי בשטח</div><div><svg class="lucide" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>צוות</div><div><svg class="lucide" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/></svg>אני</div></div>
+      </div>
+      <span class="phone-cap">שישי</span>
+    </div>
+  </div>
+</section>
+
+<!-- Customer manager -->
+<section class="role" id="cm">
+  <div class="role-info">
+    <h2>אחראי הזמנות ולקוחות</h2>
+    <p class="who">הזמנות מהאתר, תשלומים, לקוחות בוואטסאפ, והקישור האישי. היום זה מפוזר על 5 מסכים.</p>
+    <div class="tabs-row">
+      <span class="tab-chip"><svg class="lucide" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>מחכה לי</span>
+      <span class="tab-chip"><svg class="lucide" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M12 11h4"/><path d="M12 16h4"/><path d="M8 11h.01"/><path d="M8 16h.01"/></svg>הזמנות</span>
+      <span class="tab-chip"><svg class="lucide" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg>וואטסאפ</span>
+      <span class="tab-chip"><svg class="lucide" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/></svg>אני</span>
+    </div>
+    <h3>החלטות הבעלים (2026-12-08, סבב שני)</h3>
+    <ul>
+      <li><b>עדכון (סבב שלישי, גובר על מה שלמטה):</b> אין לשוניות. מסך אחד: רשימה של כל ההזמנות, עם חיפוש (שם, טלפון, זר). למעלה בחירת שבוע עם חיצים (נפרדת מהסינון), ולידה כפתור "סינון" שפותח חלון: מצב (צריך אישור, מאושר, בקשות, להחזיר, בוטל), משלוח/איסוף, ודוכן. כשסינון פעיל הכפתור נצבע כהה, בלי תגיות מתחת. בכל הזמנה: אשר, ערוך, בטל. וכפתור "+ הזמנה חדשה": בוחרים "לקוח קיים" (חיפוש לפי שם או טלפון, וההזמנה נכנסת לחשבון שלו) או "בלי חשבון" (שם וטלפון בלבד). אחרי הזמנה באתר הלקוח לוחץ על כפתור וואטסאפ שנשלח לטלפון של אחראי ההזמנות עם הפרטים וצילום התשלום (קיים היום: <code>order_approval_phone</code> ב-OrderConfirmation), והוא מאשר מהרשימה.</li>
+      <li><b>לשוניות:</b> "לטיפול" ו"הזמנות" (השם "מחכה לי" לא היה ברור). כפתור חיוג לבעלים.</li>
+      <li><b>הזמנה חדשה מהאתר:</b> נכנסת לבד. הוא רק מאשר שהתשלום הגיע.</li>
+      <li><b>אישור תשלום:</b> הכסף נכנס לחשבון של הבעלים, ולכן הלקוח שולח צילום מסך של ההעברה. אחראי ההזמנות מאשר לפי הצילום: "שולם" / "לא הגיע". הבעלים משווה פעם בשבוע מול החשבון.</li>
+      <li><b>שינויים:</b> יכול לשנות זר, כמות ושישי, כתובת ופרטים, לבטל, ולהוסיף הזמנה בעצמו (למשל מוואטסאפ או מטלפון).</li>
+      <li><b>ביטול והחזר:</b> ביטול מסמן "להחזיר ₪X" והזר חוזר למלאי. הבעלים מחזיר מהחשבון שלו, ואז מסמנים "הוחזר".</li>
+      <li><b>שישי:</b> בקשות "לבקש בכל זאת": רואה כמה נשאר בכל דוכן, יכול לחייג למוכר, ועונה "יש" / "זר אחר" / "שבוע הבא". וגם אישור תשלום של הזמנות שנכנסו בשישי.</li>
+    </ul>
+    <h3>מחכה לי (מסך הבית) — נוסח קודם</h3>
+    <ul>
+      <li>רשימה של מה שהוא צריך לטפל בו עכשיו, כל שורה עם מספר (החלטת הבעלים, 2026-12-08): הזמנות חדשות, תשלומים לאישור, רשימת המתנה, הודעות שלא נענו.</li>
+      <li>"הודעות שלא נענו" ולשונית "וואטסאפ" נכנסות רק בשלב הבא, אחרי שהוואטסאפ יעבוד.</li>
+      <li>כשהכול נקי: "אין כלום שמחכה לך" ומספר ההזמנות לשישי.</li>
+    </ul>
+    <h3>הזמנות</h3>
+    <ul>
+      <li>לפי שישי. חיפוש לפי שם או טלפון. כל הזמנה: תשלום, הכנה, משלוח, והשיחה בוואטסאפ שלה.</li>
+    </ul>
+    <h3>אני</h3>
+    <ul>
+      <li>הקישור האישי (שיתוף והעתקה), כמה הזמנות הגיעו דרכו, והתשלום.</li>
+    </ul>
+    <p class="gone">שיווק (נתונים, קישורים, התראות ובאנר) רק אצל הבעלים (החלטת הבעלים, 2026-12-08). לאחראי ההזמנות נשאר רק הקישור האישי שלו, ב"אני".</p>
+  </div>
+  <div class="phones">
+    <div class="phone-wrap">
+      <div class="phone">
+        <div class="ph-head"><div><div class="t">מחכה לי</div><div class="s">שלישי</div></div></div>
+        <div class="ph-body">
+          <div class="stats">
+            <div class="stat alert"><div class="k">תשלומים לאישור</div><div class="v">4</div></div>
+            <div class="stat alert"><div class="k">הודעות שלא נענו</div><div class="v">2</div></div>
+            <div class="stat"><div class="k">בקשות "בכל זאת"</div><div class="v">1</div></div>
+            <div class="stat"><div class="k">הזמנות לשישי</div><div class="v">34</div></div>
+          </div>
+          <div class="c">
+            <div class="k">תשלום לאישור · ביט</div>
+            <div class="row"><span>מירב אוחיון · 2 זרים</span><b>₪110</b></div>
+            <div style="display:flex;gap:6px"><span class="btn" style="flex:1">התקבל</span><span class="btn ghost" style="flex:1">לשאול בוואטסאפ</span></div>
+          </div>
+          <div class="c"><div class="row"><span>דוד ביטון · 1 זר</span><b>₪50</b></div><div class="row"><span>חנה פרץ · 3 זרים</span><b>₪150</b></div></div>
+        </div>
+        <div class="ph-nav"><div class="on"><svg class="lucide" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>מחכה לי</div><div><svg class="lucide" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M12 11h4"/><path d="M12 16h4"/><path d="M8 11h.01"/><path d="M8 16h.01"/></svg>הזמנות</div><div><svg class="lucide" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg>וואטסאפ</div><div><svg class="lucide" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/></svg>אני</div></div>
+      </div>
+      <span class="phone-cap">מסך הבית</span>
+    </div>
+  </div>
+</section>
+
+<!-- Owner -->
+<section class="role" id="owner">
+  <div class="role-info">
+    <h2>בעלים</h2>
+    <p class="who">רואה הכול, אבל לא צריך לעבור על הכול. היום יש 20 מסכים בתפריט.</p>
+    <div class="tabs-row">
+      <span class="tab-chip"><svg class="lucide" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/></svg>עכשיו</span>
+      <span class="tab-chip"><svg class="lucide" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-2 2Zm0 0a2 2 0 0 1-2-2v-9c0-1.1.9-2 2-2h2"/><path d="M18 14h-8"/><path d="M15 18h-5"/><path d="M10 6h8v4h-8V6Z"/></svg>סיכום</span>
+      <span class="tab-chip"><svg class="lucide" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/></svg>כסף</span>
+      <span class="tab-chip"><svg class="lucide" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 12h18"/><path d="M12 3v18"/></svg>הכול</span>
+    </div>
+    <h3>עכשיו (מסך הבית)</h3>
+    <ul>
+      <li>ארבעה חלקים, לפי הסדר (החלטת הבעלים, 2026-12-08): מה מחכה להחלטה שלך, השבוע במספרים, מצב הצוות, ובשישי גם שישי בשטח.</li>
+      <li>"לראות כמו עובד": הבעלים יכול לפתוח את המסך בדיוק כמו שמוכר או נהג רואה אותו (החלטת הבעלים).</li>
+      <li>הלשוניות של הבעלים עוד פתוחות: נקבע אותן כשנעבור על המסכים חזותית.</li>
+    </ul>
+    <h3>סיכום</h3>
+    <ul><li>סיכום השבוע שכבר בנינו, עם "אישור השבוע".</li></ul>
+    <h3>כסף</h3>
+    <ul><li>מסך אחד עם שלושה חלקים: הכנסות ורווח, הוצאות, שכר.</li></ul>
+    <h3>הכול</h3>
+    <ul><li>רשת של כל השאר, מסודרת לפי נושא: זרים ומחירים, מלאי, לקוחות, שיווק, צוות, הגדרות. ובנוסף "לראות כמו..." כדי לפתוח את המסך של כל תפקיד.</li></ul>
+  </div>
+  <div class="phones">
+    <div class="phone-wrap">
+      <div class="phone">
+        <div class="ph-head"><div><div class="t">עכשיו</div><div class="s">ראשון 14.12</div></div></div>
+        <div class="ph-body">
+          <div class="c hero">
+            <div class="k">מחכה לך</div>
+            <div class="big">לאשר את סיכום השבוע</div>
+            <p style="color:var(--muted)">שישי 12.12 · מכירות ₪8,420</p>
+            <span class="btn">פתיחת הסיכום</span>
+          </div>
+          <div class="c"><div class="row"><span>שכר לתשלום</span><b>3 עובדים</b></div><div class="row"><span>בקשות מעובדים</span><b>1</b></div></div>
+          <div class="stats">
+            <div class="stat"><div class="k">הזמנות לשישי הבא</div><div class="v">12</div></div>
+            <div class="stat"><div class="k">רשימה לספק</div><div class="v" style="font-size:15px">שלישי</div></div>
+          </div>
+        </div>
+        <div class="ph-nav"><div class="on"><svg class="lucide" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/></svg>עכשיו</div><div><svg class="lucide" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-2 2Zm0 0a2 2 0 0 1-2-2v-9c0-1.1.9-2 2-2h2"/><path d="M18 14h-8"/><path d="M15 18h-5"/><path d="M10 6h8v4h-8V6Z"/></svg>סיכום</div><div><svg class="lucide" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/></svg>כסף</div><div><svg class="lucide" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 12h18"/><path d="M12 3v18"/></svg>הכול</div></div>
+      </div>
+      <span class="phone-cap">מסך הבית</span>
+    </div>
+  </div>
+</section>
+
+<div class="combo" id="combo">
+  <h2>מי שיש לו כמה תפקידים</h2>
+  <p>למשל מנהל תפעול שגם מוכר בשישי, או אחראי הזמנות שגם שליח. מסך הבית מחבר את הכול לרשימה אחת לפי הזמן ("עכשיו: למכור בדוכן מרכז", "אחר כך: סגירת שישי"). בלשוניות למטה מופיעות עד 4: של התפקיד הראשי, ועוד לשונית אחת לכל עבודה נוספת. "אני" תמיד בסוף.</p>
+</div>
+
+</div>
+</body>
+</html>

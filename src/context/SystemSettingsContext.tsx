@@ -1,11 +1,14 @@
 "use client";
 
-import { createContext, useContext, useEffect, useState, ReactNode, useCallback } from "react";
+import { createContext, useContext, useEffect, useRef, useState, ReactNode, useCallback } from "react";
+import { usePathname } from "next/navigation";
 import { SystemSettings, DEFAULTS } from "@/lib/useSystemSettings.types";
 
 interface SystemSettingsContextType {
   settings: SystemSettings;
   refresh: () => Promise<void>;
+  /** Asks for the settings. On staff pages they load only once a screen asks. */
+  want: () => void;
 }
 
 export const SystemSettingsContext = createContext<SystemSettingsContextType | undefined>(undefined);
@@ -19,9 +22,20 @@ export function broadcastSystemSettingsUpdate() {
   localStorage.setItem(SETTINGS_REFRESH_STORAGE_KEY, Date.now().toString());
 }
 
+/** Staff pages use few of the site settings: no fetch there until a screen asks for them. */
+function isStaffPath(pathname: string | null): boolean {
+  return !!pathname && (pathname === "/staff" || pathname.startsWith("/staff/"));
+}
+
 export function SystemSettingsProvider({ children }: { children: ReactNode }) {
   const [settings, setSettings] = useState<SystemSettings>(DEFAULTS);
   const [isLoading, setIsLoading] = useState(true);
+  const staff = isStaffPath(usePathname());
+  const [asked, setAsked] = useState(false);
+  const active = !staff || asked;
+  const activeRef = useRef(active);
+  activeRef.current = active;
+  const want = useCallback(() => setAsked(true), []);
 
   const fetchSettings = useCallback(async () => {
     try {
@@ -70,13 +84,17 @@ export function SystemSettingsProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const refresh = useCallback(async () => {
+    if (!activeRef.current) return;
     setIsLoading(true);
     await fetchSettings();
   }, [fetchSettings]);
 
+  const loaded = useRef(false);
   useEffect(() => {
+    if (!active || loaded.current) return;
+    loaded.current = true;
     fetchSettings();
-  }, [fetchSettings]);
+  }, [active, fetchSettings]);
 
   useEffect(() => {
     function handleCustomEvent() {
@@ -99,7 +117,7 @@ export function SystemSettingsProvider({ children }: { children: ReactNode }) {
   }, [refresh]);
 
   return (
-    <SystemSettingsContext.Provider value={{ settings, refresh }}>
+    <SystemSettingsContext.Provider value={{ settings, refresh, want }}>
       {children}
     </SystemSettingsContext.Provider>
   );

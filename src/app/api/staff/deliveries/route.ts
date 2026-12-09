@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { notAfterWeek } from "@/lib/staff/order-week";
+import { addDays } from "@/lib/staff/week";
 import { requireStaff } from "@/lib/staff/guard";
 import { weekOrdersRange } from "@/lib/staff/work/ranges";
 import { deliveriesAccess } from "@/lib/staff/work/deliveries-server";
@@ -58,12 +59,33 @@ export async function GET() {
       return jsonError("לא הצלחנו לטעון את המשלוחים. נסו לרענן.", 500);
     }
 
-    // Where the courier picks up each delivery's bouquets (the delivery-point stall).
-    const { data: stallRows } = await admin.from("stalls").select("id, name, location");
-    const stallsById = new Map((stallRows ?? []).map((s) => [String(s.id), { name: String(s.name), location: (s.location as string | null) ?? null }]));
+    // Where the courier picks up each delivery's bouquets (the delivery-point stall), and its seller's phone.
+    const friday = addDays(week.weekStart, 5);
+    const [{ data: stallRows }, { data: shiftRows }] = await Promise.all([
+      admin.from("stalls").select("id, name, location"),
+      admin
+        .from("shifts")
+        .select("stall_id, start_time, employees!shifts_employee_id_fkey(full_name, phone)")
+        .eq("work_date", friday)
+        .eq("shift_type", "stall")
+        .order("start_time", { ascending: true }),
+    ]);
+    const sellerBy = new Map<string, { name: string; phone: string | null }>();
+    for (const r of (shiftRows ?? []) as unknown as { stall_id: string | null; employees: { full_name: string; phone: string | null } | null }[]) {
+      if (r.stall_id && r.employees && !sellerBy.has(String(r.stall_id))) {
+        sellerBy.set(String(r.stall_id), { name: r.employees.full_name, phone: r.employees.phone });
+      }
+    }
+    const stallsById = new Map(
+      (stallRows ?? []).map((s) => [
+        String(s.id),
+        { id: String(s.id), name: String(s.name), location: (s.location as string | null) ?? null, seller: sellerBy.get(String(s.id)) ?? null },
+      ]),
+    );
     const withSource = <T extends Record<string, unknown>>(o: T) => ({
       ...o,
       take_from: o.pickup_stall_id ? stallsById.get(String(o.pickup_stall_id)) ?? null : null,
+      with_courier: Boolean(o.courier_took_at),
     });
 
     const pending = (pendingRes.data ?? []).map((o) => ({
@@ -73,6 +95,8 @@ export async function GET() {
     return NextResponse.json({
       ...base,
       allowed: true,
+      // Before migration 061 there is no "with the courier": every delivery counts as in hand.
+      handoffReady: (pendingRes.data ?? []).every((o) => "courier_took_at" in (o as Record<string, unknown>)),
       pending,
       delivered: (doneRes.data ?? []).map((o) => withSource(o as Record<string, unknown>)),
     });

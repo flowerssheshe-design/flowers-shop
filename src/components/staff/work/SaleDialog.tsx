@@ -64,7 +64,7 @@ export function SaleDialog({
     if (!product || !canSell) return;
     setSaving(method);
     try {
-      const res = await api<{ order: { id: string }; duplicate?: boolean }>("/api/staff/stall/sale", {
+      const res = await api<{ order: { id: string } }>("/api/staff/stall/sale", {
         method: "POST",
         json: {
           stall_id: stallId,
@@ -72,7 +72,6 @@ export function SaleDialog({
           items: [{ product_id: product.id, qty, unit_price: unitPrice }],
         },
       });
-      if (res.duplicate) toast({ title: W.saleAlreadySaved, variant: "success" });
       onSold({ orderId: String(res.order.id), text: `${product.title} × ${qty} · ${formatILS(total)}` });
       onClose();
     } catch (e) {

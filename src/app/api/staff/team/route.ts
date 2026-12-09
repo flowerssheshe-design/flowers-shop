@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireStaff } from "@/lib/staff/guard";
+import { forgetStaffSessions } from "@/lib/staff/session";
 import { canManageTeam } from "@/lib/staff/access";
 import { normalizePhone } from "@/lib/staff/phone";
 import { hashPin } from "@/lib/staff/pin";
@@ -72,6 +73,8 @@ export async function GET() {
 export async function POST(req: Request) {
   const guard = await requireStaff("team");
   if (!guard.ok) return guard.response;
+  // The employee may change: staff sessions read them fresh (see session.ts).
+  forgetStaffSessions();
   const nc = notConfigured();
   if (nc) return nc;
   const body = await parseBody(req, EmployeeCreateSchema);

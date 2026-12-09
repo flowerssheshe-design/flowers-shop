@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Bike, CalendarDays, ClipboardCheck, PackageOpen, Store, UserPlus, Users } from "lucide-react";
+import { Bike, CalendarDays, PackageOpen, Store, UserPlus, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -274,104 +274,6 @@ export function CourierCard({ f, meId }: { f: FridayState; meId: string }) {
               ))}
             </div>
           )}
-        </FormSheet>
-      )}
-    </section>
-  );
-}
-
-/**
- * "אחראי דוכנים" for Friday: one person for all the stalls (transfers, the
- * closing page, collecting the cash). Default: the ops manager.
- */
-export function StallsLeadCard({ f, meId }: { f: FridayState; meId: string }) {
-  const [open, setOpen] = React.useState(false);
-  const [pick, setPick] = React.useState<string>("");
-  const [saving, setSaving] = React.useState(false);
-  const { toast } = useToast();
-  if (!f.data) return null;
-  const data = f.data;
-  const lead = data.stallsLeadId ? f.names.get(data.stallsLeadId) : null;
-  const opsManagers = data.employees.filter((e) => e.is_active && (e.role === "ops_manager" || (e.roles ?? []).includes("ops_manager")));
-  const fallback = opsManagers.length ? opsManagers.map((e) => e.full_name).join(" / ") : "מנהל התפעול";
-  const candidates = data.employees.filter((e) => e.is_active);
-
-  async function save() {
-    setSaving(true);
-    try {
-      await opsFetch("/api/staff/schedule/stalls-lead", { method: "PUT", body: { week: data.weekStart, employee_id: pick || null } });
-      f.patch((d) => ({ ...d, stallsLeadId: pick || null }));
-      toast({ title: "אחראי הדוכנים נקבע", variant: "success" });
-      setOpen(false);
-      f.reload();
-    } catch (e) {
-      toast({ title: e instanceof Error ? e.message : T.saveError, variant: "error" });
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <section className="rounded-lg border bg-background p-4">
-      <div className="flex items-start justify-between gap-2">
-        <div className="flex items-start gap-2">
-          <ClipboardCheck className="mt-0.5 h-5 w-5 text-primary" aria-hidden="true" />
-          <div>
-            <h3 className="font-semibold">אחראי דוכנים</h3>
-            <p className="text-xs text-muted-foreground">אחד לכל הדוכנים: העברות, אוסף מזומן וסוגר את שישי.</p>
-            <p className="mt-2 text-base font-medium">{lead ?? `${fallback} (ברירת מחדל)`}</p>
-          </div>
-        </div>
-        <Button
-          variant="outline"
-          size="sm"
-          className="h-9"
-          onClick={() => {
-            setPick(data.stallsLeadId ?? "");
-            setOpen(true);
-          }}
-        >
-          <UserPlus className="h-4 w-4" aria-hidden="true" />
-          החלפה
-        </Button>
-      </div>
-
-      {open && (
-        <FormSheet
-          open
-          onOpenChange={(o) => !o && !saving && setOpen(false)}
-          title="מי אחראי הדוכנים בשישי?"
-          footer={
-            <>
-              <Button variant="outline" className="h-11 sm:h-10" onClick={() => setOpen(false)} disabled={saving}>
-                {T.cancel}
-              </Button>
-              <Button className="h-11 sm:h-10" onClick={save} disabled={saving}>
-                {saving ? T.saving : T.save}
-              </Button>
-            </>
-          }
-        >
-          <div className="space-y-2" role="radiogroup" aria-label="אחראי דוכנים">
-            {[{ id: "", full_name: `${fallback} (ברירת מחדל)` } as Pick<TeamMember, "id" | "full_name">, ...candidates].map((e) => (
-              <label
-                key={e.id || "default"}
-                className={cn("flex min-h-12 cursor-pointer items-center gap-3 rounded-md border px-3 py-2", pick === e.id && "border-primary bg-primary/5")}
-              >
-                <input
-                  type="radio"
-                  name="stalls-lead"
-                  className="h-4 w-4 accent-[hsl(var(--primary))]"
-                  checked={pick === e.id}
-                  onChange={() => setPick(e.id)}
-                />
-                <span>
-                  {e.full_name}
-                  {e.id === meId && " (אני)"}
-                </span>
-              </label>
-            ))}
-          </div>
         </FormSheet>
       )}
     </section>

@@ -5,8 +5,6 @@ import {
   allocateTaken,
   buildStallOrderItems,
   computeSaleTotal,
-  DUPLICATE_SALE_SECONDS,
-  findDuplicateSale,
   qtyByProduct,
 } from "@/lib/staff/work/sales";
 import { runWithRollback, StepError, type Step } from "@/lib/staff/work/rollback";
@@ -22,14 +20,6 @@ import {
   stallTakeUpTo,
   workContext,
 } from "@/lib/staff/work/server";
-
-type RecentSale = {
-  id: string;
-  created_at: string;
-  items: { productId: string; qty: number; price: number }[] | null;
-  payment_method: string | null;
-  status: string | null;
-};
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -54,8 +44,8 @@ const Body = z.object({
  * Records a stall sale and saves a completed 'stall' order with the actual
  * prices. Never refused for stock: it takes what the stall's list has (atomic,
  * never below zero) and the rest counts as sold beyond the list.
- * An identical sale from the same seller a few seconds earlier is a double tap:
- * the earlier one is returned instead of saving it twice.
+ * Every sale counts, also the same sale again right after (sellers often
+ * record a few sales in a row once the customers are gone).
  * If any step fails, everything already applied is undone.
  */
 export async function POST(req: Request) {
@@ -87,21 +77,6 @@ export async function POST(req: Request) {
     const total = computeSaleTotal(lines);
     let orderId: string | null = null;
     let order: unknown = null;
-
-    // A double tap (or a retry after a slow network) sends the same sale twice:
-    // the same seller, stall, method and flowers within a few seconds.
-    const since = new Date(now.getTime() - DUPLICATE_SALE_SECONDS * 1000).toISOString();
-    const { data: recent } = await admin
-      .from("orders")
-      .select("id, created_at, items, total_amount, payment_method, status, sold_by")
-      .eq("order_type", "stall")
-      .eq("stall_id", stall.id)
-      .eq("sold_by", me.id)
-      .gte("created_at", since)
-      .order("created_at", { ascending: false })
-      .limit(5);
-    const dup = findDuplicateSale((recent ?? []) as RecentSale[], payment_method, items, now);
-    if (dup) return NextResponse.json({ order: dup, duplicate: true }, { status: 200 });
 
     // The stall never blocks a sale: take what the lists say is there, and
     // whatever is beyond that is recorded quietly as "beyond the list".

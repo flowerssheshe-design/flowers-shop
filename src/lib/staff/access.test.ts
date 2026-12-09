@@ -32,19 +32,20 @@ describe("staff menu topics", () => {
   it("a courier lands on deliveries; the customer manager on the website orders", () => {
     expect(homeHref({ role: "worker", work_types: ["courier"] })).toBe("/staff/deliveries");
     expect(homeHref({ role: "customer_manager", work_types: [] })).toBe("/staff/orders");
-    expect(topicsOf({ role: "customer_manager", work_types: [] })).toEqual(["orders", "marketing"]);
+    expect(topicsOf({ role: "customer_manager", work_types: [] })).toEqual(["orders"]);
   });
 
   it("the old marketing role counts as the customer manager until migration 057", () => {
     const old: StaffIdentity = { role: "marketing", roles: ["marketing"], work_types: [] };
     expect(homeHref(old)).toBe("/staff/orders");
-    expect(allowedSections(old).map((s) => s.key)).toEqual(expect.arrayContaining(["orders", "marketing_whatsapp"]));
+    expect(allowedSections(old).map((s) => s.key)).toContain("orders");
   });
 
   it("the customer manager sees no money, pay, supplier, stock or stalls", () => {
     const cm: StaffIdentity = { role: "customer_manager", roles: ["customer_manager"], work_types: [] };
     const keys = allowedSections(cm).map((s) => s.key);
-    for (const k of ["money", "payroll", "supplier", "inventory", "stalls", "closing", "customers", "settings"]) expect(keys).not.toContain(k);
+    // Marketing is the owners' only (owner's decision 2026-12-08).
+    for (const k of ["money", "payroll", "supplier", "inventory", "stalls", "closing", "customers", "settings", "marketing", "marketing_whatsapp"]) expect(keys).not.toContain(k);
   });
 });
 
@@ -53,21 +54,19 @@ describe("responsibilities and work types are separate", () => {
     const both: StaffIdentity = { role: "ops_manager", roles: ["ops_manager", "customer_manager"], work_types: [] };
     const keys = allowedSections(both).map((s) => s.key);
     expect(keys).toContain("schedule");
-    expect(keys).toContain("marketing_whatsapp");
+    expect(keys).toContain("orders");
     expect(keys).not.toContain("money");
   });
 
   it("a customer manager who also sells at the stall gets the stall, orders and my area", () => {
     const m: StaffIdentity = { role: "customer_manager", roles: ["customer_manager"], work_types: ["stall_seller"] };
     const keys = allowedSections(m).map((s) => s.key);
-    expect(keys).toEqual(expect.arrayContaining(["stall", "me", "marketing", "orders"]));
+    expect(keys).toEqual(expect.arrayContaining(["stall", "me", "orders"]));
   });
 
-  it("a seller who is this week's stalls lead closes Friday", () => {
+  it("only the ops manager (and the owner) closes Friday", () => {
     const seller: StaffIdentity = { role: "worker", work_types: ["stall_seller"] };
     expect(allowedSections(seller).map((s) => s.key)).not.toContain("closing");
-    expect(allowedSections({ ...seller, stalls_lead: true }).map((s) => s.key)).toContain("closing");
-    // The ops manager is the stalls lead by default.
     expect(allowedSections({ role: "ops_manager", work_types: [] }).map((s) => s.key)).toContain("closing");
   });
 });

@@ -83,8 +83,6 @@ export type ScheduleData = {
   employees: TeamMember[];
   stalls: Stall[];
   courierId: string | null;
-  /** Friday's "אחראי דוכנים"; null = the ops manager (the default). */
-  stallsLeadId?: string | null;
 };
 
 export type OrderItem = {

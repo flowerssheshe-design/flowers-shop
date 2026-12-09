@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { invalidateServerSettings } from "@/lib/settings-server";
 import { requireStaff } from "@/lib/staff/guard";
 
 export const runtime = "nodejs";
@@ -46,5 +47,6 @@ export async function PUT(req: Request) {
     console.error("banner save error:", error);
     return NextResponse.json({ error: "השמירה נכשלה. נסו שוב." }, { status: 500 });
   }
+  invalidateServerSettings();
   return NextResponse.json({ ok: true, text });
 }

@@ -1,16 +1,16 @@
-import { StaffPageHeader } from "@/components/staff/StaffShell";
 import { StallView } from "@/components/staff/work/StallView";
 import { requireStaffPage } from "@/lib/staff/page-guard";
-import { W } from "@/lib/staff/work/labels";
+import { Preload } from "@/components/staff/Preload";
+import { preload } from "@/lib/staff/preload-server";
 
 export const dynamic = "force-dynamic";
 
 export default async function StallPage() {
   const { employee } = await requireStaffPage("stall");
+  const data = await preload(["/api/staff/stall"]);
   return (
-    <>
-      <StaffPageHeader refresh={false} title={W.stallTitle} description={W.stallDesc} />
+    <Preload data={data}>
       <StallView meId={employee.id} />
-    </>
+    </Preload>
   );
 }

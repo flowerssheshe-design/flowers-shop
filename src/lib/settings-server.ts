@@ -50,16 +50,46 @@ export function mergeSettings(rows: { key: string; value: unknown }[] | null | u
  */
 export async function getServerSettings(): Promise<ServerSettings> {
   if (!SUPABASE_CONFIGURED) return { ...DEFAULTS };
+  // Tests mock the DB per case, so they always read fresh.
+  if (process.env.NODE_ENV === "test") return { ...(await readServerSettings()) };
+  const now = Date.now();
+  if (!memo || now - memo.at > SETTINGS_TTL_MS) {
+    const entry = { at: now, value: readServerSettings() };
+    memo = entry;
+    // A failed read (DEFAULTS) is not kept: the next call tries again.
+    void entry.value.then((s) => {
+      if (s === FAILED && memo === entry) memo = null;
+    });
+  }
+  return { ...(await memo.value) };
+}
+
+/**
+ * One page or API call asks for the settings several times (the session, the
+ * week close, the store mode…), each a full trip to the database. They share
+ * one read for a few seconds instead. Saving settings calls
+ * invalidateServerSettings(), so this server never shows old values after a save.
+ */
+const SETTINGS_TTL_MS = 5_000;
+let memo: { at: number; value: Promise<ServerSettings> } | null = null;
+const FAILED: ServerSettings = { ...DEFAULTS };
+
+/** Call after writing system_settings. */
+export function invalidateServerSettings(): void {
+  memo = null;
+}
+
+async function readServerSettings(): Promise<ServerSettings> {
   try {
     const admin = createAdminClient();
     const { data, error } = await admin.from("system_settings").select("key, value");
     if (error) {
       console.error("getServerSettings error:", error);
-      return { ...DEFAULTS };
+      return FAILED;
     }
     return mergeSettings(data as { key: string; value: unknown }[] | null);
   } catch (e) {
     console.error("getServerSettings exception:", e);
-    return { ...DEFAULTS };
+    return FAILED;
   }
 }

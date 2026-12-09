@@ -4,6 +4,7 @@
 
 import * as React from "react";
 import { useStaffRefresh } from "@/lib/staff/refresh";
+import { usePreloaded, useSkipFirstLoad } from "@/components/staff/Preload";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { AlertTriangle, ChevronLeft, ChevronRight, Inbox, Loader2, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -217,9 +218,12 @@ export function WeekPicker({
 
 /** Loads JSON from a staff API with loading / error state and a reload function. */
 export function useOpsData<R>(url: string | null, fetcher: (url: string) => Promise<R>) {
-  const [data, setData] = React.useState<R | null>(null);
+  // Starts from the data the page sent along, if any (no fetch at first).
+  const initial = usePreloaded<R>(url);
+  const skipFirst = useSkipFirstLoad(initial);
+  const [data, setData] = React.useState<R | null>(initial?.data ?? null);
   const [error, setError] = React.useState<string | null>(null);
-  const [loading, setLoading] = React.useState(true);
+  const [loading, setLoading] = React.useState(!initial);
   const fetcherRef = React.useRef(fetcher);
   fetcherRef.current = fetcher;
 
@@ -241,8 +245,9 @@ export function useOpsData<R>(url: string | null, fetcher: (url: string) => Prom
   }, [url]);
 
   React.useEffect(() => {
+    if (skipFirst(url) === "skip") return;
     void load();
-  }, [load]);
+  }, [load, skipFirst, url]);
 
   useStaffRefresh(load);
   return { data, setData, error, loading, reload: load };

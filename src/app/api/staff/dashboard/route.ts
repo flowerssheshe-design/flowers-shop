@@ -4,6 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { requireStaff } from "@/lib/staff/guard";
 import { getServerSettings } from "@/lib/settings-server";
 import { getStoreModeInfo } from "@/lib/storeMode";
+import { currentBusinessWeek } from "@/lib/staff/week";
 import { buildDashboard, weekWindow, type DashboardInput } from "@/lib/staff/owner/week-math";
 import { runWeekClose } from "@/lib/staff/owner/week-close-store";
 import { autoMarkSupplierOrderIfDue } from "@/lib/staff/owner/supplier-server";
@@ -36,41 +37,56 @@ export async function GET() {
 
   const now = new Date();
 
-  // Close any past week that is still open (idempotent, never blocks the page).
-  let weekClose: { closed: string[]; errors: number } = { closed: [], errors: 0 };
-  try {
-    const r = await runWeekClose(now);
-    await autoMarkSupplierOrderIfDue(createAdminClient(), now);
-    weekClose = { closed: r.closed, errors: r.errors.length };
-    if (r.errors.length) console.error("[staff/dashboard] week close errors:", r.errors);
-  } catch (e) {
-    console.error("[staff/dashboard] week close failed:", e);
-    weekClose.errors = 1;
-  }
-
   try {
     const admin = createAdminClient();
-    const [settings, modeInfo] = await Promise.all([getServerSettings(), getStoreModeInfo(now)]);
-    const week = modeInfo.week;
+    // Each database trip is a few hundred ms, so everything that does not wait
+    // on something else goes out together, in two rounds instead of a dozen.
+    const settings = await getServerSettings();
+    const week = currentBusinessWeek(settings, now);
     const win = weekWindow(week, settings);
-    await ensureBusinessWeek(admin, week.weekStart, week.supplierOrderAt);
-    await carryBudgetForward(admin, week.weekStart);
 
-    const [orders, products, expenses, employees, shifts, stalls, stallStock, lines, bw, budgets, ctx] = await Promise.all([
-      loadOrders(admin, win.from, win.to),
-      loadProducts(admin),
-      loadExpenses(admin),
-      loadEmployees(admin),
-      loadShifts(admin, week.weekStart, week.weekEnd),
-      loadStalls(admin),
-      loadStallStock(admin),
+    // Close any past week that is still open (idempotent, never blocks the page).
+    const housekeeping = Promise.all([
+      runWeekClose(now).catch((e) => {
+        console.error("[staff/dashboard] week close failed:", e);
+        return null;
+      }),
+      autoMarkSupplierOrderIfDue(admin, now),
+    ]);
+    const loadWeekData = () =>
+      Promise.all([
+        loadOrders(admin, win.from, win.to),
+        loadProducts(admin),
+        loadExpenses(admin),
+        loadEmployees(admin),
+        loadShifts(admin, week.weekStart, week.weekEnd),
+        loadStalls(admin),
+        loadStallStock(admin),
+        loadPayContext(admin),
+        // ✗ pay parts from the payments page (migration 047; none before it).
+        admin.from("payroll_exclusions").select("week_start, employee_id, part").eq("week_start", week.weekStart),
+      ]);
+    const [[closeRes], , , firstLoad] = await Promise.all([
+      housekeeping,
+      ensureBusinessWeek(admin, week.weekStart, week.supplierOrderAt),
+      carryBudgetForward(admin, week.weekStart),
+      loadWeekData(),
+    ]);
+    const weekClose = closeRes
+      ? { closed: closeRes.closed, errors: closeRes.errors.length }
+      : { closed: [] as string[], errors: 1 };
+    if (closeRes?.errors.length) console.error("[staff/dashboard] week close errors:", closeRes.errors);
+    // A week was just closed (once a week): read again what the close changed.
+    const [orders, products, expenses, employees, shifts, stalls, stallStock, ctx, exRes] =
+      weekClose.closed.length > 0 ? await loadWeekData() : firstLoad;
+
+    // What the supplier order, the new week's row and the budget carry may have just written.
+    const [modeInfo, lines, bw, budgets] = await Promise.all([
+      getStoreModeInfo(now),
       loadSupplierLines(admin, [week.weekStart]),
       loadBusinessWeeks(admin, [week.weekStart]),
       loadBudgets(admin, [week.weekStart]),
-      loadPayContext(admin),
     ]);
-    // ✗ pay parts from the payments page (migration 047; none before it).
-    const exRes = await admin.from("payroll_exclusions").select("week_start, employee_id, part").eq("week_start", week.weekStart);
     const exclusions = new Set(
       ((exRes.error ? [] : exRes.data ?? []) as { week_start: string; employee_id: string; part: string }[]).map((x) =>
         exclusionKey(String(x.week_start).slice(0, 10), String(x.employee_id), String(x.part)),
@@ -79,7 +95,7 @@ export async function GET() {
 
     // ctx (pay history + one-off pay entries) goes to every payroll calculation.
     const dashboardInput: DashboardInput = {
-      week,
+      week: modeInfo.week,
       settings,
       now,
       orders,

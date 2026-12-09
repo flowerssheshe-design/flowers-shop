@@ -6,6 +6,7 @@ import { dayRange, weekOrdersRange } from "@/lib/staff/work/ranges";
 import { summarizeSales } from "@/lib/staff/work/sales";
 import { isStallManager } from "@/lib/staff/work/stall-access";
 import { canSellNow, jsonError, stallAccess, workContext } from "@/lib/staff/work/server";
+import { loadDrops } from "@/lib/staff/work/closing-server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -106,6 +107,44 @@ export async function GET(req: Request) {
       .gte("created_at", day.from)
       .lt("created_at", day.to)
       .order("created_at", { ascending: true });
+    // The seller's own counts today (migration 061), what the driver dropped here,
+    // and this stall's delivery orders (the courier takes them from here).
+    const [countsRes, drops, deliveryRes] = await Promise.all([
+      admin.from("stall_counts").select("kind, counts, cash_counted, created_at").eq("stall_id", stall.id).eq("work_date", today),
+      loadDrops(admin, today).catch(() => ({}) as Awaited<ReturnType<typeof loadDrops>>),
+      inOrderWeek(
+        admin,
+        admin
+          .from("orders")
+          .select("*")
+          .eq("pickup_stall_id", stall.id)
+          .in("status", ["approved", "completed"])
+          .eq("delivery_type", "delivery")
+          .neq("order_type", "stall")
+          .order("created_at", { ascending: true }),
+        weekRange,
+        week.weekStart,
+      ),
+    ]);
+    const counts: Record<string, unknown> = { open: null, close: null };
+    for (const c of countsRes.error ? [] : countsRes.data ?? []) counts[String(c.kind)] = c;
+    const deliveryOrders = (deliveryRes.error ? [] : deliveryRes.data ?? [])
+      .filter((o) => !isStallSaleOrder(o))
+      .map((o) => ({
+        id: o.id,
+        created_at: o.created_at,
+        customer_name: o.customer_name,
+        customer_phone: o.customer_phone,
+        items: o.items,
+        total_amount: o.total_amount,
+        payment_method: o.payment_method,
+        notes: o.notes,
+        greeting_note: o.greeting_note,
+        status: o.status,
+        with_courier: Boolean(o.courier_took_at) || o.status === "completed",
+        delivered: o.status === "completed",
+      }));
+
     const newOrders = freshRes.error
       ? []
       : (freshRes.data ?? [])
@@ -160,6 +199,10 @@ export async function GET(req: Request) {
       equipment: equipRes.data ?? [],
       checklists,
       newOrders,
+      counts,
+      countsReady: !countsRes.error,
+      dropped: drops[stall.id]?.qty ?? null,
+      deliveryOrders,
       // Orders picked up at this stall (older orders without a stall show at every stall).
       pickupOrders: (pickupRes.data ?? [])
         .filter((o) => !isStallSaleOrder(o))

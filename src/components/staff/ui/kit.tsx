@@ -1,0 +1,339 @@
+"use client";
+
+// The building blocks of the staff screens, copied from the demo boards
+// (docs/screens-plan.html, https://claude.ai/artifact/YVR94T2DtVrKQRus4YVcjF):
+// white cards with a sand border, full-width ink buttons, small status pills,
+// "− N +" steppers, a segmented toggle on a sand track, bottom sheets.
+// Sizes are the boards' (a 300px phone) scaled to a real 375px phone.
+
+import { useEffect, useRef, useState } from "react";
+import { X } from "lucide-react";
+import { cn } from "@/lib/utils";
+
+export const INK = "#1E2934";
+
+/** White card, sand border, radius 12. */
+export function Box({ className, children, ...rest }: React.HTMLAttributes<HTMLDivElement>) {
+  return (
+    <div className={cn("rounded-xl border border-border bg-card px-3.5 py-3 text-[15px]", className)} {...rest}>
+      {children}
+    </div>
+  );
+}
+
+/** A line inside a card: label on the right, value on the left, thin divider. */
+export function Line({ className, children, ...rest }: React.HTMLAttributes<HTMLDivElement>) {
+  return (
+    <div
+      className={cn("flex min-h-11 items-center justify-between gap-2 border-b border-[#ECE8DE] py-2 last:border-b-0", className)}
+      {...rest}
+    >
+      {children}
+    </div>
+  );
+}
+
+/** Small grey text. */
+export function Muted({ className, children }: { className?: string; children: React.ReactNode }) {
+  return <div className={cn("text-sm text-muted-foreground", className)}>{children}</div>;
+}
+
+type BtnProps = React.ButtonHTMLAttributes<HTMLButtonElement> & { tone?: "ink" | "outline" | "danger"; small?: boolean };
+
+/**
+ * Full-width dark button (radius 10); "outline" = white with an ink border.
+ * On a computer (lg) it takes its own width instead of a full bar.
+ */
+export function Btn({ tone = "ink", small, className, children, ...rest }: BtnProps) {
+  return (
+    <button
+      type="button"
+      className={cn(
+        "inline-flex items-center justify-center gap-1.5 rounded-[10px] font-medium transition disabled:opacity-50",
+        small ? "min-h-11 px-3 text-sm" : "min-h-12 w-full px-3 text-base lg:w-auto lg:min-w-40 lg:px-6",
+        tone === "ink" && "bg-[#1E2934] text-white hover:bg-[#1E2934]/90",
+        tone === "outline" && "border border-[#1E2934] bg-white text-[#1E2934] hover:bg-accent",
+        tone === "danger" && "bg-[#7A3A2A] text-white hover:bg-[#7A3A2A]/90",
+        className,
+      )}
+      {...rest}
+    >
+      {children}
+    </button>
+  );
+}
+
+export type PillTone = "ok" | "grey" | "warn" | "ink";
+
+/** Small rounded status chip. */
+export function Pill({ tone = "grey", className, children }: { tone?: PillTone; className?: string; children: React.ReactNode }) {
+  return (
+    <span
+      className={cn(
+        "inline-flex shrink-0 items-center whitespace-nowrap rounded-full px-2.5 py-0.5 text-[13px]",
+        tone === "ok" && "bg-[#E1EDE3] text-[#2D5A3A]",
+        tone === "grey" && "bg-[#E2DED3] text-[#3d4550]",
+        tone === "warn" && "bg-[#F2DDD6] text-[#7A3A2A]",
+        tone === "ink" && "bg-[#1E2934] text-white",
+        className,
+      )}
+    >
+      {children}
+    </span>
+  );
+}
+
+/** Warning text in brick. */
+export function Warn({ className, children }: { className?: string; children: React.ReactNode }) {
+  return <div className={cn("text-sm text-[#7A3A2A]", className)}>{children}</div>;
+}
+
+/** Compact "− N +" (the number is typeable). */
+export function Stepper({
+  value,
+  onChange,
+  min = 0,
+  max = 9999,
+  label,
+  warn,
+  big,
+}: {
+  value: number;
+  onChange: (n: number) => void;
+  min?: number;
+  max?: number;
+  label: string;
+  /** Brick number (differs from what was expected). */
+  warn?: boolean;
+  big?: boolean;
+}) {
+  const set = (n: number) => onChange(Math.min(max, Math.max(min, Math.trunc(n) || 0)));
+  const btn = "inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-xl leading-none hover:bg-accent disabled:opacity-30";
+  return (
+    <div className="flex shrink-0 items-center" role="group" aria-label={label} dir="ltr">
+      <button type="button" className={btn} onClick={() => set(value - 1)} disabled={value <= min} aria-label="פחות">
+        −
+      </button>
+      <input
+        type="number"
+        inputMode="numeric"
+        value={value}
+        min={min}
+        max={max}
+        onChange={(e) => set(Number(e.target.value))}
+        onFocus={(e) => e.target.select()}
+        aria-label={label}
+        className={cn(
+          "w-12 bg-transparent text-center font-medium tabular-nums outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none",
+          big ? "text-2xl" : "text-lg",
+          warn && "text-[#7A3A2A]",
+        )}
+      />
+      <button type="button" className={btn} onClick={() => set(value + 1)} disabled={value >= max} aria-label="עוד">
+        +
+      </button>
+    </div>
+  );
+}
+
+/** Segmented toggle on a sand track. */
+export function Segmented<K extends string>({
+  value,
+  onChange,
+  options,
+  label,
+}: {
+  value: K;
+  onChange: (k: K) => void;
+  options: { key: K; label: React.ReactNode }[];
+  label: string;
+}) {
+  return (
+    <div className="flex rounded-[10px] bg-[#E2DED3] p-[3px]" role="tablist" aria-label={label}>
+      {options.map((o) => (
+        <button
+          key={o.key}
+          type="button"
+          role="tab"
+          aria-selected={value === o.key}
+          onClick={() => onChange(o.key)}
+          className={cn(
+            "min-h-11 flex-1 rounded-lg px-2 text-[15px] transition",
+            value === o.key ? "bg-white font-medium text-foreground" : "text-muted-foreground",
+          )}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Tabs right under the page title (the seller's מכירה / הזמנות). */
+export function TopTabs<K extends string>({
+  value,
+  onChange,
+  options,
+}: {
+  value: K;
+  onChange: (k: K) => void;
+  options: { key: K; label: React.ReactNode }[];
+}) {
+  return (
+    <div className="-mx-4 mb-3 flex border-b border-border bg-card lg:mx-0 lg:rounded-t-xl" role="tablist">
+      {options.map((o) => (
+        <button
+          key={o.key}
+          type="button"
+          role="tab"
+          aria-selected={value === o.key}
+          onClick={() => onChange(o.key)}
+          className={cn(
+            "min-h-12 flex-1 text-[15px]",
+            value === o.key ? "font-medium text-foreground" : "text-muted-foreground",
+          )}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Dark summary card (the ops budget, the owner's numbers). */
+export function InkBox({ className, children }: { className?: string; children: React.ReactNode }) {
+  return <div className={cn("rounded-xl bg-[#1E2934] p-3.5 text-[15px] text-white", className)}>{children}</div>;
+}
+
+/** Thin progress bar (blush on dark, ink on light). */
+export function Bar({ value, onDark }: { value: number; onDark?: boolean }) {
+  const pct = Math.max(0, Math.min(100, Math.round(value * 100)));
+  return (
+    <div className={cn("h-1.5 rounded", onDark ? "bg-[#3d4a5a]" : "bg-[#E2DED3]")}>
+      <div className={cn("h-1.5 rounded", onDark ? "bg-[#E9C9C1]" : "bg-[#1E2934]")} style={{ width: `${pct}%` }} />
+    </div>
+  );
+}
+
+/** "חייג לשירה": a small underlined call link. */
+export function CallLink({ phone, children, chip }: { phone: string | null | undefined; children: React.ReactNode; chip?: boolean }) {
+  if (!phone) return null;
+  return (
+    <a
+      href={`tel:${phone.replace(/[^\d+]/g, "")}`}
+      className={cn(
+        "inline-flex min-h-11 shrink-0 items-center text-sm",
+        chip ? "self-center" : "underline underline-offset-2",
+      )}
+    >
+      {chip ? <span className="rounded-full bg-white px-2.5 py-0.5 text-[#1E2934]">{children}</span> : children}
+    </a>
+  );
+}
+
+/** A pill you tap (a choice): the pill looks as in the demo, the tap area is 44px tall. */
+export function Chip({
+  on,
+  onClick,
+  tone,
+  children,
+  className,
+}: {
+  on: boolean;
+  onClick: () => void;
+  /** Overrides the on / off colors (e.g. a warning). */
+  tone?: PillTone;
+  children: React.ReactNode;
+  className?: string;
+}) {
+  return (
+    <button type="button" onClick={onClick} aria-pressed={on} className={cn("inline-flex min-h-11 items-center", className)}>
+      <Pill tone={tone ?? (on ? "ink" : "grey")} className="min-h-9 px-3.5 text-sm">
+        {children}
+      </Pill>
+    </button>
+  );
+}
+
+/**
+ * A dialog that slides up from the bottom (the demo's sale window and filter).
+ * Closes with ✕, a tap outside, Escape, or a swipe down on its top. On a
+ * computer (lg) it opens as a centered dialog.
+ */
+export function Sheet({
+  open,
+  onClose,
+  title,
+  children,
+}: {
+  open: boolean;
+  onClose: () => void;
+  title: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  const start = useRef<number | null>(null);
+  const [drag, setDrag] = useState(0);
+  useEffect(() => {
+    if (!open) return;
+    setDrag(0);
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    const html = document.documentElement;
+    const prev = html.style.overflow;
+    html.style.overflow = "hidden";
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      html.style.overflow = prev;
+    };
+  }, [open, onClose]);
+  if (!open) return null;
+  const swipe = {
+    onTouchStart: (e: React.TouchEvent) => {
+      start.current = e.touches[0].clientY;
+    },
+    onTouchMove: (e: React.TouchEvent) => {
+      if (start.current !== null) setDrag(Math.max(0, e.touches[0].clientY - start.current));
+    },
+    onTouchEnd: () => {
+      start.current = null;
+      if (drag > 80) onClose();
+      else setDrag(0);
+    },
+  };
+  return (
+    <div className="fixed inset-0 z-50 flex flex-col justify-end lg:items-center lg:justify-center lg:p-6" role="dialog" aria-modal="true">
+      <button type="button" aria-label="סגירה" className="absolute inset-0 bg-[#1E2934]/35" onClick={onClose} />
+      <div
+        className="relative mx-auto max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-t-[18px] bg-background px-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-2 transition-transform lg:rounded-[18px] lg:pb-5 lg:pt-4"
+        style={drag ? { transform: `translateY(${drag}px)`, transition: "none" } : undefined}
+      >
+        <div {...swipe} className="touch-none lg:touch-auto">
+          <div className="mx-auto mb-2 h-1.5 w-10 rounded-full bg-[#D9D4C7] lg:hidden" aria-hidden="true" />
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <p className="text-lg font-medium">{title}</p>
+            <button type="button" onClick={onClose} aria-label="סגירה" className="-me-2 inline-flex h-11 w-11 items-center justify-center rounded-full text-muted-foreground hover:bg-accent">
+              <X className="h-5 w-5" />
+            </button>
+          </div>
+        </div>
+        <div className="flex flex-col gap-3">{children}</div>
+      </div>
+    </div>
+  );
+}
+
+/** A small section label above a card. */
+export function Label({ children, className }: { children: React.ReactNode; className?: string }) {
+  return <div className={cn("text-sm text-muted-foreground", className)}>{children}</div>;
+}
+
+/** Spinner-free loading / error lines in the demo's quiet style. */
+export function Quiet({ children }: { children: React.ReactNode }) {
+  return <Box className="py-8 text-center text-muted-foreground">{children}</Box>;
+}
+
+/** "₪1,240" as in the demo. */
+export function ils(n: number | null | undefined): string {
+  const v = Number(n) || 0;
+  return `₪${v.toLocaleString("he-IL", { maximumFractionDigits: 2 })}`;
+}

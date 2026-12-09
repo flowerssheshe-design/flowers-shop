@@ -3,6 +3,7 @@
 import { useStaffRefresh } from "@/lib/staff/refresh";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { T } from "@/lib/staff/labels";
+import { usePreloaded, useSkipFirstLoad, type Initial } from "@/components/staff/Preload";
 
 /** fetch + JSON with Hebrew errors. Sends logged-out staff back to the login page. */
 export async function api<R = unknown>(url: string, init?: RequestInit & { json?: unknown }): Promise<R> {
@@ -31,10 +32,17 @@ export async function api<R = unknown>(url: string, init?: RequestInit & { json?
  * (paused while the tab is hidden). A failed background refresh keeps the
  * last good data.
  */
-export function useStaffData<R>(url: string | null, intervalMs?: number) {
-  const [data, setData] = useState<R | null>(null);
+/**
+ * `pre`: the data the page sent along (default: the one for `url`). The first
+ * load is skipped when it fits; leave it out for the usual fetch.
+ */
+export function useStaffData<R>(url: string | null, intervalMs?: number, pre?: Initial<R> | null) {
+  const own = usePreloaded<R>(pre === undefined ? url : null);
+  const initial = pre === undefined ? own : pre ?? undefined;
+  const skipFirst = useSkipFirstLoad(initial);
+  const [data, setData] = useState<R | null>(initial?.data ?? null);
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!initial);
   const urlRef = useRef(url);
   urlRef.current = url;
 
@@ -56,8 +64,12 @@ export function useStaffData<R>(url: string | null, intervalMs?: number) {
   }, []);
 
   useEffect(() => {
+    if (!url) return;
+    const first = skipFirst(url);
+    if (first === "skip") return;
+    if (first === "mismatch") setData(null);
     void load();
-  }, [url, load]);
+  }, [url, load, skipFirst]);
 
   useEffect(() => {
     if (!intervalMs) return;

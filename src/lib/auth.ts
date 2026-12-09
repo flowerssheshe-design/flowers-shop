@@ -88,12 +88,26 @@ async function loadDiscountProfile(
   return { customerStatus: row?.customer_status ?? null, personalPercent: 0 };
 }
 
+async function completedOrderCount(userId: string): Promise<number> {
+  try {
+    const { data, error } = await createAdminClient().rpc("user_completed_order_count", { uid: userId });
+    return !error && data != null ? Number(data) || 0 : 0;
+  } catch {
+    return 0;
+  }
+}
+
 /**
  * Discount stats for a logged-in customer. This is the single source of truth
  * for the storefront AND the orders API, so the price a customer sees is the
  * price they are charged.
  */
 export async function getUserOrderStats(userId: string): Promise<UserOrderStats> {
+  // The settings, the order count and the profile go out together (each trip is slow).
+  const countP = SUPABASE_CONFIGURED ? completedOrderCount(userId) : Promise.resolve(0);
+  const profileP = SUPABASE_CONFIGURED
+    ? loadDiscountProfile(userId).catch(() => ({ customerStatus: null, personalPercent: 0 }))
+    : Promise.resolve({ customerStatus: null, personalPercent: 0 });
   const settings = await getServerSettings();
   const threshold = Number(settings.club_discount_threshold) || 0;
   const memberPercent = Number(settings.member_discount_percent) || 0;
@@ -108,24 +122,7 @@ export async function getUserOrderStats(userId: string): Promise<UserOrderStats>
   };
   if (!SUPABASE_CONFIGURED) return empty;
 
-  let completedCount = 0;
-  try {
-    const admin = createAdminClient();
-    const { data, error } = await admin.rpc("user_completed_order_count", {
-      uid: userId,
-    });
-    if (!error && data != null) completedCount = Number(data) || 0;
-  } catch {
-    completedCount = 0;
-  }
-
-  let customerStatus: string | null = null;
-  let personalPercent = 0;
-  try {
-    ({ customerStatus, personalPercent } = await loadDiscountProfile(userId));
-  } catch {
-    // keep defaults
-  }
+  const [completedCount, { customerStatus, personalPercent }] = await Promise.all([countP, profileP]);
 
   const discountPercent = effectiveDiscountPercent({
     completedCount,

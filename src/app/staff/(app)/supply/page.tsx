@@ -1,16 +1,16 @@
-import { StaffPageHeader } from "@/components/staff/StaffShell";
 import { SupplyView } from "@/components/staff/work/SupplyView";
 import { requireStaffPage } from "@/lib/staff/page-guard";
-import { W } from "@/lib/staff/work/labels";
+import { Preload } from "@/components/staff/Preload";
+import { preload } from "@/lib/staff/preload-server";
 
 export const dynamic = "force-dynamic";
 
 export default async function SupplyPage() {
   await requireStaffPage("supply");
+  const data = await preload(["/api/staff/supply"]);
   return (
-    <>
-      <StaffPageHeader refresh={false} title={W.supplyTitle} description={W.supplyDesc} />
+    <Preload data={data}>
       <SupplyView />
-    </>
+    </Preload>
   );
 }

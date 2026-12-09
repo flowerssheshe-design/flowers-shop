@@ -1,9 +1,17 @@
 import { StaffShell } from "@/components/staff/StaffShell";
+import { homeHref } from "@/lib/staff/access";
 import { requireStaffPage } from "@/lib/staff/page-guard";
+import { tabsFor } from "@/lib/staff/shell";
+import { loadCallTargets } from "@/lib/staff/shell-server";
 
 export const dynamic = "force-dynamic";
 
 export default async function StaffAppLayout({ children }: { children: React.ReactNode }) {
   const { employee } = await requireStaffPage();
-  return <StaffShell employee={employee}>{children}</StaffShell>;
+  const calls = await loadCallTargets(employee);
+  return (
+    <StaffShell employee={employee} tabs={tabsFor(employee)} home={homeHref(employee)} calls={calls}>
+      {children}
+    </StaffShell>
+  );
 }

@@ -23,28 +23,34 @@ export async function GET(req: Request) {
     const settings = await getServerSettings();
     const week = resolveWeek(new URL(req.url).searchParams.get("week"), settings);
     const admin = createAdminClient();
-    const { data, error } = await inOrderWeek(
-      admin,
-      admin.from("orders").select(ORDER_COLUMNS).order("created_at", { ascending: false }).limit(2000),
-      week,
-      week.weekStart,
-    );
+    const hasFriday = await ordersHaveFriday(admin);
+    // The week's orders, the later-Friday orders and the stalls go out together.
+    const [{ data, error }, later, { data: stallRows }] = await Promise.all([
+      inOrderWeek(
+        admin,
+        admin.from("orders").select(ORDER_COLUMNS).order("created_at", { ascending: false }).limit(2000),
+        week,
+        week.weekStart,
+      ),
+      // Orders for a later Friday (paid now, checked now): shown apart in the current week.
+      week.isCurrentWeek && hasFriday
+        ? admin
+            .from("orders")
+            .select(ORDER_COLUMNS)
+            .gt("for_friday", fridayOfWeek(week.weekStart))
+            .neq("status", "cancelled")
+            .order("for_friday", { ascending: true })
+            .order("created_at", { ascending: true })
+            .limit(500)
+        : null,
+      // For moving an order to another stall ("*": the point flags exist only after migrations 043 / 045).
+      admin.from("stalls").select("*").eq("is_active", true).order("sort_order"),
+    ]);
     if (error) return serverError(error, "orders GET");
 
-    // Orders for a later Friday (paid now, checked now): shown apart in the current week.
     let upcomingRows: Record<string, unknown>[] = [];
-    if (week.isCurrentWeek && (await ordersHaveFriday(admin))) {
-      const { data: later, error: laterErr } = await admin
-        .from("orders")
-        .select(ORDER_COLUMNS)
-        .gt("for_friday", fridayOfWeek(week.weekStart))
-        .neq("status", "cancelled")
-        .order("for_friday", { ascending: true })
-        .order("created_at", { ascending: true })
-        .limit(500);
-      if (laterErr) console.error("orders GET upcoming:", laterErr);
-      else upcomingRows = (later ?? []) as unknown as Record<string, unknown>[];
-    }
+    if (later?.error) console.error("orders GET upcoming:", later.error);
+    else if (later) upcomingRows = (later.data ?? []) as unknown as Record<string, unknown>[];
 
     // Stall sales are not customer orders: they show on the stall screen and in the money pages.
     const rows = ((data ?? []) as unknown as Record<string, unknown>[]).filter(
@@ -57,8 +63,6 @@ export async function GET(req: Request) {
       for (const e of emps ?? []) names.set(String(e.id), String(e.full_name));
     }
     const orders = rows.map((r) => normalizeOrder(r, names));
-    // For moving an order to another stall ("*": the point flags exist only after migrations 043 / 045).
-    const { data: stallRows } = await admin.from("stalls").select("*").eq("is_active", true).order("sort_order");
     const stalls = ((stallRows ?? []) as Record<string, unknown>[]).map((s) => ({
       id: String(s.id),
       name: String(s.name),

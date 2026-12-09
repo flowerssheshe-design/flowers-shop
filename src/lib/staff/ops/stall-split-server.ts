@@ -58,6 +58,8 @@ export type StallSplitState = {
   /** The split was cancelled because the supplier delivery changed after the lock: split again. */
   resetAt: string | null;
   resetNote: string | null;
+  /** The week's supplier order was locked (sent): bouquets are coming, the split can be done. */
+  supplierOrdered: boolean;
 };
 
 function addQty(m: StallQty, stallId: string, productId: string, qty: number) {
@@ -129,6 +131,7 @@ export async function loadStallSplit(admin: Admin, opts: { now?: Date } = {}): P
     stalls_locked_at?: string | null;
     split_reset_at?: string | null;
     split_reset_note?: string | null;
+    supplier_ordered_at?: string | null;
   } | null;
   const lockAt = lockTimeOf(week);
   const lockedAt = w?.stalls_locked_at ?? null;
@@ -233,6 +236,7 @@ export async function loadStallSplit(admin: Admin, opts: { now?: Date } = {}): P
     webSold,
     resetAt,
     resetNote: resetAt ? w?.split_reset_note ?? null : null,
+    supplierOrdered: Boolean(w?.supplier_ordered_at),
   };
 }
 
@@ -358,6 +362,7 @@ export function splitPayload(state: StallSplitState) {
     lockedAt: state.lockedAt,
     resetAt: state.resetAt,
     resetNote: state.resetNote,
+    supplierOrdered: state.supplierOrdered,
     lockAt: state.lockAt.toISOString(),
     stalls: state.stalls,
     products: state.products.map((p) => {

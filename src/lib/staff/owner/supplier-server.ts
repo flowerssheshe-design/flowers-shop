@@ -1,18 +1,18 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getServerSettings } from "@/lib/settings-server";
-import { addDays, currentBusinessWeek, israelDate, israelTimeToDate, type BusinessWeek } from "@/lib/staff/week";
+import { currentBusinessWeek, type BusinessWeek } from "@/lib/staff/week";
 import { effectivePhase } from "./store-mode";
-import { normalizeItems } from "@/lib/staff/ops/orders";
 import { weekWindow } from "./week-math";
 import { ensureBusinessWeek, loadBusinessWeeks, loadOrders, loadProducts, loadSupplierLines } from "./data";
 import {
   buildSupplierWhatsApp,
   computeSupplierLines,
   finalQtyFor,
+  fixedFinalQty,
+  type SupplierFix,
   liveStockFor,
   preorderQuantities,
-  stallForecast,
   orderFixStockDelta,
   supplierStage,
   type SupplierStage,
@@ -42,22 +42,19 @@ export async function loadSupplierState(admin: Admin, now: Date = new Date()): P
   const timeWeek = currentBusinessWeek(settings, now);
   await ensureBusinessWeek(admin, timeWeek.weekStart, timeWeek.supplierOrderAt);
   const win = weekWindow(timeWeek, settings);
-  const [products, orders, saved, bw, forecast, approval] = await Promise.all([
+  const [products, orders, saved, bw, approval] = await Promise.all([
     loadProducts(admin),
     loadOrders(admin, win.from, win.to),
     loadSupplierLines(admin, [timeWeek.weekStart]),
     loadBusinessWeeks(admin, [timeWeek.weekStart]),
-    loadStallForecast(admin, timeWeek.weekStart).catch((e) => {
-      console.error("[supplier] forecast:", e);
-      return new Map<string, number>();
-    }),
     loadApproval(admin, timeWeek.weekStart),
   ]);
   const supplierOrderedAt = bw[0]?.supplier_ordered_at ?? null;
   // "נשלח לספק" moves the week to live sale right away (not only at the fallback time).
   const week = { ...timeWeek, phase: effectivePhase(timeWeek.phase, supplierOrderedAt) };
   const preorders = preorderQuantities(orders);
-  const lines = computeSupplierLines(products, preorders, saved, Boolean(supplierOrderedAt), forecast);
+  // No stall forecast: a new line starts from the bouquet's own rule (owner's decision 2026-12-09).
+  const lines = computeSupplierLines(products, preorders, saved, Boolean(supplierOrderedAt));
   return {
     week,
     supplierOrderedAt,
@@ -115,7 +112,7 @@ export async function proposeSupplierOrder(
  */
 export async function fixOrderedQty(
   admin: Admin,
-  fixes: { product_id: string; final_qty: number }[],
+  fixes: SupplierFix[],
   now: Date = new Date(),
 ): Promise<{ ok: true; state: SupplierState } | { ok: false; error: string }> {
   const state = await loadSupplierState(admin, now);
@@ -125,7 +122,9 @@ export async function fixOrderedQty(
   const at = now.toISOString();
   for (const f of fixes) {
     const line = byId.get(f.product_id);
-    const delta = orderFixStockDelta({ final_qty: line?.final_qty ?? 0, received_qty: line?.received_qty ?? null }, f.final_qty);
+    const pre = line ? Number(line.preorder_qty) || 0 : state.preorders.get(f.product_id) ?? 0;
+    const final = fixedFinalQty(f, pre);
+    const delta = orderFixStockDelta({ final_qty: line?.final_qty ?? 0, received_qty: line?.received_qty ?? null }, final);
     if (delta > 0) {
       const { error } = await admin.rpc("increment_inventory", { p_product_id: f.product_id, p_qty: delta });
       if (error) throw new Error(`fix stock: ${error.message}`);
@@ -137,66 +136,32 @@ export async function fixOrderedQty(
         return { ok: false, error: `"${title}": כבר נמכרו באתר יותר ממה שנשאר אחרי ההורדה. בדקו את ההזמנות של הזר הזה.` };
       }
     }
-    const res = line
-      ? await admin
-          .from("supplier_order_lines")
-          .update({ final_qty: f.final_qty, updated_at: at })
-          .eq("week_start", state.week.weekStart)
-          .eq("product_id", f.product_id)
-      : await admin.from("supplier_order_lines").insert({
-          week_start: state.week.weekStart,
-          product_id: f.product_id,
-          preorder_qty: state.preorders.get(f.product_id) ?? 0,
-          extra_qty: 0,
-          final_qty: f.final_qty,
-          updated_at: at,
-        });
+    const rule = f.mode !== undefined && f.extra_qty !== undefined ? { order_mode: f.mode, extra_qty: Math.max(0, Math.floor(f.extra_qty)) } : {};
+    const write = (withMode: boolean) => {
+      const { order_mode: _m, ...noMode } = rule as { order_mode?: OrderMode; extra_qty?: number };
+      const extra = withMode ? rule : noMode;
+      return line
+        ? admin
+            .from("supplier_order_lines")
+            .update({ final_qty: final, updated_at: at, ...extra })
+            .eq("week_start", state.week.weekStart)
+            .eq("product_id", f.product_id)
+        : admin.from("supplier_order_lines").insert({
+            week_start: state.week.weekStart,
+            product_id: f.product_id,
+            preorder_qty: pre,
+            extra_qty: 0,
+            final_qty: final,
+            updated_at: at,
+            ...extra,
+          });
+    };
+    let res = await write(true);
+    // Before migration 042 there is no order_mode column: save the rest.
+    if (res.error && /order_mode/.test(res.error.message)) res = await write(false);
     if (res.error) throw new Error(`fix line: ${res.error.message}`);
   }
   return { ok: true, state: await loadSupplierState(admin, now) };
-}
-
-/**
- * "צפי לדוכנים" for this week: from the last 3 weeks. Stall sales count only
- * for weeks closed on the new Friday-closing page (migration 055); until there
- * are enough of them, from what was ordered beyond the pre-orders.
- */
-async function loadStallForecast(admin: Admin, weekStart: string): Promise<Map<string, number>> {
-  const past = [7, 14, 21].map((d) => addDays(weekStart, -d));
-  const fridays = past.map((w) => addDays(w, 5));
-  const [pastLines, closings] = await Promise.all([
-    loadSupplierLines(admin, past),
-    admin.from("stall_closings").select("work_date").in("work_date", fridays),
-  ]);
-  const cleanFridays = closings.error ? [] : Array.from(new Set((closings.data ?? []).map((r) => String(r.work_date))));
-  const cleanWeeks: Map<string, number>[] = [];
-  if (cleanFridays.length >= 2) {
-    const { data, error } = await admin
-      .from("orders")
-      .select("items, created_at")
-      .eq("order_type", "stall")
-      .eq("status", "completed")
-      .gte("created_at", israelTimeToDate(past[2], 0).toISOString())
-      .lt("created_at", israelTimeToDate(weekStart, 0).toISOString());
-    if (error) throw new Error(`forecast sales: ${error.message}`);
-    for (const friday of cleanFridays) {
-      const m = new Map<string, number>();
-      for (const o of data ?? []) {
-        if (israelDate(new Date(String(o.created_at))) !== friday) continue;
-        for (const it of normalizeItems(o.items)) m.set(it.productId, (m.get(it.productId) ?? 0) + it.qty);
-      }
-      cleanWeeks.push(m);
-    }
-  }
-  return stallForecast({
-    cleanWeeks,
-    pastLines: pastLines.filter((l) => Number(l.final_qty) > 0).map((l) => ({
-      week_start: l.week_start,
-      product_id: l.product_id,
-      final_qty: Number(l.final_qty) || 0,
-      preorder_qty: Number(l.preorder_qty) || 0,
-    })),
-  });
 }
 
 export type SupplierLineInput = { product_id: string; mode: OrderMode; extra_qty: number };

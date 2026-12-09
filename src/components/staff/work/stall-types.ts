@@ -57,7 +57,18 @@ export type StallData = {
   pickupOrders?: PickupOrder[];
   /** Today's website orders from this stall (pickup or delivery), for the "new order" popup. */
   newOrders?: NewStallOrder[];
+  /** The seller's counts today (migration 061). */
+  counts?: { open: StallCount | null; close: StallCount | null };
+  /** False before migration 061. */
+  countsReady?: boolean;
+  /** What the driver marked "הורדתי" here today. */
+  dropped?: Record<string, number> | null;
+  deliveryOrders?: DeliveryAtStall[];
 };
+
+export type StallCount = { kind: "open" | "close"; counts: Record<string, number>; cash_counted: number | null; created_at: string };
+
+export type DeliveryAtStall = PickupOrder & { with_courier: boolean; delivered: boolean };
 
 export type NewStallOrder = {
   id: string;

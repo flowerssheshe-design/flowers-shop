@@ -45,6 +45,43 @@
     --radius: 0.875rem;
   }
 
+  /* Staff area: ink blue, stone and blush, inspired by UrbanStems (chosen by
+     the owner on 2026-12-08). Set on <html> by src/app/staff/layout.tsx, so
+     dialogs and toasts get it too. The storefront keeps emerald and gold. */
+  .staff-theme {
+    --background: 51 21% 94%;
+    --foreground: 210 27% 16%;
+
+    --muted: 44 21% 90%;
+    --muted-foreground: 215 9% 40%;
+
+    --popover: 0 0% 100%;
+    --popover-foreground: 210 27% 16%;
+
+    --border: 43 19% 82%;
+    --input: 43 19% 82%;
+
+    --card: 0 0% 100%;
+    --card-foreground: 210 27% 16%;
+
+    --primary: 210 27% 16%;
+    --primary-foreground: 0 0% 100%;
+
+    --secondary: 44 21% 86%;
+    --secondary-foreground: 210 27% 16%;
+
+    --accent: 44 21% 88%;
+    --accent-foreground: 210 27% 16%;
+
+    --ring: 210 27% 30%;
+
+    /* "gold" becomes the blush, "cream" the light blush with brick text. */
+    --gold: 12 48% 70%;
+    --gold-foreground: 12 49% 32%;
+    --cream: 15 52% 89%;
+    --cream-foreground: 12 49% 32%;
+  }
+
   * {
     @apply border-border;
   }

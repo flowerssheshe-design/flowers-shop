@@ -43,12 +43,12 @@ export async function GET() {
       admin.from("inventory").select("product_id, live_stock_count"),
       admin
         .from("stalls")
-        .select("id, name, location, sort_order")
+        .select("id, name, location, sort_order, is_open")
         .eq("is_active", true)
         .order("sort_order", { ascending: true }),
       admin
         .from("shifts")
-        .select("stall_id, start_time, end_time, employees!shifts_employee_id_fkey(full_name)")
+        .select("stall_id, start_time, end_time, employees!shifts_employee_id_fkey(full_name, phone)")
         .eq("work_date", friday)
         .eq("shift_type", "stall")
         .order("start_time", { ascending: true }),
@@ -132,16 +132,17 @@ export async function GET() {
       console.error("staff/supply split:", e);
     }
 
-    const scheduled: Record<string, { name: string; start_time: string; end_time: string }[]> = {};
+    const scheduled: Record<string, { name: string; phone: string | null; start_time: string; end_time: string }[]> = {};
     for (const s of (shiftsRes.data ?? []) as unknown as {
       stall_id: string | null;
       start_time: string;
       end_time: string;
-      employees: { full_name: string } | null;
+      employees: { full_name: string; phone: string | null } | null;
     }[]) {
       if (!s.stall_id) continue;
       (scheduled[s.stall_id] ??= []).push({
         name: s.employees?.full_name ?? "",
+        phone: s.employees?.phone ?? null,
         start_time: s.start_time.slice(0, 5),
         end_time: s.end_time.slice(0, 5),
       });
@@ -151,6 +152,20 @@ export async function GET() {
       console.error("staff/supply drops:", e);
       return {};
     });
+    // Driver marks and the sellers' closing times (migration 061; empty before it).
+    const [marksRes, closeRes] = await Promise.all([
+      admin.from("stall_day_marks").select("stall_id, kind, created_at").eq("work_date", friday),
+      admin.from("stall_counts").select("stall_id, created_at").eq("work_date", friday).eq("kind", "close"),
+    ]);
+    const marks = {
+      ready: !marksRes.error,
+      supplierChecked: (marksRes.data ?? []).some((m) => m.kind === "supplier_checked"),
+      collected: Object.fromEntries(
+        (marksRes.data ?? []).filter((m) => m.kind === "collected" && m.stall_id).map((m) => [String(m.stall_id), String(m.created_at)]),
+      ) as Record<string, string>,
+    };
+    const closedAt = Object.fromEntries((closeRes.data ?? []).map((c) => [String(c.stall_id), String(c.created_at)])) as Record<string, string>;
+
     // Supplier prices are the owner's only (docs/stock-plan.md, section 9).
     const isOwner = hasRole(guard.session.employee, "owner");
     if (!isOwner) lines = lines.map(({ unit_cost: _u, cost_price: _c, ...l }) => l);
@@ -159,6 +174,8 @@ export async function GET() {
       isOwner,
       drops,
       reserved,
+      marks,
+      closedAt,
       // The split is set in stall management; here everyone sees it. Managers get a link there.
       canManage: canDecideDistribution(guard.session.employee),
       friday,
@@ -173,7 +190,7 @@ export async function GET() {
           image_url: (p.image_url as string | null) ?? null,
           stock: stockBy.has(String(p.id)) ? stockBy.get(String(p.id))! : null,
         })),
-      stalls: (stallsRes.data ?? []).map((s) => ({ id: String(s.id), name: String(s.name), location: s.location ?? null })),
+      stalls: (stallsRes.data ?? []).map((s) => ({ id: String(s.id), name: String(s.name), location: s.location ?? null, is_open: s.is_open === true })),
       scheduled,
       // What each stall gets on Friday: the bouquets it sells + the pickup orders waiting there.
       distributedToday: totalsByStall(rowsForStalls),

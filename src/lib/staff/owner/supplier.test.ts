@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildSupplierWhatsApp, computeSupplierLines, finalQtyFor, liveStockFor, preorderQuantities } from "./supplier";
+import { buildSupplierWhatsApp, computeSupplierLines, finalQtyFor, fixedFinalQty, liveStockFor, preorderQuantities } from "./supplier";
 import type { OrderRow, ProductRow } from "./week-math";
 
 const products: ProductRow[] = [
@@ -101,5 +101,19 @@ describe("live stock and message", () => {
     expect(text).not.toContain("צבעונים");
     expect(text).toContain("סה״כ: 15 יחידות");
     expect(text).toContain("01.11.2026");
+  });
+});
+
+describe("fixedFinalQty (a fix after the send, 2026-12-09)", () => {
+  const id = "00000000-0000-0000-0000-000000000001";
+  it("the website + X counts the pre-orders from the send", () => {
+    expect(fixedFinalQty({ product_id: id, mode: "extra", extra_qty: 5 }, 3)).toBe(8);
+  });
+  it("כולל הזמנות: a fixed X, but never under the pre-orders", () => {
+    expect(fixedFinalQty({ product_id: id, mode: "total", extra_qty: 10 }, 3)).toBe(10);
+    expect(fixedFinalQty({ product_id: id, mode: "total", extra_qty: 2 }, 6)).toBe(6);
+  });
+  it("a plain total stays as given", () => {
+    expect(fixedFinalQty({ product_id: id, final_qty: 7 }, 9)).toBe(7);
   });
 });
