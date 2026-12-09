@@ -173,6 +173,35 @@ function shiftHours(s: ShiftRow): number {
   return d > 0 ? d / 60 : 0;
 }
 
+/** The website customers of a week, by phone (cancelled orders and stall sales left out). */
+function webPhones(orders: OrderRow[]): Map<string, string> {
+  return new Map(
+    orders
+      .filter((o) => isCounted(o) && orderChannel(o) !== "stall" && phoneKey(o.customer_phone))
+      .map((o) => [phoneKey(o.customer_phone), String(o.customer_name ?? "")]),
+  );
+}
+
+/**
+ * Regular customers who didn't order this week (§5.6, §5.7): they ordered on
+ * the website in at least REGULAR_WEEKS of the weeks before (newest first in
+ * `history`, the name from the latest one) and have no order this week.
+ */
+export function missingRegulars(thisWeekOrders: OrderRow[], history: OrderRow[][]): { name: string; phone: string }[] {
+  const thisWeek = webPhones(thisWeekOrders);
+  const names = new Map<string, string>();
+  const weeksSeen = new Map<string, number>();
+  for (const w of history) {
+    for (const [phone, name] of Array.from(webPhones(w).entries())) {
+      weeksSeen.set(phone, (weeksSeen.get(phone) ?? 0) + 1);
+      if (!names.has(phone)) names.set(phone, name);
+    }
+  }
+  return Array.from(weeksSeen.entries())
+    .filter(([phone, n]) => n >= REGULAR_WEEKS && !thisWeek.has(phone))
+    .map(([phone]) => ({ name: names.get(phone) || phone, phone }));
+}
+
 export function buildWeekSummary(input: SummaryInput): WeekSummary {
   const stallNames = new Map(input.stalls.map((s) => [s.id, s.name]));
   const productById = new Map(input.products.map((p) => [p.id, p]));
@@ -263,26 +292,9 @@ export function buildWeekSummary(input: SummaryInput): WeekSummary {
   const donated = input.closings.reduce((n, c) => n + c.lines.reduce((m, l) => m + l.donated, 0), 0);
 
   // ---- Customers (website orders) ----
-  const webPhones = (orders: OrderRow[]) =>
-    new Map(
-      orders
-        .filter((o) => isCounted(o) && orderChannel(o) !== "stall" && phoneKey(o.customer_phone))
-        .map((o) => [phoneKey(o.customer_phone), String(o.customer_name ?? "")]),
-    );
   const thisWeek = webPhones(input.orders);
-  const before = input.historyWeeks.map(webPhones);
-  const seenBefore = new Set(before.flatMap((m) => Array.from(m.keys())));
-  const regularNames = new Map<string, string>();
-  const weeksSeen = new Map<string, number>();
-  for (const m of before) {
-    for (const [phone, name] of Array.from(m.entries())) {
-      weeksSeen.set(phone, (weeksSeen.get(phone) ?? 0) + 1);
-      if (!regularNames.has(phone)) regularNames.set(phone, name);
-    }
-  }
-  const gone = Array.from(weeksSeen.entries())
-    .filter(([phone, n]) => n >= REGULAR_WEEKS && !thisWeek.has(phone))
-    .map(([phone]) => ({ name: regularNames.get(phone) || phone, phone }));
+  const seenBefore = new Set(input.historyWeeks.flatMap((w) => Array.from(webPhones(w).keys())));
+  const gone = missingRegulars(input.orders, input.historyWeeks);
   const returning = Array.from(thisWeek.keys()).filter((p) => seenBefore.has(p)).length;
   const fresh = thisWeek.size - returning;
 

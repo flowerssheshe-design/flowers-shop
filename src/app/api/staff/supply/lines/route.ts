@@ -3,7 +3,7 @@ import { z } from "zod";
 import { requireStaff } from "@/lib/staff/guard";
 import { hasRole } from "@/lib/staff/access";
 import { jsonError, parseBody, workContext } from "@/lib/staff/work/server";
-import { cutStallsForShortage, loadStallSplit, undoStallMoves } from "@/lib/staff/ops/stall-split-server";
+import { applyStallMoves, cutStallsForShortage, loadStallSplit, undoStallMoves } from "@/lib/staff/ops/stall-split-server";
 import { checkFreeQty } from "@/lib/staff/ops/stall-split";
 
 export const runtime = "nodejs";
@@ -16,6 +16,8 @@ const Body = z
     picked_up: z.boolean().optional(),
     /** How many really came from the supplier (free ones included). Changes the stock by the difference. */
     received_qty: z.number().int().min(0).max(10_000).optional(),
+    /** More came than before, after the split was locked: the stall the extra ones go to (the driver's choice). */
+    surplus_to: z.string().uuid().optional(),
     /** How many of what came were free (not paid to the supplier). */
     free_qty: z.number().int().min(0).max(10_000).optional(),
     /** What was really paid per bouquet this week (replaces the cost price in the profit). */
@@ -129,14 +131,25 @@ export async function PATCH(req: Request) {
       );
     }
 
-    // More than counted after the lock: they wait outside the stalls for a manager to give them out.
+    // More than counted after the lock: to the stall the driver chose (the screen suggests one),
+    // otherwise they wait outside the stalls for a manager to give them out.
     let toSplit = 0;
+    let surplusTo: string | null = null;
     if (stockDelta > 0) {
       const split = await loadStallSplit(admin).catch(() => null);
-      if (split?.lockedAt) toSplit = stockDelta;
+      if (split?.lockedAt) {
+        toSplit = stockDelta;
+        if (v.surplus_to) {
+          const moved = await applyStallMoves(admin, [{ stall_id: v.surplus_to, product_id: v.product_id, delta: stockDelta }]);
+          if (moved.ok) {
+            toSplit = 0;
+            surplusTo = v.surplus_to;
+          }
+        }
+      }
     }
     const cutFromStalls = stallMoves.reduce((s, m) => s - m.delta, 0);
-    return NextResponse.json({ line: res.data[0], stockDelta, toSplit, cutFromStalls });
+    return NextResponse.json({ line: res.data[0], stockDelta, toSplit, cutFromStalls, surplusTo });
   } catch (e) {
     console.error("staff/supply/lines failed:", e);
     return jsonError("שגיאת שרת. נסו שוב.", 500);

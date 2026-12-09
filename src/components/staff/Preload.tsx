@@ -35,11 +35,21 @@ export function usePreloaded<R>(key: string | null): Initial<R> | undefined {
  */
 export function useSkipFirstLoad<R>(initial: Initial<R> | undefined) {
   const pending = React.useRef(initial);
+  // React's StrictMode (dev) runs the first load effect twice in a row: the
+  // second run of that same first load must skip too, or every page fetches
+  // what it brought. Any later run (a refresh, a task closing) fetches.
+  const firstRun = React.useRef<string | null>(null);
   return React.useCallback((url: string | null): "skip" | "mismatch" | "none" => {
+    if (url && firstRun.current === url) return "skip";
     const p = pending.current;
     if (!p || !url) return "none";
     pending.current = undefined;
     p.take();
-    return p.accepts(url) ? "skip" : "mismatch";
+    if (!p.accepts(url)) return "mismatch";
+    firstRun.current = url;
+    setTimeout(() => {
+      firstRun.current = null;
+    }, 0);
+    return "skip";
   }, []);
 }

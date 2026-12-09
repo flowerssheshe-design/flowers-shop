@@ -8,7 +8,7 @@ import * as React from "react";
 import { usePreloaded, useSkipFirstLoad } from "@/components/staff/Preload";
 import { useToast } from "@/components/ui/toaster";
 import { StaffPageHeader } from "@/components/staff/StaffShell";
-import { Bar, Box, Btn, InkBox, Line, Muted, Pill, Quiet, Warn, ils } from "@/components/staff/ui/kit";
+import { Bar, Box, Btn, Chip, InkBox, Line, Muted, Pill, Quiet, Warn, ils } from "@/components/staff/ui/kit";
 import { opsFetch } from "@/lib/staff/ops/client";
 import type { ScheduleData, Shift } from "@/lib/staff/ops/types";
 import { T } from "@/lib/staff/labels";
@@ -73,13 +73,18 @@ export function OpsWeek() {
   const [task, setTask] = React.useState<null | "schedule" | "split">(null);
   const preSplit = usePreloaded<SplitStatusInput>("/api/staff/inventory/split");
   const [splitIsDone, setSplitDone] = React.useState<boolean | null>(preSplit ? splitDone(preSplit.data) : null);
+  // The latest split answer: the split task opens full with it, then refreshes.
+  const [splitData, setSplitData] = React.useState<unknown>(preSplit?.data ?? null);
   const splitFirst = useSkipFirstLoad(preSplit);
 
   React.useEffect(() => {
     // Again after each task closes; not at first when the page brought it.
     if (task === null && splitFirst("/api/staff/inventory/split") === "skip") return;
     opsFetch<SplitStatusInput>("/api/staff/inventory/split")
-      .then((d) => setSplitDone(splitDone(d)))
+      .then((d) => {
+        setSplitData(d);
+        setSplitDone(splitDone(d));
+      })
       .catch(() => setSplitDone(null));
   }, [task, splitFirst]);
 
@@ -96,7 +101,7 @@ export function OpsWeek() {
       />
     );
   }
-  if (task === "split") return <SplitTask onBack={() => setTask(null)} />;
+  if (task === "split") return <SplitTask initial={splitData} onBack={() => setTask(null)} />;
 
   const d = sched.data;
   const header = <StaffPageHeader title="השבוע" sub={d ? `לשישי ${fmtDay(friday(d))}` : undefined} />;
@@ -187,6 +192,11 @@ function ScheduleTask({ data, pay, onBack }: { data: ScheduleData; pay: PayData 
     Object.fromEntries(slots.filter((s) => s.current && s.kind !== "supply").map((s) => [s.key, String(amountOf.get(s.current!) ?? "")])),
   );
   const [saving, setSaving] = React.useState(false);
+  // Which stalls take website pickups / send out deliveries this week (decision 13; stays as last week until changed).
+  const flagsOf = (s: (typeof data.stalls)[number]) => ({ pickup: s.is_pickup_point === true, delivery: s.is_delivery_point === true });
+  const [points, setPoints] = React.useState<Record<string, { pickup: boolean; delivery: boolean }>>(() =>
+    Object.fromEntries(data.stalls.map((s) => [s.id, flagsOf(s)])),
+  );
 
   const active = data.employees.filter((e) => e.is_active);
   const canDo = (kind: Slot["kind"]) =>
@@ -208,8 +218,18 @@ function ScheduleTask({ data, pay, onBack }: { data: ScheduleData; pay: PayData 
     setSaving(true);
     try {
       // Each slot is its own change: they are saved together, not one after the other.
-      await Promise.all(
-        slots.map(async (s) => {
+      const extra: Promise<unknown>[] = [];
+      for (const st of data.stalls) {
+        const was = flagsOf(st);
+        const now = points[st.id] ?? was;
+        const body: Record<string, boolean> = {};
+        if (now.pickup !== was.pickup) body.is_pickup_point = now.pickup;
+        if (now.delivery !== was.delivery) body.is_delivery_point = now.delivery;
+        if (Object.keys(body).length) extra.push(opsFetch(`/api/staff/stalls/${st.id}`, { method: "PATCH", body }));
+      }
+      await Promise.all([
+        ...extra,
+        ...slots.map(async (s) => {
           const next = who[s.key] || null;
           if (next === s.current) return;
           if (s.kind === "courier") {
@@ -225,7 +245,7 @@ function ScheduleTask({ data, pay, onBack }: { data: ScheduleData; pay: PayData 
             });
           }
         }),
-      );
+      ]);
       // Pay: re-read who can get money now, keep everyone else's amount.
       const fresh = await opsFetch<PayData>(`/api/staff/schedule/pay?week=${data.weekStart}`);
       if (fresh.budget !== null) {
@@ -275,6 +295,24 @@ function ScheduleTask({ data, pay, onBack }: { data: ScheduleData; pay: PayData 
                       </option>
                     ))}
                   </select>
+                  {s.kind === "stall" && s.stallId && points[s.stallId] && (
+                    <div className="flex gap-1.5">
+                      {(
+                        [
+                          ["pickup", "איסוף מהאתר"],
+                          ["delivery", "משלוחים"],
+                        ] as const
+                      ).map(([k, label]) => (
+                        <Chip
+                          key={k}
+                          on={points[s.stallId!][k]}
+                          onClick={() => setPoints((p) => ({ ...p, [s.stallId!]: { ...p[s.stallId!], [k]: !p[s.stallId!][k] } }))}
+                        >
+                          {label}
+                        </Chip>
+                      ))}
+                    </div>
+                  )}
                 </div>
                 {s.kind === "supply" ? (
                   <Muted>קבוע</Muted>

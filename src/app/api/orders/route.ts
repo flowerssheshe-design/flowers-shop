@@ -17,7 +17,7 @@ import { deliveryStallFor, shortItem } from "@/lib/staff/ops/stall-split";
 import { notifyStallOfNewOrder } from "@/lib/staff/work/new-order-push";
 import { currentBusinessWeek, israelWeekday } from "@/lib/staff/week";
 import { ordersHaveFriday } from "@/lib/staff/order-week";
-import { pickFriday, shortDate, sitePhase, siteWeek } from "@/lib/site-week";
+import { pickFriday, shortDate, sellsFromWholeOrder, sitePhase, siteWeek } from "@/lib/site-week";
 import { clientIp, rateLimit } from "@/lib/staff/marketing/rate-limit";
 import type { Order } from "@/types";
 
@@ -253,9 +253,12 @@ export async function POST(req: Request) {
     }
     pickupStallId = chosen.id;
   }
+  // Until Thursday the website sells from the whole supplier order, not from
+  // one stall's share of the split (docs/stock-plan.md §6); Friday: per stall.
+  const wholeOrder = !later && sellsFromWholeOrder(site.phase);
   // Delivery: the courier takes the bouquets from a delivery-point stall (if any).
   let deliveryStallId: string | null = null;
-  if (body.delivery_type === "delivery" && split && later) {
+  if (body.delivery_type === "delivery" && split && (later || wholeOrder)) {
     deliveryStallId = split.stalls.find((s) => s.is_delivery_point)?.id ?? null;
   } else if (body.delivery_type === "delivery" && split) {
     const d = deliveryStallFor(split.stalls, split.split, priced.items, split.closedForOrders);
@@ -272,11 +275,11 @@ export async function POST(req: Request) {
   // The stall the bouquets come from (pickup there, or the courier takes them from there).
   const sourceStallId = pickupStallId ?? deliveryStallId;
 
-  if (isRealtime && split && !deliveryStallId) {
-    const where = body.delivery_type === "delivery" ? "delivery" : pickupStallId ?? "general";
+  if (isRealtime && split && (wholeOrder || !deliveryStallId)) {
+    const where = wholeOrder ? "general" : body.delivery_type === "delivery" ? "delivery" : pickupStallId ?? "general";
     const short = shortItem(split.split, priced.items, where);
     if (short) {
-      const stallName = pickupStallId ? pickupPoints.find((s) => s.id === pickupStallId)?.name : null;
+      const stallName = pickupStallId && !wholeOrder ? pickupPoints.find((s) => s.id === pickupStallId)?.name : null;
       return NextResponse.json(
         {
           error: stallName

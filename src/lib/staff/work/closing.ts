@@ -1,6 +1,6 @@
 // Friday at the stalls, without counting at the end of the day (docs/stock-plan.md):
 // the driver presses "הורדתי" at each stall, sellers sell without limits, and
-// the stalls lead closes Friday on a pre-filled page. What is left is worked
+// the ops manager closes Friday on a pre-filled page. What is left is worked
 // out: dropped + in − out − sold − customer orders − donated = gap.
 // Pure rules, shared by the API, the screens and the tests.
 
@@ -52,7 +52,7 @@ export function lineGap(l: Omit<ClosingLine, "gap">): number {
 /**
  * The pre-filled closing of one stall: one line per bouquet that moved there
  * today. "Donated" starts as what is left (what was not sold is given away),
- * unless the stalls lead already saved a number.
+ * unless the ops manager already saved a number.
  */
 export function closingLines(input: {
   products: { id: string; title: string }[];
@@ -132,4 +132,31 @@ export function addItems(into: Qty, items: unknown): Qty {
     into[id] = (into[id] ?? 0) + qty;
   }
   return into;
+}
+
+/**
+ * Friday is closed for all stalls together (owner, 2026-12-09): the manager
+ * sees and fixes one total, and it is saved per stall. Each stall keeps its
+ * own number, and only the change is spread: more goes to the stall with the
+ * biggest weight (the most dropped there), less is taken from the stalls that
+ * have the most, never below 0. Works for counts and for shekels.
+ */
+export function spreadTotal(own: Record<string, number>, total: number, weight: Record<string, number> = own): Record<string, number> {
+  const out: Record<string, number> = { ...own };
+  const ids = Object.keys(out);
+  if (ids.length === 0) return out;
+  const round = (n: number) => Math.round(n * 100) / 100;
+  let diff = round(total - ids.reduce((a, id) => a + out[id], 0));
+  if (diff > 0) {
+    const to = [...ids].sort((a, b) => (weight[b] ?? 0) - (weight[a] ?? 0) || out[b] - out[a])[0];
+    out[to] = round(out[to] + diff);
+    return out;
+  }
+  for (const id of [...ids].sort((a, b) => out[b] - out[a])) {
+    if (diff >= 0) break;
+    const take = Math.min(out[id], -diff);
+    out[id] = round(out[id] - take);
+    diff = round(diff + take);
+  }
+  return out;
 }

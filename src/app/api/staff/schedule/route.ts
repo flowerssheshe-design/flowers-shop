@@ -34,7 +34,8 @@ export async function GET(req: Request) {
         .order("start_time"),
       // Public columns only — pay never leaves the server here.
       admin.from("employees").select("id, full_name, phone, role, work_types, is_active").order("full_name"),
-      admin.from("stalls").select("id, name, location, is_active, is_open, sort_order").order("sort_order").order("name"),
+      // "*": the pickup / delivery flags are set here too (and an older DB may not have them).
+      admin.from("stalls").select("*").order("sort_order").order("name"),
       admin
         .from("week_assignments")
         .select("employee_id")

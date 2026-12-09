@@ -11,7 +11,7 @@ import { StaffPageHeader } from "@/components/staff/StaffShell";
 import { Box, Btn, CallLink, Line, Muted, Pill, Quiet, Stepper, Warn, ils } from "@/components/staff/ui/kit";
 import { cn } from "@/lib/utils";
 import { opsFetch } from "@/lib/staff/ops/client";
-import type { ClosingLine } from "@/lib/staff/work/closing";
+import { spreadTotal, type ClosingLine } from "@/lib/staff/work/closing";
 import { T } from "@/lib/staff/labels";
 import { useJson } from "./OpsWeek";
 import { SplitTask } from "./SplitTask";
@@ -30,7 +30,7 @@ type ClosingData = {
   stalls: StallClosing[];
   products: { id: string; title: string }[];
   ready: boolean;
-  seller?: Record<string, { left: Record<string, number>; cash: number | null; at: string }>;
+  seller?: Record<string, { left: Record<string, number>; cash: number | null; at: string; openingCash?: number | null }>;
   digital?: Record<string, number>;
 };
 type SupplyLite = {
@@ -211,58 +211,98 @@ function Transfer({ data, onBack }: { data: ClosingData; onBack: () => void }) {
   );
 }
 
-/** Closing Friday: what each seller recorded, approve it or fix it first. */
-function CloseFriday({ data, reload, onBack }: { data: ClosingData; reload: () => void; onBack: () => void }) {
-  const done = data.stalls.filter((s) => s.saved).length;
-  return (
-    <>
-      <StaffPageHeader title="סגירת שישי" sub={`${done} מתוך ${data.stalls.length} אושרו`} onBack={onBack} refresh={false} />
-      <div className="flex flex-col gap-2.5 lg:grid lg:grid-cols-2 lg:items-start lg:gap-3">
-        {data.stalls.map((s) => (
-          <StallClose key={s.stall.id} s={s} data={data} reload={reload} />
-        ))}
-        {!data.ready && <Warn className="lg:col-span-2">כדי לשמור את הסגירה צריך להריץ את מיגרציה 055</Warn>}
-        {done === data.stalls.length && data.stalls.length > 0 && <Pill tone="ok" className="self-center lg:col-span-2 lg:justify-self-center">שישי נסגר ✓</Pill>}
-      </div>
-    </>
-  );
+/** Shekels a seller handed in: the till they counted minus the change put in at opening. */
+function takingsOf(seller: NonNullable<ClosingData["seller"]>[string] | undefined): number | null {
+  if (!seller || seller.cash === null || seller.cash === undefined) return null;
+  return Math.max(0, Math.round((seller.cash - (seller.openingCash ?? 0)) * 100) / 100);
 }
 
-function StallClose({ s, data, reload }: { s: StallClosing; data: ClosingData; reload: () => void }) {
+/**
+ * Closing Friday for all stalls together (owner, 2026-12-09): one total of
+ * what was sold, the cash, Bit/PayBox and what is left per bouquet. The
+ * manager fixes a total; it is saved per stall (each keeps its own numbers,
+ * only the change is spread by spreadTotal).
+ */
+function CloseFriday({ data, reload, onBack }: { data: ClosingData; reload: () => void; onBack: () => void }) {
   const { toast } = useToast();
-  const seller = data.seller?.[s.stall.id];
-  const lines = s.lines.filter((l) => l.dropped + l.transfers_in + l.sold + l.orders > 0);
-  const [open, setOpen] = React.useState(false);
-  const [left, setLeft] = React.useState<Record<string, number>>(() =>
-    Object.fromEntries(lines.map((l) => [l.product_id, seller?.left[l.product_id] ?? s.saved?.donated[l.product_id] ?? leftOf(l)])),
+  const stalls = data.stalls;
+  const done = stalls.filter((s) => s.saved).length;
+  const sellersClosed = stalls.filter((s) => data.seller?.[s.stall.id]).length;
+  const notClosed = stalls.filter((s) => !data.seller?.[s.stall.id] && !s.saved).map((s) => s.stall.name);
+
+  // Each stall's own numbers: saved > what the seller counted > what the list says.
+  const ownLeft = React.useMemo(() => {
+    const m: Record<string, Record<string, number>> = {};
+    for (const s of stalls) {
+      const seller = data.seller?.[s.stall.id];
+      m[s.stall.id] = Object.fromEntries(
+        s.lines.map((l) => [l.product_id, s.saved?.donated[l.product_id] ?? seller?.left[l.product_id] ?? leftOf(l)]),
+      );
+    }
+    return m;
+  }, [stalls, data.seller]);
+  const ownCash = React.useMemo(
+    () => Object.fromEntries(stalls.map((s) => [s.stall.id, s.saved?.cash_counted ?? takingsOf(data.seller?.[s.stall.id]) ?? s.cashExpected])),
+    [stalls, data.seller],
   );
-  const [cash, setCash] = React.useState(String(s.saved?.cash_counted ?? seller?.cash ?? ""));
-  const [note, setNote] = React.useState(s.saved?.gap_note ?? "");
+
+  // One line per bouquet that was at any stall today.
+  const products = React.useMemo(() => {
+    const m = new Map<string, { id: string; title: string; listLeft: number; dropped: Record<string, number> }>();
+    for (const s of stalls) {
+      for (const l of s.lines) {
+        if (l.dropped + l.transfers_in + l.sold + l.orders === 0) continue;
+        const p = m.get(l.product_id) ?? { id: l.product_id, title: l.title, listLeft: 0, dropped: {} };
+        p.listLeft += leftOf(l);
+        p.dropped[s.stall.id] = l.dropped + l.transfers_in;
+        m.set(l.product_id, p);
+      }
+    }
+    return [...m.values()];
+  }, [stalls]);
+
+  const sumOf = (pid: string) => stalls.reduce((a, s) => a + (ownLeft[s.stall.id]?.[pid] ?? 0), 0);
+  const [left, setLeft] = React.useState<Record<string, number>>(() => Object.fromEntries(products.map((p) => [p.id, sumOf(p.id)])));
+  const cashOwn = Object.values(ownCash).reduce((a, b) => a + b, 0);
+  const [cash, setCash] = React.useState(String(Math.round(cashOwn * 100) / 100));
+  const [note, setNote] = React.useState(stalls.find((s) => s.saved?.gap_note)?.saved?.gap_note ?? "");
   const [saving, setSaving] = React.useState(false);
-  const sold = s.totals.sold + s.totals.orders;
-  const leftTotal = Object.values(left).reduce((a, b) => a + b, 0);
-  // Same rule as the server: 3 or more missing, or 3 or more extra, needs a note.
+
+  const sold = stalls.reduce((a, s) => a + s.totals.sold + s.totals.orders, 0);
+  const digital = stalls.reduce((a, s) => a + (data.digital?.[s.stall.id] ?? 0), 0);
+  const cashExpected = stalls.reduce((a, s) => a + s.cashExpected, 0);
+  const cashNum = cash.trim() === "" ? null : Number(cash);
   let missing = 0;
   let extra = 0;
-  for (const l of lines) {
-    const d = leftOf(l) - (left[l.product_id] ?? 0);
+  for (const p of products) {
+    const d = p.listLeft - (left[p.id] ?? 0);
     if (d > 0) missing += d;
     else extra -= d;
   }
   const needsNote = missing >= 3 || extra >= 3;
-  const cashNum = cash.trim() === "" ? null : Number(cash);
 
   async function approve() {
     setSaving(true);
     try {
-      // What is left at the end of the day is given away (stock plan): it is the closing's "donated".
-      // The server's gap is then what is missing against the list.
-      await opsFetch("/api/staff/closing", {
-        method: "POST",
-        body: { stall_id: s.stall.id, donated: left, cash_counted: cashNum, gap_note: note.trim() || null, left },
-      });
-      toast({ title: `${s.stall.name} אושר`, variant: "success" });
-      setOpen(false);
+      // Spread the totals back per stall, then save each stall's closing.
+      const perStall: Record<string, Record<string, number>> = Object.fromEntries(stalls.map((s) => [s.stall.id, { ...ownLeft[s.stall.id] }]));
+      for (const p of products) {
+        const own = Object.fromEntries(stalls.map((s) => [s.stall.id, ownLeft[s.stall.id]?.[p.id] ?? 0]));
+        const spread = spreadTotal(own, left[p.id] ?? 0, p.dropped);
+        for (const id of Object.keys(spread)) perStall[id][p.id] = spread[id];
+      }
+      const cashPer = cashNum === null ? null : spreadTotal(ownCash, cashNum);
+      for (const s of stalls) {
+        const l = perStall[s.stall.id];
+        await opsFetch("/api/staff/closing", {
+          method: "POST",
+          body: { stall_id: s.stall.id, donated: l, left: l, cash_counted: cashPer ? cashPer[s.stall.id] : null,
+            // A gap at one stall that the others make up (an unrecorded move) is fine in the total.
+            gap_note: note.trim() || "נסגר יחד לכל הדוכנים",
+          },
+        });
+      }
+      toast({ title: "שישי נסגר", variant: "success" });
       reload();
     } catch (e) {
       toast({ title: e instanceof Error ? e.message : T.saveError, variant: "error" });
@@ -271,84 +311,77 @@ function StallClose({ s, data, reload }: { s: StallClosing; data: ClosingData; r
     }
   }
 
-  if (s.saved && !open) {
-    return (
-      <Box>
-        <div className="flex items-center justify-between">
-          <b className="font-medium">{s.stall.name}</b>
-          <button type="button" onClick={() => setOpen(true)} className="inline-flex min-h-11 items-center">
-            <Pill tone="ok">אושר ✓ · תיקון</Pill>
-          </button>
-        </div>
-        <Muted className="mt-1">
-          נמכרו {sold} · מזומן {ils(s.saved.cash_counted ?? 0)} · נשארו {leftTotal}
-        </Muted>
-      </Box>
-    );
-  }
-  if (!seller && !open) {
-    return (
-      <Box className="flex items-center justify-between">
-        <b className="font-medium">{s.stall.name}</b>
-        <button type="button" onClick={() => setOpen(true)} className="inline-flex min-h-11 items-center">
-          <Pill>ממתין · לסגור בלי המוכר</Pill>
-        </button>
-      </Box>
-    );
-  }
+  const allDone = done === stalls.length && stalls.length > 0;
   return (
-    <Box className="border-[#1E2934]">
-      <div className="flex items-center justify-between">
-        <b className="font-medium">{s.stall.name}</b>
-        <Muted>{seller ? "מה שהמוכר רשם" : "בלי ספירה של המוכר"}</Muted>
+    <>
+      <StaffPageHeader
+        title="סגירת שישי"
+        sub={allDone ? "כל הדוכנים נסגרו ✓" : `${sellersClosed} מתוך ${stalls.length} מוכרים סגרו`}
+        onBack={onBack}
+        refresh={false}
+      />
+      <div className="flex flex-col gap-2.5 lg:max-w-2xl">
+        {notClosed.length > 0 && !allDone && <Muted>עוד לא סגרו: {notClosed.join(", ")}. אפשר לסגור גם בלעדיהם.</Muted>}
+        <Box className="py-1">
+          <Line>
+            <span>נמכרו בכל הדוכנים</span>
+            <b className="font-medium">{sold}</b>
+          </Line>
+          <Line>
+            <span>מזומן</span>
+            <span className="flex items-center gap-1 font-medium">
+              ₪
+              <input
+                type="number"
+                inputMode="decimal"
+                min={0}
+                value={cash}
+                onChange={(e) => setCash(e.target.value)}
+                aria-label="מזומן בכל הדוכנים"
+                className="min-h-11 w-24 rounded-md border border-border bg-white px-1 py-1 text-center tabular-nums"
+              />
+            </span>
+          </Line>
+          {cashNum !== null && Math.abs(cashNum - cashExpected) >= 1 && (
+            <Muted className="pb-1">לפי המכירות היה אמור להיות {ils(cashExpected)} במזומן</Muted>
+          )}
+          <Line>
+            <span>ביט / פייבוקס</span>
+            <b className="font-medium">{ils(digital)}</b>
+          </Line>
+        </Box>
+        <Muted className="mt-1">נשארו בסוף היום</Muted>
+        <Box className="py-1">
+          {products.length === 0 && <Muted className="py-2">לא הגיעו זרים לדוכנים היום</Muted>}
+          {products.map((p) => (
+            <Line key={p.id}>
+              <span>{p.title}</span>
+              <Stepper
+                label={`נשארו ${p.title}`}
+                value={left[p.id] ?? 0}
+                warn={(left[p.id] ?? 0) !== p.listLeft}
+                onChange={(n) => setLeft((c) => ({ ...c, [p.id]: n }))}
+              />
+            </Line>
+          ))}
+        </Box>
+        {needsNote && (
+          <>
+            <Warn>{missing >= 3 ? `חסרים ${missing} זרים לעומת מה שאמור להישאר` : `נשארו ${extra} זרים יותר ממה שאמור להישאר`}. מה קרה?</Warn>
+            <input
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder="הסבר קצר"
+              aria-label="הסבר לפער"
+              className="min-h-11 w-full rounded-[10px] border border-border bg-white px-3"
+            />
+          </>
+        )}
+        {!data.ready && <Warn>השמירה עוד לא פעילה: צריך להריץ עדכון במסד הנתונים (מיגרציה 055).</Warn>}
+        <Btn disabled={saving || !data.ready || stalls.length === 0 || (needsNote && !note.trim())} onClick={() => void approve()}>
+          {saving ? "שומר…" : allDone ? "שמור תיקון" : "אשר וסגור את שישי"}
+        </Btn>
       </div>
-      <Line>
-        <span>נמכרו</span>
-        <b className="font-medium">{sold}</b>
-      </Line>
-      <Line>
-        <span>מזומן</span>
-        <span className="flex items-center gap-1 font-medium">
-          ₪
-          <input
-            type="number"
-            inputMode="decimal"
-            min={0}
-            value={cash}
-            onChange={(e) => setCash(e.target.value)}
-            aria-label="מזומן"
-            className="w-20 min-h-11 rounded-md border border-border bg-white px-1 py-1 text-center tabular-nums"
-          />
-        </span>
-      </Line>
-      {cashNum !== null && Math.abs(cashNum - s.cashExpected) >= 1 && <Warn>לפי המכירות: {ils(s.cashExpected)}</Warn>}
-      <Line>
-        <span>ביט / פייבוקס</span>
-        <b className="font-medium">{ils(data.digital?.[s.stall.id] ?? 0)}</b>
-      </Line>
-      {lines.map((l) => (
-        <Line key={l.product_id}>
-          <span className="text-sm">נשארו · {l.title}</span>
-          <Stepper label={`נשארו ${l.title}`} value={left[l.product_id] ?? 0} warn={(left[l.product_id] ?? 0) !== leftOf(l)} onChange={(n) => setLeft((c) => ({ ...c, [l.product_id]: n }))} />
-        </Line>
-      ))}
-      {needsNote && (
-        <>
-          <Warn className="mt-1">
-            {missing >= 3 ? `חסרים ${missing} זרים לפי הרשימה` : `יש ${extra} זרים יותר מהרשימה`}
-          </Warn>
-          <input
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-            placeholder="מה קרה?"
-            aria-label="הסבר לפער"
-            className="mt-1 min-h-11 w-full rounded-[10px] border border-border bg-white px-3"
-          />
-        </>
-      )}
-      <Btn className="mt-2.5" disabled={saving || !data.ready || (needsNote && !note.trim())} onClick={() => void approve()}>
-        {saving ? "שומר…" : "אשר"}
-      </Btn>
-    </Box>
+    </>
   );
 }

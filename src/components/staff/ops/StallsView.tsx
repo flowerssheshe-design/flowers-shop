@@ -18,6 +18,7 @@ import { CourierCard, FridayBar, StallFridayStaff, SupplyCard, useFriday } from 
 import { BudgetPanel } from "./BudgetPanel";
 import { StallSplitPanel } from "./StallSplitPanel";
 import { SupplyReceiptsPanel } from "./SupplyReceiptsPanel";
+import { stallFridayStock, stallFridayTitle, type SplitView } from "@/lib/staff/ops/stall-plan-view";
 
 type StallsResponse = { today: string; stalls: StallWithToday[]; equipment: EquipmentItem[] };
 
@@ -46,6 +47,8 @@ export function StallsView({ me }: { me: ShellEmployee }) {
     }
   }
   const [splitKey, setSplitKey] = React.useState(0);
+  // Thursday's split (proposed or approved), from the split panel's own load.
+  const [split, setSplit] = React.useState<SplitView | null>(null);
 
   return (
     <div className="space-y-8">
@@ -77,13 +80,26 @@ export function StallsView({ me }: { me: ShellEmployee }) {
           ) : (
             <ul className="grid gap-4 lg:grid-cols-2">
               {data!.stalls.map((s) => (
-                <li key={s.id} className={cn("rounded-lg border bg-background p-4", !s.is_active && "opacity-70")}>
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="flex flex-wrap items-center gap-2 text-lg font-semibold">
+                <li key={s.id} className={cn(!s.is_active && "opacity-70")}>
+                  {/* Folded to one line (owner, 2026-12-09): name and a short state; details on tap. */}
+                  <Collapsible
+                    id={`stall-${s.id}`}
+                    title={
+                      <span className="flex flex-wrap items-center gap-2">
                         {s.name}
                         {!s.is_active && <Badge variant="outline">{OPS.inactive}</Badge>}
-                      </p>
+                      </span>
+                    }
+                    summary={
+                      !s.is_active
+                        ? undefined
+                        : [s.is_open ? "פתוח" : "סגור", s.is_pickup_point ? "איסוף" : null, s.is_delivery_point ? "משלוחים" : null]
+                            .filter(Boolean)
+                            .join(" · ")
+                    }
+                  >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
                       {s.location && (
                         <p className="mt-0.5 flex items-center gap-1 text-sm text-muted-foreground">
                           <MapPin className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -145,27 +161,9 @@ export function StallsView({ me }: { me: ShellEmployee }) {
                     ) : (
                       <p className="text-sm text-muted-foreground">דוכן לא פעיל, לא משבצים אליו.</p>
                     )}
-                    <div>
-                      <div className="mb-1.5 flex items-center justify-between gap-2">
-                        <p className="flex items-center gap-1.5 text-sm font-medium">
-                          <Package className="h-4 w-4" aria-hidden="true" />
-                          {OPS.todayStock}
-                        </p>
-                      </div>
-                      {s.stock.length === 0 ? (
-                        <p className="text-sm text-muted-foreground">{OPS.noStockToday}</p>
-                      ) : (
-                        <ul className="space-y-1 text-sm">
-                          {s.stock.map((l) => (
-                            <li key={l.product_id} className="flex justify-between gap-2">
-                              <span className="truncate">{l.title}</span>
-                              <span className="shrink-0 tabular-nums">{l.stock}</span>
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                    </div>
+                    {split && s.is_active && <StallFridayStock split={split} stallId={s.id} />}
                   </div>
+                  </Collapsible>
                 </li>
               ))}
             </ul>
@@ -173,7 +171,7 @@ export function StallsView({ me }: { me: ShellEmployee }) {
 
           <SupplyReceiptsPanel onChanged={() => setSplitKey((k) => k + 1)} />
 
-          <StallSplitPanel key={splitKey} onChanged={reload} />
+          <StallSplitPanel key={splitKey} onChanged={reload} onData={setSplit} />
 
           <div className="grid gap-4 lg:grid-cols-2">
             <CourierCard f={friday} meId={me.id} />
@@ -202,6 +200,34 @@ export function StallsView({ me }: { me: ShellEmployee }) {
             void reload();
           }}
         />
+      )}
+    </div>
+  );
+}
+
+/** The stall's Friday numbers from the split ("מלאי לשישי"), website orders included. */
+function StallFridayStock({ split, stallId }: { split: SplitView; stallId: string }) {
+  const lines = stallFridayStock(split, stallId);
+  return (
+    <div>
+      <p className="mb-1.5 flex items-center gap-1.5 text-sm font-medium">
+        <Package className="h-4 w-4" aria-hidden="true" />
+        {stallFridayTitle(split)}
+      </p>
+      {lines.length === 0 ? (
+        <p className="text-sm text-muted-foreground">{split.lockedAt ? OPS.noStockToday : "עדיין לא חולק לדוכן הזה"}</p>
+      ) : (
+        <ul className="space-y-1 text-sm">
+          {lines.map((l) => (
+            <li key={l.product_id} className="flex justify-between gap-2">
+              <span className="truncate">{l.title}</span>
+              <span className="shrink-0 tabular-nums">
+                {l.qty}
+                {l.orders > 0 && <span className="ms-1 text-xs text-muted-foreground">({l.orders} בהזמנות)</span>}
+              </span>
+            </li>
+          ))}
+        </ul>
       )}
     </div>
   );

@@ -21,7 +21,7 @@ export async function GET() {
     const day = dayRange(friday);
     const [page, countsRes, salesRes] = await Promise.all([
       loadClosing(admin, settings, week),
-      admin.from("stall_counts").select("stall_id, counts, cash_counted, created_at").eq("work_date", friday).eq("kind", "close"),
+      admin.from("stall_counts").select("stall_id, kind, counts, cash_counted, created_at").eq("work_date", friday),
       admin
         .from("orders")
         .select("stall_id, total_amount, payment_method, status")
@@ -30,12 +30,18 @@ export async function GET() {
         .gte("created_at", day.from)
         .lt("created_at", day.to),
     ]);
-    const seller: Record<string, { left: Record<string, number>; cash: number | null; at: string }> = {};
-    for (const c of countsRes.error ? [] : countsRes.data ?? []) {
+    // The seller's "סגרתי דוכן" (what is left, the cash in the till) and the change put in the till at "פתחתי דוכן".
+    const seller: Record<string, { left: Record<string, number>; cash: number | null; at: string; openingCash: number | null }> = {};
+    const opening: Record<string, number | null> = {};
+    const rows = countsRes.error ? [] : countsRes.data ?? [];
+    for (const c of rows) if (c.kind === "open") opening[String(c.stall_id)] = c.cash_counted === null ? null : Number(c.cash_counted);
+    for (const c of rows) {
+      if (c.kind !== "close") continue;
       seller[String(c.stall_id)] = {
         left: (c.counts ?? {}) as Record<string, number>,
         cash: c.cash_counted === null ? null : Number(c.cash_counted),
         at: String(c.created_at),
+        openingCash: opening[String(c.stall_id)] ?? null,
       };
     }
     const digital: Record<string, number> = {};

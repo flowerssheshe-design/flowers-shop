@@ -63,7 +63,13 @@ export type StallData = {
   countsReady?: boolean;
   /** What the driver marked "הורדתי" here today. */
   dropped?: Record<string, number> | null;
+  /** What the driver is to drop here (the split), before "הורדתי". */
+  planned?: Record<string, number> | null;
   deliveryOrders?: DeliveryAtStall[];
+  /** The other active stalls, for "העברתי לדוכן אחר". */
+  otherStalls?: { id: string; name: string }[];
+  /** What this stall gave to other stalls today. */
+  given?: { id: string; to_stall_id: string; product_id: string; qty: number; created_at: string }[];
 };
 
 export type StallCount = { kind: "open" | "close"; counts: Record<string, number>; cash_counted: number | null; created_at: string };

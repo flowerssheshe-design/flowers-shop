@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addItems, closingLines, closingTotals, dropDeltas, expectedCash, gapNeedsNote, lineGap } from "./closing";
+import { addItems, closingLines, closingTotals, dropDeltas, expectedCash, gapNeedsNote, lineGap, spreadTotal } from "./closing";
 
 const products = [
   { id: "a", title: "ורדים" },
@@ -52,7 +52,7 @@ describe("Friday closing", () => {
     expect(l.gap).toBe(-3);
   });
 
-  it("uses what the stalls lead saved, and the gap follows", () => {
+  it("uses what the ops manager saved, and the gap follows", () => {
     const [l] = closingLines({ products, dropped: { a: 10 }, sold: { a: 5 }, ...empty, savedDonated: { a: 1 } });
     expect(l.donated).toBe(1);
     expect(l.gap).toBe(4);
@@ -91,5 +91,21 @@ describe("order items", () => {
   it("adds qty per product and ignores junk", () => {
     expect(addItems({}, [{ productId: "a", qty: 2 }, { productId: "a", qty: 1 }, { qty: 3 }, null])).toEqual({ a: 3 });
     expect(addItems({}, "x")).toEqual({});
+  });
+});
+
+describe("spreadTotal", () => {
+  it("keeps each stall's number when the total is unchanged", () => {
+    expect(spreadTotal({ a: 3, b: 5 }, 8)).toEqual({ a: 3, b: 5 });
+  });
+  it("puts more on the stall with the biggest weight", () => {
+    expect(spreadTotal({ a: 3, b: 5 }, 10, { a: 20, b: 10 })).toEqual({ a: 5, b: 5 });
+  });
+  it("takes less from the biggest first, never below 0", () => {
+    expect(spreadTotal({ a: 3, b: 5 }, 1)).toEqual({ a: 1, b: 0 });
+    expect(spreadTotal({ a: 3, b: 5 }, 0)).toEqual({ a: 0, b: 0 });
+  });
+  it("works with shekels", () => {
+    expect(spreadTotal({ a: 120.5, b: 300 }, 400)).toEqual({ a: 120.5, b: 279.5 });
   });
 });

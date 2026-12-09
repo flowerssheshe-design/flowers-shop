@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { CalendarDays, Clock, Copy, KeyRound, Link2, MapPin, Share2 } from "lucide-react";
+import { Copy, Share2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -12,8 +12,8 @@ import { T } from "@/lib/staff/labels";
 import { W } from "@/lib/staff/work/labels";
 import { api, formatDate, useStaffData } from "@/lib/staff/work/client";
 import { checkPinChangeInput } from "@/lib/staff/work/pin-change";
-import { Card, EmptyBlock, ErrorBlock, LoadingBlock, Stat } from "./common";
-import { RequestsCard } from "./RequestsCard";
+import { ErrorBlock, LoadingBlock } from "./common";
+import { Fold, Line, Muted } from "@/components/staff/ui/kit";
 
 type ShiftView = {
   id: string;
@@ -57,50 +57,33 @@ function hoursText(h: number) {
   return Number.isInteger(h) ? String(h) : h.toFixed(1);
 }
 
-function ShiftList({ shifts, today }: { shifts: ShiftView[]; today: string }) {
-  if (shifts.length === 0) return <EmptyBlock text={W.noShifts} />;
+/** One shift as a short line: "שישי 12.12 · 08:00–14:00 · דוכן 1". */
+function shiftLine(s: ShiftView): string {
+  return [formatDate(s.work_date), `${s.start_time}–${s.end_time}`, s.stall_name].filter(Boolean).join(" · ");
+}
+
+function ShiftLines({ label, shifts, today }: { label: string; shifts: ShiftView[]; today: string }) {
   return (
-    <ul className="space-y-2">
-      {shifts.map((s) => {
-        const isToday = s.work_date === today;
-        const past = s.work_date < today;
-        return (
-          <li
-            key={s.id}
-            className={`rounded-lg border p-3 ${isToday ? "border-primary bg-primary/5" : ""} ${past ? "opacity-60" : ""}`}
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="font-semibold">
-                {formatDate(s.work_date)}
-                {isToday && <span className="mr-2 rounded bg-primary px-1.5 py-0.5 text-xs text-primary-foreground">{T.today}</span>}
-              </p>
-              <span className="rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium">
-                {W.shiftType[s.shift_type] ?? s.shift_type}
-              </span>
-            </div>
-            <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
-              <span className="inline-flex items-center gap-1" dir="ltr">
-                <Clock className="h-4 w-4" aria-hidden="true" />
-                {s.start_time}–{s.end_time}
-              </span>
-              {s.stall_name && (
-                <span className="inline-flex items-center gap-1">
-                  <MapPin className="h-4 w-4" aria-hidden="true" />
-                  {s.stall_name}
-                </span>
-              )}
-              <span>
-                {hoursText(s.hours)} {W.hours}
-              </span>
-            </div>
-            {s.notes && <p className="mt-1 text-sm">{s.notes}</p>}
-          </li>
-        );
-      })}
-    </ul>
+    <div className="py-1">
+      <Muted>{label}</Muted>
+      {shifts.length === 0 ? (
+        <div className="text-muted-foreground">אין משמרת</div>
+      ) : (
+        shifts.map((s) => (
+          <div key={s.id} className={s.work_date < today ? "text-muted-foreground" : undefined} dir="rtl">
+            {shiftLine(s)}
+            {s.work_date === today && <span className="ms-1 font-medium">· היום</span>}
+          </div>
+        ))
+      )}
+    </div>
   );
 }
 
+/**
+ * The personal area, minimal (owner, 2026-12-09): one line per thing, opened
+ * on tap. Pay (what was paid and the hours), my shifts, my link, the PIN.
+ */
 export function MyAreaView() {
   const { data, error, loading, reload } = useStaffData<Summary>("/api/staff/me/summary");
 
@@ -108,73 +91,72 @@ export function MyAreaView() {
   if (error && !data) return <ErrorBlock text={error} onRetry={() => void reload()} />;
   if (!data) return null;
 
+  const paid = data.paidThisMonth ?? null;
+  const thisWeek = data.shifts.thisWeek;
+  const nextWeek = data.shifts.nextWeek;
+  const upcoming = thisWeek.find((x) => x.work_date >= data.today) ?? null;
+  const shiftSummary = upcoming
+    ? `השבוע: ${formatDate(upcoming.work_date)}`
+    : nextWeek.length > 0
+      ? `הבא: ${formatDate(nextWeek[0].work_date)}`
+      : "אין משמרת";
 
   return (
-    <div className="space-y-4">
-      {data.isOwner ? (
-        <Card title={W.hours}>
-          <div className="grid grid-cols-2 gap-2">
-            <Stat label={W.earnedWeek} value={hoursText(data.hours.week)} />
-            <Stat label={W.earnedMonth} value={hoursText(data.hours.month)} />
-          </div>
-          <p className="mt-2 text-xs text-muted-foreground">{W.ownerNoPay}</p>
-        </Card>
-      ) : (
-        // Only money that was really paid, from the 1st of this month to its end.
-        <Card title="שולם לי החודש">
-          {data.paidThisMonth === null || data.paidThisMonth === undefined ? (
-            <p className="text-sm text-muted-foreground">עוד אין כאן נתונים.</p>
-          ) : (
-            <>
-              <p className="text-3xl font-bold tabular-nums">{formatILS(data.paidThisMonth.total)}</p>
-              {data.paidThisMonth.payments.length === 0 ? (
-                <p className="mt-1 text-sm text-muted-foreground">עוד לא שולם לך החודש.</p>
-              ) : (
-                <ul className="mt-3 divide-y text-sm">
-                  {data.paidThisMonth.payments.map((p) => (
-                    <li key={p.id} className="flex justify-between gap-2 py-2">
-                      <span>
-                        {new Date(p.paid_at).toLocaleDateString("he-IL", { timeZone: "Asia/Jerusalem", day: "numeric", month: "numeric" })}
-                        <span className="text-xs text-muted-foreground"> · על השבוע של {formatDate(p.week_start)}</span>
-                      </span>
-                      <span className="font-medium tabular-nums">{formatILS(p.amount)}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </>
-          )}
-        </Card>
-      )}
-
-      {data.myLink && (
-        <MyLinkCard slug={data.myLink.slug} orderPay={data.pay?.order_pay ?? null} weekOrders={data.earnings?.week.orders ?? 0} />
-      )}
-
-      <Card
-        title={
-          <span className="inline-flex items-center gap-2">
-            <CalendarDays className="h-5 w-5" aria-hidden="true" />
-            {W.thisWeekShifts}
-          </span>
+    <div className="flex flex-col gap-2.5">
+      <Fold
+        title="שכר"
+        summary={
+          data.isOwner
+            ? `${hoursText(data.hours.month)} שעות החודש`
+            : `${paid ? formatILS(paid.total) : "—"} · ${hoursText(data.hours.month)} שעות`
         }
       >
-        <ShiftList shifts={data.shifts.thisWeek} today={data.today} />
-      </Card>
+        <Line>
+          <span>שעות השבוע</span>
+          <b className="font-medium tabular-nums">{hoursText(data.hours.week)}</b>
+        </Line>
+        <Line>
+          <span>שעות החודש</span>
+          <b className="font-medium tabular-nums">{hoursText(data.hours.month)}</b>
+        </Line>
+        {data.isOwner ? (
+          <Muted className="pt-1">{W.ownerNoPay}</Muted>
+        ) : paid === null ? (
+          <Muted className="pt-1">עוד אין נתוני תשלום.</Muted>
+        ) : paid.payments.length === 0 ? (
+          <Muted className="pt-1">עוד לא שולם לך החודש.</Muted>
+        ) : (
+          paid.payments.map((p) => (
+            <Line key={p.id}>
+              <span>
+                שולם {new Date(p.paid_at).toLocaleDateString("he-IL", { timeZone: "Asia/Jerusalem", day: "numeric", month: "numeric" })}
+              </span>
+              <b className="font-medium tabular-nums">{formatILS(p.amount)}</b>
+            </Line>
+          ))
+        )}
+      </Fold>
 
-      <Card title={W.nextWeekShifts}>
-        <ShiftList shifts={data.shifts.nextWeek} today={data.today} />
-      </Card>
+      <Fold title="המשמרות שלי" summary={shiftSummary}>
+        <ShiftLines label="השבוע" shifts={thisWeek} today={data.today} />
+        <ShiftLines label="השבוע הבא" shifts={nextWeek} today={data.today} />
+      </Fold>
 
-      <RequestsCard />
+      {data.myLink && (
+        <Fold title="הקישור שלי" summary={`${data.earnings?.week.orders ?? 0} הזמנות השבוע`}>
+          <MyLink slug={data.myLink.slug} orderPay={data.pay?.order_pay ?? null} />
+        </Fold>
+      )}
 
-      <PinChangeCard />
+      <Fold title="שינוי קוד אישי">
+        <PinChange />
+      </Fold>
     </div>
   );
 }
 
 /** The employee changes their own login PIN. */
-function PinChangeCard() {
+function PinChange() {
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -226,16 +208,8 @@ function PinChangeCard() {
   );
 
   return (
-    <Card
-      title={
-        <span className="inline-flex items-center gap-2">
-          <KeyRound className="h-5 w-5" aria-hidden="true" />
-          שינוי קוד אישי
-        </span>
-      }
-    >
       <form onSubmit={submit} className="space-y-3">
-        <p className="text-sm text-muted-foreground">הקוד שאיתו נכנסים למערכת. 4 עד 8 ספרות.</p>
+        <p className="text-sm text-muted-foreground">4 עד 8 ספרות.</p>
         {field("pin-current", "הקוד הנוכחי", current, setCurrent, "current-password")}
         {field("pin-new", "קוד חדש", next, setNext, "new-password")}
         {field("pin-confirm", "הקוד החדש שוב", confirm, setConfirm, "new-password")}
@@ -253,12 +227,11 @@ function PinChangeCard() {
           {busy ? T.saving : "שמירת קוד חדש"}
         </Button>
       </form>
-    </Card>
   );
 }
 
 /** "הקישור שלי": the employee shares it, and orders through it are paid to them. */
-function MyLinkCard({ slug, orderPay, weekOrders }: { slug: string; orderPay: number | null; weekOrders: number }) {
+function MyLink({ slug, orderPay }: { slug: string; orderPay: number | null }) {
   const url = `${SITE_URL.replace(/\/$/, "")}/go/${slug}`;
   const [copied, setCopied] = useState(false);
 
@@ -283,17 +256,9 @@ function MyLinkCard({ slug, orderPay, weekOrders }: { slug: string; orderPay: nu
   }
 
   return (
-    <Card
-      title={
-        <span className="inline-flex items-center gap-2">
-          <Link2 className="h-5 w-5" aria-hidden="true" />
-          הקישור שלי
-        </span>
-      }
-    >
+    <>
       <p className="text-sm text-muted-foreground">
-        שתפו את הקישור בוואטסאפ, בסטטוס או ברשתות. מי שמזמין דרכו נספר לכם
-        {orderPay ? `, ועל כל הזמנה שהושלמה מקבלים ${formatILS(orderPay)}` : ""}.
+        מי שמזמין דרכו נספר לכם{orderPay ? `, ${formatILS(orderPay)} לכל הזמנה שהושלמה` : ""}.
       </p>
       <p dir="ltr" className="mt-3 break-all rounded-md bg-muted px-3 py-2 text-center font-medium">
         {url.replace(/^https?:\/\//, "")}
@@ -308,9 +273,6 @@ function MyLinkCard({ slug, orderPay, weekOrders }: { slug: string; orderPay: nu
           {copied ? "הועתק" : "העתקה"}
         </Button>
       </div>
-      <p className="mt-3 text-sm">
-        הזמנות דרך הקישור השבוע: <span className="font-semibold tabular-nums">{weekOrders}</span>
-      </p>
-    </Card>
+    </>
   );
 }

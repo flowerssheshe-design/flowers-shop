@@ -64,7 +64,43 @@ type Props = {
   /** Discount percent the customer actually gets (server-computed). */
   discountPercent?: number;
   completedOrderCount: number;
+  /** /api/inventory's answer, sent with the page (the cards show the right part of the week at once). */
+  initialStock?: unknown;
 };
+
+type StockView = {
+  stockById: Record<string, number>;
+  available: Record<string, boolean>;
+  pickupPoints: PickupPoint[];
+  pickupClosed: boolean;
+  orderingClosed: boolean;
+  deliveryStock: Record<string, number> | null;
+  site: SiteWeek | null;
+};
+
+/** Reads /api/inventory's answer. */
+function readStock(raw: unknown): StockView | null {
+  if (!raw || typeof raw !== "object") return null;
+  const data = raw as Record<string, any>;
+  if (!Array.isArray(data.inventory)) return null;
+  const stockById: Record<string, number> = {};
+  const available: Record<string, boolean> = {};
+  for (const item of data.inventory) {
+    // "orderable" = what can still be ordered at some pickup point or for delivery.
+    const stock = item.orderable ?? item.live_stock_count ?? 0;
+    stockById[item.product_id] = stock;
+    available[item.product_id] = stock > 0;
+  }
+  return {
+    stockById,
+    available,
+    pickupPoints: Array.isArray(data.pickup_points) ? data.pickup_points : [],
+    pickupClosed: data.pickup_closed === true,
+    orderingClosed: data.ordering_closed === true,
+    deliveryStock: data.delivery_stock ?? null,
+    site: data.site && Array.isArray(data.site.fridays) ? (data.site as SiteWeek) : null,
+  };
+}
 
 export function Storefront({
   products,
@@ -72,7 +108,10 @@ export function Storefront({
   qualifiesForMember,
   discountPercent = 0,
   completedOrderCount,
+  initialStock,
 }: Props) {
+  // Sent with the page: used for the first render, then refreshed by polling.
+  const [first] = useState(() => readStock(initialStock));
   const searchParams = useSearchParams();
   const { mode, isLoading: storeModeLoading, isStallOpen } = useStoreMode();
   const settings = useSystemSettings();
@@ -82,18 +121,20 @@ export function Storefront({
   const [loginMode, setLoginMode] = useState<"login" | "register">("login");
   const [upsellOpen, setUpsellOpen] = useState(false);
   const [submittedOrder, setSubmittedOrder] = useState<Order | null>(null);
-  const [stockById, setStockById] = useState<Record<string, number>>({});
-  const [pickupPoints, setPickupPoints] = useState<PickupPoint[]>([]);
+  const [stockById, setStockById] = useState<Record<string, number>>(first?.stockById ?? {});
+  const [pickupPoints, setPickupPoints] = useState<PickupPoint[]>(first?.pickupPoints ?? []);
   // Friday: the pickup stalls (or all of them) opened and closed again.
-  const [stallsPickupClosed, setStallsPickupClosed] = useState(false);
-  const [stallsDone, setStallsDone] = useState(false);
-  const [deliveryStock, setDeliveryStock] = useState<Record<string, number> | null>(null);
+  const [stallsPickupClosed, setStallsPickupClosed] = useState(first?.pickupClosed ?? false);
+  const [stallsDone, setStallsDone] = useState(first?.orderingClosed ?? false);
+  const [deliveryStock, setDeliveryStock] = useState<Record<string, number> | null>(first?.deliveryStock ?? null);
   const [pickupStallId, setPickupStallId] = useState<string>("");
   // Friday: every pickup stall is closed / every stall is closed (nowhere to bring orders from).
-  const [stockLoading, setStockLoading] = useState(true);
-  const [liveProducts, setLiveProducts] = useState<Product[]>(products);
+  const [stockLoading, setStockLoading] = useState(!first);
+  const [liveProducts, setLiveProducts] = useState<Product[]>(() =>
+    first ? products.map((p) => (first.available[p.id] !== undefined ? { ...p, is_available: first.available[p.id] } : p)) : products,
+  );
   // The part of the week and the Fridays one can order for (null before it loads).
-  const [site, setSite] = useState<SiteWeek | null>(null);
+  const [site, setSite] = useState<SiteWeek | null>(first?.site ?? null);
   // The Friday the customer picked for the cart (null = the first one open).
   const [cartFridayPick, setCartFridayPick] = useState<string | null>(null);
   // A sold-out bouquet added while the cart is for this Friday: ask to move the cart.
@@ -144,22 +185,15 @@ export function Storefront({
     async function fetchStock() {
       try {
         const res = await fetch("/api/inventory", { cache: "no-store" });
-        if (res.ok) {
-          const data = await res.json();
-          const stockMap: Record<string, number> = {};
-           const availability: Record<string, boolean> = {};
-           setPickupPoints(Array.isArray(data.pickup_points) ? data.pickup_points : []);
-           setStallsPickupClosed(data.pickup_closed === true);
-           setStallsDone(data.ordering_closed === true);
-           setDeliveryStock(data.delivery_stock ?? null);
-           setSite(data.site && Array.isArray(data.site.fridays) ? (data.site as SiteWeek) : null);
-           (data.inventory ?? []).forEach((item: any) => {
-             // "orderable" = what can still be ordered at some pickup point or for delivery.
-             const stock = item.orderable ?? item.live_stock_count ?? 0;
-             stockMap[item.product_id] = stock;
-             availability[item.product_id] = stock > 0;
-           });
-           setStockById(stockMap);
+        const v = res.ok ? readStock(await res.json()) : null;
+        if (v) {
+           const availability = v.available;
+           setPickupPoints(v.pickupPoints);
+           setStallsPickupClosed(v.pickupClosed);
+           setStallsDone(v.orderingClosed);
+           setDeliveryStock(v.deliveryStock);
+           setSite(v.site);
+           setStockById(v.stockById);
            // Reflect live inventory into product availability so that when
            // an admin cancels/deletes an order and stock is restored, the
            // product becomes purchasable again immediately.
@@ -177,7 +211,8 @@ export function Storefront({
         setStockLoading(false);
       }
     }
-    fetchStock();
+    // The page brought the first answer: the next one comes with the polling.
+    if (!first) fetchStock();
 
     // Realtime subscription + polling fallback for instant and reliable stock updates
     let supabase: ReturnType<typeof createClient> | null = null;
@@ -214,7 +249,7 @@ export function Storefront({
       }
       clearInterval(pollInterval);
     };
-  }, [mode]);
+  }, [mode, first]);
 
   // Keep form in sync when user logs in/out
   useEffect(() => {
@@ -513,7 +548,9 @@ export function Storefront({
               ? "הדוכנים נסגרו להיום. ששישי הבא לא יפתיע? אפשר כבר להזמין."
               : site?.phase === "friday"
                 ? "זמין עכשיו בדוכנים · איסוף עצמי או משלוח עד הבית"
-                : "הזמנה מראש · איסוף עצמי או משלוח עד הבית"}
+                : site?.phase === "live"
+                  ? `זמין לשישי הקרוב (${shortDate(site.thisFriday)}) · איסוף עצמי או משלוח עד הבית`
+                  : "הזמנה מראש · איסוף עצמי או משלוח עד הבית"}
           </p>
         </div>
         <ProductGrid

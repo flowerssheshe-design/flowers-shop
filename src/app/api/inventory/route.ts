@@ -7,7 +7,7 @@ import { getServerSettings } from "@/lib/settings-server";
 import { getStoreMode } from "@/lib/storeMode";
 import { currentBusinessWeek, israelWeekday } from "@/lib/staff/week";
 import { ordersHaveFriday } from "@/lib/staff/order-week";
-import { sitePhase, siteWeek, type SiteWeek } from "@/lib/site-week";
+import { sitePhase, siteStock, siteWeek, type SiteWeek } from "@/lib/site-week";
 import type { Inventory } from "@/types";
 
 export const runtime = "nodejs";
@@ -62,21 +62,10 @@ export async function GET() {
     // Friday: a stall that opened and then closed takes no more orders; when all of them did, nothing can be ordered.
     let pickupClosed = false;
     let orderingClosed = false;
+    let split: Awaited<ReturnType<typeof loadStallSplit>> | null = null;
     try {
-      const split = await loadStallSplit(supabase);
+      split = await loadStallSplit(supabase);
       orderingClosed = split.noOrders;
-      const configured = split.stalls.filter((s) => s.is_pickup_point);
-      pickupClosed = configured.length > 0 && configured.every((s) => split.closedForOrders.has(s.id));
-      pickupPoints = configured
-        .filter((s) => !split.closedForOrders.has(s.id))
-        .map((s) => ({
-          id: s.id,
-          name: s.name,
-          location: s.location,
-          stock: Object.fromEntries(Array.from(split.split.entries()).map(([pid, p]) => [pid, p.stallFree[s.id] ?? 0])),
-        }));
-      deliveryStock = Object.fromEntries(Array.from(split.split.entries()).map(([pid, p]) => [pid, p.deliveryFree]));
-      orderable = new Map(Array.from(split.split.entries()).map(([pid, p]) => [pid, p.orderable]));
     } catch (e) {
       console.error("inventory GET stall split:", e);
     }
@@ -93,6 +82,25 @@ export async function GET() {
       site = hasFriday ? w : { ...w, fridays: w.fridays.filter((f) => f === w.thisFriday) };
     } catch (e) {
       console.error("inventory GET site week:", e);
+    }
+
+    if (split) {
+      // Until Thursday the website sells from the whole supplier order; on Friday, from each stall (§6).
+      const phase = site?.phase ?? "friday";
+      const configured = split.stalls.filter((s) => s.is_pickup_point);
+      const open = configured.filter((s) => !split!.closedForOrders.has(s.id));
+      const offer = new Map(
+        Array.from(split.split.entries()).map(([pid, p]) => [pid, siteStock(phase, p, open.map((s) => s.id))]),
+      );
+      pickupClosed = configured.length > 0 && configured.every((s) => split!.closedForOrders.has(s.id));
+      pickupPoints = open.map((s) => ({
+        id: s.id,
+        name: s.name,
+        location: s.location,
+        stock: Object.fromEntries(Array.from(offer.entries()).map(([pid, o]) => [pid, o.stalls[s.id] ?? 0])),
+      }));
+      deliveryStock = Object.fromEntries(Array.from(offer.entries()).map(([pid, o]) => [pid, o.delivery]));
+      orderable = new Map(Array.from(offer.entries()).map(([pid, o]) => [pid, o.orderable]));
     }
 
     const inventory = (data ?? []).map((row) => ({

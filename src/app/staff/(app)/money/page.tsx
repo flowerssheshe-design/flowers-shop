@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 export default async function MoneyPage({ searchParams }: { searchParams: Promise<{ full?: string }> }) {
   await requireStaffPage("money");
   if ((await searchParams).full) return <MoneyView />;
-  const data = await preload(["/api/staff/money?weeks=12", "/api/staff/closing", "/api/staff/supply"]);
+  const data = await preload(["/api/staff/money?weeks=12"]);
   return (
     <Preload data={data}>
       <OwnerMoney />

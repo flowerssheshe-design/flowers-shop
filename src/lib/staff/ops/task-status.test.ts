@@ -12,6 +12,8 @@ describe("ops week task pills", () => {
     expect(splitDone({ lockedAt: null, supplierOrdered: true, products: [{ live: 10, plan: {} }] })).toBe(false);
     expect(splitDone({ lockedAt: null, supplierOrdered: true, products: [{ live: 10, plan: { a: 4 } }] })).toBe(false);
     expect(splitDone({ lockedAt: null, supplierOrdered: true, products: [{ live: 10, plan: { a: 4, b: 6 } }] })).toBe(true);
+    // More was ordered after the split was saved: not done until the extra is split too.
+    expect(splitDone({ lockedAt: null, supplierOrdered: true, products: [{ live: 10, toSplit: 14, plan: { a: 4, b: 6 } }] })).toBe(false);
     // A split saved before the supplier order doesn't count yet.
     expect(splitDone({ lockedAt: null, supplierOrdered: false, products: [{ live: 10, plan: { a: 10 } }] })).toBe(false);
   });

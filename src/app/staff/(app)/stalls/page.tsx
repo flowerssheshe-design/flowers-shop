@@ -18,5 +18,17 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ a
       </Preload>
     );
   }
-  return <StallsView me={employee} />;
+  // Stall management's panels load together with the page; the budget needs the week from the schedule.
+  const [data, withPay] = await Promise.all([
+    preload(["/api/staff/stalls", "/api/staff/supply", "/api/staff/inventory/split"]),
+    preload(["/api/staff/schedule"]).then(async (d) => {
+      const week = (d["/api/staff/schedule"] as { weekStart?: string } | undefined)?.weekStart;
+      return week ? { ...d, ...(await preload([`/api/staff/schedule/pay?week=${week}`])) } : d;
+    }),
+  ]);
+  return (
+    <Preload data={{ ...data, ...withPay }}>
+      <StallsView me={employee} />
+    </Preload>
+  );
 }

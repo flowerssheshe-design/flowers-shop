@@ -79,11 +79,7 @@ function cachedEmployee(id: string): Promise<StaffEmployee | null> {
 async function readEmployee(id: string): Promise<StaffEmployee | null> {
   try {
     const admin = createAdminClient();
-    const { data, error } = await admin
-      .from("employees")
-      .select("*")
-      .eq("id", id)
-      .maybeSingle();
+    const { data, error } = await admin.from("employees").select("*").eq("id", id).maybeSingle();
     if (error || !data || data.is_active !== true || data.deleted_at) return null;
     if (!STAFF_ROLES.includes(data.role as StaffRole)) return null;
     const roles: string[] = Array.isArray(data.roles) ? data.roles.map(String) : data.role === "worker" ? [] : [String(data.role)];

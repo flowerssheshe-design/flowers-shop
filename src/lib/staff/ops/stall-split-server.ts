@@ -51,7 +51,7 @@ export type StallSplitState = {
   suggested: Map<string, Record<string, number>>;
   /** Each stall's share of the stall sales in the last 3 weeks (percent; {} = none). */
   history: Record<string, number>;
-  /** Ordered from the supplier this week (what arrived, once written). */
+  /** Ordered from the supplier this week (the locked "להזמין", with later fixes; not what arrived). */
   ordered: Map<string, number>;
   /** Sold on the website this week (not cancelled). */
   webSold: Map<string, number>;
@@ -184,11 +184,20 @@ export async function loadStallSplit(admin: Admin, opts: { now?: Date } = {}): P
   const history = sharesFromSales(stalls.map((s) => s.id), unitsByStall);
 
   const ordered = new Map<string, number>();
-  for (const l of (linesRes.data ?? []) as { product_id: string; final_qty?: number; received_qty?: number | null }[]) {
-    ordered.set(String(l.product_id), Number(l.received_qty ?? l.final_qty) || 0);
+  for (const l of (linesRes.data ?? []) as { product_id: string; final_qty?: number }[]) {
+    ordered.set(String(l.product_id), Number(l.final_qty) || 0);
   }
   const webSold = new Map<string, number>();
   for (const o of webRes.data ?? []) for (const it of normalizeItems(o.items)) webSold.set(it.productId, (webSold.get(it.productId) ?? 0) + it.qty);
+  // Thursday's split starts from what was ordered from the supplier, minus the
+  // website orders (they are already pinned to their stall or go out as
+  // deliveries). What arrived on Friday doesn't change it: a shortage comes
+  // off the stalls' free part. Before the order is sent: the general stock.
+  const supplierOrdered = Boolean(w?.supplier_ordered_at);
+  const base = new Map<string, number>();
+  if (supplierOrdered) {
+    for (const [pid, qty] of Array.from(ordered.entries())) base.set(pid, Math.max(0, qty - (webSold.get(pid) ?? 0)));
+  }
 
   const mode = parseSplitMode(w?.stall_split_mode);
   const savedPercents = (w?.stall_split_percents && typeof w.stall_split_percents === "object" ? w.stall_split_percents : {}) as Record<string, number>;
@@ -198,6 +207,7 @@ export async function loadStallSplit(admin: Admin, opts: { now?: Date } = {}): P
     stalls,
     productIds: products.map((p) => p.id),
     live,
+    base,
     pickups,
     closedForOrders,
     noOrders,
@@ -209,6 +219,7 @@ export async function loadStallSplit(admin: Admin, opts: { now?: Date } = {}): P
     stalls,
     productIds: products.map((p) => p.id),
     live,
+    base,
     plan,
     percents,
     pickups,
@@ -236,7 +247,7 @@ export async function loadStallSplit(admin: Admin, opts: { now?: Date } = {}): P
     webSold,
     resetAt,
     resetNote: resetAt ? w?.split_reset_note ?? null : null,
-    supplierOrdered: Boolean(w?.supplier_ordered_at),
+    supplierOrdered,
   };
 }
 
@@ -373,6 +384,8 @@ export function splitPayload(state: StallSplitState) {
         id: p.id,
         title: p.title,
         live: s.live,
+        toSplit: s.toSplit,
+        planned: s.planned,
         plan,
         stallFree: s.stallFree,
         pickups: s.pickups,

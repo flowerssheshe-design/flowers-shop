@@ -29,10 +29,28 @@ async function loadProducts(): Promise<Product[]> {
   }
 }
 
+/**
+ * The stock and the part of the week, sent with the page: the same answer the
+ * storefront gets from /api/inventory (same handler, in this process), so the
+ * cards don't first show the wrong part of the week. null = the client fetches it.
+ */
+async function loadStock(): Promise<unknown> {
+  if (!SUPABASE_CONFIGURED) return null;
+  try {
+    const { GET } = await import("@/app/api/inventory/route");
+    const res = await GET();
+    return res.ok ? await res.json() : null;
+  } catch (e) {
+    console.error("storefront stock preload:", e);
+    return null;
+  }
+}
+
 export default async function HomePage() {
-  const [products, user] = await Promise.all([
+  const [products, user, stock] = await Promise.all([
     loadProducts(),
     getSessionUser(),
+    loadStock(),
   ]);
 
   let qualifies = false;
@@ -53,6 +71,7 @@ export default async function HomePage() {
         qualifiesForMember={qualifies}
         discountPercent={discountPercent}
         completedOrderCount={completedCount}
+        initialStock={stock}
       />
     </Suspense>
   );

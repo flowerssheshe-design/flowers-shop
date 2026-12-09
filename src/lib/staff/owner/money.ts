@@ -320,7 +320,8 @@ export type MoneyOverview = {
   removed: { weekStart: string; weekEnd: string }[];
   thisMonth: MoneyTotals & { month: string };
   allTime: MoneyTotals & { since: string | null };
-  payments: { week: PaymentSplit; allTime: PaymentSplit };
+  /** byWeek: how each recent week was paid (cash / Bit / PayBox), by its weekStart. */
+  payments: { week: PaymentSplit; allTime: PaymentSplit; byWeek: Record<string, PaymentSplit> };
   bestSellers: { website: ProductSales[]; stalls: ProductSales[] };
 };
 
@@ -349,19 +350,26 @@ export function buildMoneyOverview(input: MoneyOverviewInput): MoneyOverview {
   );
   const top = input.topProducts ?? 5;
   const sales = productSales(allOrders, input.products);
+  const recent = weeks
+    .slice(0, Math.max(1, input.recent))
+    .filter((w) => w.isCurrent || !input.since || w.weekEnd >= input.since.slice(0, 10));
+  const byWeek: Record<string, PaymentSplit> = {};
+  for (const w of recent) {
+    const win = weekWindow(businessWeekOf(w.weekStart, input.settings, input.now), input.settings);
+    byWeek[w.weekStart] = paymentSplit(allOrders.filter((o) => inWindow(o.created_at, win)));
+  }
 
   return {
     current,
     // Weeks before the business started are just empty rows; leave them out.
-    recent: weeks
-      .slice(0, Math.max(1, input.recent))
-      .filter((w) => w.isCurrent || !input.since || w.weekEnd >= input.since.slice(0, 10)),
+    recent,
     removed: removedWeeks.map((w) => ({ weekStart: w.weekStart, weekEnd: w.weekEnd })),
     thisMonth: { ...sumWeeks(weeks.filter((w) => monthKey(w.weekStart) === month)), month },
     allTime: { ...sumWeeks(weeks), since: input.since ?? null },
     payments: {
       week: paymentSplit(allOrders.filter((o) => inWindow(o.created_at, curWin))),
       allTime: paymentSplit(allOrders),
+      byWeek,
     },
     bestSellers: { website: sales.website.slice(0, top), stalls: sales.stalls.slice(0, top) },
   };

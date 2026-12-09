@@ -9,7 +9,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { StaffPageHeader } from "@/components/staff/StaffShell";
-import { Box, Btn, Line, Muted, Quiet, ils } from "@/components/staff/ui/kit";
+import { Box, Btn, Fold, Line, Muted, Quiet, ils } from "@/components/staff/ui/kit";
 import { useToast } from "@/components/ui/toaster";
 import { opsFetch } from "@/lib/staff/ops/client";
 import { T } from "@/lib/staff/labels";
@@ -23,13 +23,8 @@ type Finance = {
   netProfit: number;
 };
 type MoneyWeek = { weekStart: string; isCurrent: boolean; finance: Finance };
-type MoneyData = { current: MoneyWeek | null; recent: MoneyWeek[]; payments: { week: { bit: number; paybox: number; cash: number } } };
-type ClosingLite = {
-  stalls: { stall: { id: string; name: string }; cashExpected: number; saved: { cash_counted: number | null } | null }[];
-  seller?: Record<string, { cash: number | null }>;
-};
-type SupplyLite = { scheduled: Record<string, { name: string }[]> };
-
+type Paid = { bit: number; paybox: number; cash: number; other: number; pending: { count: number; amount: number } };
+type MoneyData = { current: MoneyWeek | null; recent: MoneyWeek[]; payments: { week: Paid; byWeek?: Record<string, Paid> } };
 const short = (iso: string) => {
   const [, m, d] = iso.split("-");
   return `${Number(d)}.${Number(m)}`;
@@ -42,8 +37,6 @@ const friday = (weekStart: string) => {
 
 export function OwnerMoney() {
   const money = useJson<MoneyData>("/api/staff/money?weeks=12");
-  const closing = useJson<ClosingLite>("/api/staff/closing");
-  const supply = useJson<SupplyLite>("/api/staff/supply");
   const [i, setI] = React.useState(0);
 
   const weeks = money.data?.recent ?? [];
@@ -99,27 +92,9 @@ export function OwnerMoney() {
               <b className={f.netProfit < 0 ? "text-lg font-medium text-[#7A3A2A]" : "text-lg font-medium"}>{ils(f.netProfit)}</b>
             </Line>
           </Box>
-          {w.isCurrent && money.data && (
-            <div className="flex flex-col gap-2.5">
-              <Muted className="mt-1 lg:mt-0">איפה הכסף</Muted>
-              <Box className="py-1">
-                {(closing.data?.stalls ?? []).map((s) => {
-                  const cash = s.saved?.cash_counted ?? closing.data?.seller?.[s.stall.id]?.cash ?? s.cashExpected;
-                  if (!cash) return null;
-                  const seller = supply.data?.scheduled[s.stall.id]?.[0]?.name?.split(" ")[0];
-                  return (
-                    <Line key={s.stall.id}>
-                      <span>מזומן אצל {seller ?? s.stall.name}</span>
-                      <b className="font-medium">{ils(cash)}</b>
-                    </Line>
-                  );
-                })}
-                <Line>
-                  <span>ביט ופייבוקס</span>
-                  <b className="font-medium">{ils(money.data.payments.week.bit + money.data.payments.week.paybox)}</b>
-                </Line>
-              </Box>
-            </div>
+          {money.data && (
+            // How this week's income was paid (owner, 2026-12-09): cash, Bit, PayBox, for the week shown.
+            <WeekPaid paid={money.data.payments.byWeek?.[w.weekStart] ?? (w.isCurrent ? money.data.payments.week : null)} />
           )}
           <SupplierCosts key={w.weekStart} week={w.weekStart} />
           <Link href="/staff/money?full=1" className="mt-1 lg:col-span-2 min-h-11 py-2 text-center text-sm underline underline-offset-2">
@@ -128,6 +103,35 @@ export function OwnerMoney() {
         </div>
       )}
     </>
+  );
+}
+
+function WeekPaid({ paid }: { paid: Paid | null }) {
+  if (!paid) return null;
+  const rows: [string, number][] = [
+    ["מזומן", paid.cash],
+    ["ביט", paid.bit],
+    ["פייבוקס", paid.paybox],
+  ];
+  if (paid.other > 0) rows.push(["אחר", paid.other]);
+  return (
+    <div className="flex flex-col gap-2.5">
+      <Muted className="mt-1 lg:mt-0">איך שילמו בשבוע הזה</Muted>
+      <Box className="py-1">
+        {rows.map(([label, n]) => (
+          <Line key={label}>
+            <span>{label}</span>
+            <b className="font-medium">{ils(n)}</b>
+          </Line>
+        ))}
+        {paid.pending.count > 0 && (
+          <Line>
+            <Muted>מחכים לתשלום ({paid.pending.count})</Muted>
+            <Muted>{ils(paid.pending.amount)}</Muted>
+          </Line>
+        )}
+      </Box>
+    </div>
   );
 }
 
@@ -192,8 +196,12 @@ function SupplierCosts({ week }: { week: string }) {
   }
 
   return (
-    <div className="flex flex-col gap-2.5 lg:col-span-2 lg:max-w-3xl">
-      <Muted className="mt-1">הספק</Muted>
+    <Fold
+      title="הספק"
+      summary={`עלות ${ils(total)}${paid.trim() !== "" ? ` · שולם ${ils(Number(paid) || 0)}` : ""}`}
+      className="lg:col-span-2 lg:max-w-3xl"
+    >
+      <div className="flex flex-col gap-2.5">
       <Box>
         <div className="grid grid-cols-[1fr_3rem_5rem_4.5rem] items-center gap-x-2 gap-y-2 text-[15px]">
           <span />
@@ -245,6 +253,7 @@ function SupplierCosts({ week }: { week: string }) {
           {busy ? "שומר…" : "שמור"}
         </Btn>
       )}
-    </div>
+      </div>
+    </Fold>
   );
 }

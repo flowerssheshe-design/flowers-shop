@@ -121,8 +121,8 @@ export async function GET() {
               },
           history: [...history].reverse(),
           paysResponsibility: allRoles.some((r) => PAID_RESPONSIBILITIES.includes(r)),
-          // Any employee can get pay per order through their own link (owners are never paid).
-          paysOrders: !allRoles.includes("owner"),
+          // Only the order manager is paid per order through their own link (owner, 2026-12-09).
+          paysOrders: allRoles.includes("customer_manager") && !allRoles.includes("owner"),
           budgetPaid: workTypes.some((w) => BUDGET_WORK_TYPES.includes(w)),
         };
       })

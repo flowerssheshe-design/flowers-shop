@@ -268,3 +268,47 @@ describe("free bouquets", () => {
     expect(checkFreeQty(5, -1)).not.toBeNull();
   });
 });
+
+describe("Thursday split starts from what was ordered", () => {
+  // Ordered 40, 4 website orders (3 pinned to a), so 36 are left to split.
+  it("splits ordered minus website orders, even when the general stock says otherwise", () => {
+    const s = computeSplit(
+      base({ live: new Map([["rose", 36]]), base: new Map([["rose", 36]]), percents: { a: 50, b: 50 }, pickups: q({ a: { rose: 3 } }) }),
+    ).get("rose")!;
+    expect(s.toSplit).toBe(36);
+    expect(s.planned).toEqual({ a: 18, b: 18 });
+    expect(s.stallFree).toEqual({ a: 18, b: 18 });
+    expect(s.pickups).toEqual({ a: 3, b: 0 });
+  });
+
+  it("a shortage on arrival comes off what no stall got, then the stalls' free part; the plan stays as ordered", () => {
+    // Plan from 36: a 20, b 14, 2 left over. 6 fewer arrived: 2 from the leftover, then 4 from the biggest stall.
+    const s = computeSplit(
+      base({ mode: "count", live: new Map([["rose", 30]]), base: new Map([["rose", 36]]), plan: q({ a: { rose: 23 }, b: { rose: 14 } }), pickups: q({ a: { rose: 3 } }) }),
+    ).get("rose")!;
+    expect(s.toSplit).toBe(36);
+    expect(s.planned).toEqual({ a: 20, b: 14 });
+    expect(s.stallFree).toEqual({ a: 16, b: 14 });
+    expect(s.pickups.a).toBe(3);
+    expect(s.undistributed).toBe(0);
+  });
+
+  it("more arrived than ordered: the extra waits outside the stalls", () => {
+    const s = computeSplit(base({ live: new Map([["rose", 25]]), base: new Map([["rose", 20]]) })).get("rose")!;
+    expect(s.stallFree).toEqual({ a: 10, b: 10 });
+    expect(s.undistributed).toBe(5);
+  });
+
+  it("the order to the supplier was cut after the split was saved: the split shrinks with it", () => {
+    const s = computeSplit(base({ mode: "count", live: new Map([["rose", 10]]), base: new Map([["rose", 10]]), plan: q({ a: { rose: 10 }, b: { rose: 10 } }) })).get("rose")!;
+    expect(s.planned).toEqual({ a: 5, b: 5 });
+  });
+
+  it("after the lock the stalls' real stock counts, not the order", () => {
+    const s = computeSplit(
+      base({ locked: true, live: new Map([["rose", 12]]), base: new Map([["rose", 40]]), lockedStock: q({ a: { rose: 3 }, b: { rose: 9 } }) }),
+    ).get("rose")!;
+    expect(s.toSplit).toBe(12);
+    expect(s.stallFree).toEqual({ a: 3, b: 9 });
+  });
+});

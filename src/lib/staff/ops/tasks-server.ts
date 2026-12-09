@@ -31,6 +31,23 @@ export async function loadTasks(admin: Admin, who: StaffIdentity, now: Date = ne
   const range = weekOrdersRange(week, settings);
   await carryBudgetForward(admin, week.weekStart);
 
+  // Everything else in one round (each trip to the database is slow): the
+  // reads below that only some people need start here too, and are awaited
+  // where they are used.
+  const summaryWeek = defaultSummaryWeek(settings, now);
+  const paymentsP = owner ? loadPaymentsView(admin, now).catch(() => null) : Promise.resolve(null);
+  const summaryP =
+    owner && (summaryWeek.weekStart !== week.weekStart || weekday === 6)
+      ? admin.from("business_weeks").select("summary_approved_at").eq("week_start", summaryWeek.weekStart).maybeSingle()
+      : Promise.resolve(null);
+  // Before migration 056 there is no proposal: the column read fails and counts as "not proposed".
+  const proposalP = ops
+    ? admin.from("business_weeks").select("supplier_proposed_at").eq("week_start", week.weekStart).maybeSingle()
+    : Promise.resolve(null);
+  const splitP = ops && weekday <= 5 ? loadStallSplit(admin, { now }).catch(() => null) : Promise.resolve(null);
+  // Nothing may stay unhandled if this returns early (a closed week).
+  void Promise.allSettled([paymentsP, summaryP, proposalP, splitP]);
+
   const [bwRes, budgetRes, stallsRes, shiftsRes, courierRes, allocRes, pendingRes] = await Promise.all([
     admin.from("business_weeks").select("supplier_ordered_at, closed_at").eq("week_start", week.weekStart).maybeSingle(),
     admin.from("weekly_budgets").select("amount").eq("week_start", week.weekStart).maybeSingle(),
@@ -52,7 +69,7 @@ export async function loadTasks(admin: Admin, who: StaffIdentity, now: Date = ne
 
   // ---------- Owner ----------
   if (owner) {
-    const payments = await loadPaymentsView(admin, now).catch(() => null);
+    const payments = await paymentsP;
     if (payments) {
       // This week's pay only, from Friday (the stall day). Earlier weeks are on the pay page.
       const due = payments.weeks
@@ -80,13 +97,9 @@ export async function loadTasks(admin: Admin, who: StaffIdentity, now: Date = ne
       tasks.push({ id: "set-budget", group: "owner", title: "לקבוע את תקציב השכר לשבוע", href: "/staff/stalls" });
     }
     // From Saturday until approved: last Friday's summary (migration 059; nothing before it).
-    const summaryWeek = defaultSummaryWeek(settings, now);
-    if (summaryWeek.weekStart !== week.weekStart || weekday === 6) {
-      const { data: sw, error: swErr } = await admin
-        .from("business_weeks")
-        .select("summary_approved_at")
-        .eq("week_start", summaryWeek.weekStart)
-        .maybeSingle();
+    const summaryRes = await summaryP;
+    if (summaryRes) {
+      const { data: sw, error: swErr } = summaryRes;
       if (!swErr && sw && !(sw as { summary_approved_at?: string | null }).summary_approved_at) {
         tasks.push({ id: "approve-summary", group: "owner", title: "לעבור על סיכום השבוע ולאשר", href: "/staff/summary" });
       }
@@ -96,8 +109,7 @@ export async function loadTasks(admin: Admin, who: StaffIdentity, now: Date = ne
   // ---------- Tuesday: the ops manager proposes the supplier list, the owner approves ----------
   const ordered = Boolean((bwRes.data as { supplier_ordered_at?: string | null } | null)?.supplier_ordered_at);
   if (ops && !ordered) {
-    // Before migration 056 there is no proposal: the column read fails and counts as "not proposed".
-    const { data: prop } = await admin.from("business_weeks").select("supplier_proposed_at").eq("week_start", week.weekStart).maybeSingle();
+    const prop = (await proposalP)?.data;
     const proposed = Boolean((prop as { supplier_proposed_at?: string | null } | null)?.supplier_proposed_at);
     const deadline = week.supplierOrderAt.toLocaleString("he-IL", { timeZone: "Asia/Jerusalem", weekday: "long", hour: "2-digit", minute: "2-digit" });
     if (owner && proposed) {
@@ -145,8 +157,9 @@ export async function loadTasks(admin: Admin, who: StaffIdentity, now: Date = ne
       });
     }
     // The bouquet split matters once the website sells from stock, until a manager locks it.
-    try {
-      const split = await loadStallSplit(admin, { now });
+    const split = await splitP;
+    // before migration 043: no split task
+    if (split) {
       if (split.resetAt && !split.lockedAt) {
         tasks.push({
           id: "resplit-bouquets",
@@ -170,8 +183,6 @@ export async function loadTasks(admin: Admin, who: StaffIdentity, now: Date = ne
           href: "/staff/stalls",
         });
       }
-    } catch {
-      // before migration 043: no split task
     }
   }
 

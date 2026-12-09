@@ -1,9 +1,9 @@
 "use client";
 
-import { createContext, useContext, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { ArrowRight, RefreshCw, UserRound } from "lucide-react";
+import { ArrowRight, Phone, RefreshCw, UserRound } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { StaffRole } from "@/lib/staff/access";
 import { activeTab, isTabRoot, telHref, type CallTarget, type StaffTab } from "@/lib/staff/shell";
@@ -22,6 +22,8 @@ type ShellInfo = {
   tabs: StaffTab[];
   home: string;
   calls: CallTarget[];
+  /** The worker's first name, shown in the toolbar. */
+  firstName: string;
 };
 
 const ShellContext = createContext<ShellInfo | null>(null);
@@ -32,6 +34,7 @@ const ShellContext = createContext<ShellInfo | null>(null);
  * The top row (title, person icon, call button) is drawn by StaffPageHeader.
  */
 export function StaffShell({
+  employee,
   tabs,
   home,
   calls,
@@ -48,7 +51,7 @@ export function StaffShell({
   const showTabs = tabs.length > 1;
 
   return (
-    <ShellContext.Provider value={{ tabs, home, calls }}>
+    <ShellContext.Provider value={{ tabs, home, calls, firstName: employee.full_name.trim().split(/\s+/)[0] ?? "" }}>
       {/* Phone: tabs at the bottom (as in the demo). Computer (lg): a top bar, content centered. */}
       <div className="flex min-h-screen flex-col bg-background">
         <main className={cn("mx-auto w-full min-w-0 max-w-6xl px-4 pt-3 lg:max-w-5xl lg:px-8 lg:pb-12 lg:pt-6", showTabs ? "pb-24" : "pb-8")}>{children}</main>
@@ -82,21 +85,43 @@ export function StaffShell({
   );
 }
 
-/** "Person in charge: name · חייג", one per person (the ops manager has two). */
-function CallStrip({ calls }: { calls: CallTarget[] }) {
+/**
+ * Phone icon next to the person icon (owner, 2026-12-09): tapped, a short list
+ * of everyone this person may need to call opens under it; tapped again, or a
+ * tap anywhere else, closes it. Also with one person: name and job, then the call.
+ */
+function CallButton({ calls }: { calls: CallTarget[] }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => {
+      if (box.current && !box.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("click", close);
+    return () => document.removeEventListener("click", close);
+  }, [open]);
   if (calls.length === 0) return null;
+  const icon = "inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border bg-card text-foreground hover:bg-accent";
   return (
-    <div className="flex gap-2">
-      {calls.map((c) => (
-        <a
-          key={c.id}
-          href={telHref(c.phone)}
-          className="flex min-h-11 min-w-0 flex-1 items-center justify-between gap-2 rounded-[10px] bg-secondary px-3.5 text-[15px] text-secondary-foreground hover:bg-secondary/80"
-        >
-          <span className="truncate">{c.name}</span>
-          <span className="shrink-0 font-medium">חייג</span>
-        </a>
-      ))}
+    <div ref={box} className="relative">
+      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-label="חיוג" className={cn(icon, open && "border-foreground")}>
+        <Phone className="h-5 w-5" aria-hidden="true" />
+      </button>
+      {open && (
+        <div className="absolute end-0 top-12 z-40 min-w-56 rounded-xl border bg-card p-1 shadow-lg">
+          {calls.map((c) => (
+            <a
+              key={c.id}
+              href={telHref(c.phone)}
+              className="flex min-h-11 items-center justify-between gap-3 rounded-lg px-3 text-[15px] hover:bg-accent"
+            >
+              <span className="truncate">{c.name}</span>
+              <Phone className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+            </a>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -197,14 +222,16 @@ export function StaffPageHeader({
             <RefreshCw className={cn("h-4 w-4", spinning && "animate-spin")} aria-hidden="true" />
           </button>
         )}
-        {info && <PersonButton />}
+        {info && (
+          // The toolbar: the worker's name, my area, and calling.
+          <div className="flex shrink-0 items-center gap-2">
+            {info.firstName && <span className="hidden text-sm text-muted-foreground min-[360px]:inline">{info.firstName}</span>}
+            <PersonButton />
+            <CallButton calls={info.calls} />
+          </div>
+        )}
       </div>
       {actions && <div className="mt-2 flex flex-wrap items-center gap-2">{actions}</div>}
-      {info && info.calls.length > 0 && (
-        <div className="mt-2">
-          <CallStrip calls={info.calls} />
-        </div>
-      )}
     </div>
   );
 }

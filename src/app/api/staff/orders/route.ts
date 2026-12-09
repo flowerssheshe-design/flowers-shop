@@ -6,6 +6,7 @@ import { getServerSettings } from "@/lib/settings-server";
 import { resolveWeek } from "@/lib/staff/ops/week-range";
 import { ORDER_COLUMNS, normalizeOrder, summarizeOrders } from "@/lib/staff/ops/orders";
 import { notConfigured, serverError } from "@/lib/staff/ops/http";
+import { loadOrderSources } from "@/lib/staff/ops/order-source";
 import { fridayOfWeek, inOrderWeek, ordersHaveFriday } from "@/lib/staff/order-week";
 
 export const runtime = "nodejs";
@@ -58,11 +59,21 @@ export async function GET(req: Request) {
     );
     const approverIds = Array.from(new Set([...rows, ...upcomingRows].map((r) => r.approved_by).filter(Boolean).map(String)));
     const names = new Map<string, string>();
-    if (approverIds.length) {
-      const { data: emps } = await admin.from("employees").select("id, full_name").in("id", approverIds);
-      for (const e of emps ?? []) names.set(String(e.id), String(e.full_name));
-    }
-    const orders = rows.map((r) => normalizeOrder(r, names));
+    const [, source, mine] = await Promise.all([
+      approverIds.length
+        ? admin
+            .from("employees")
+            .select("id, full_name")
+            .in("id", approverIds)
+            .then(({ data: emps }) => {
+              for (const e of emps ?? []) names.set(String(e.id), String(e.full_name));
+            })
+        : null,
+      loadOrderSources(admin, [...rows, ...upcomingRows]),
+      // The order manager's own link, shown on their orders screen.
+      admin.from("tracking_links").select("slug").eq("employee_id", guard.session.employee.id).limit(1),
+    ]);
+    const orders = rows.map((r) => normalizeOrder(r, names, source));
     const stalls = ((stallRows ?? []) as Record<string, unknown>[]).map((s) => ({
       id: String(s.id),
       name: String(s.name),
@@ -75,8 +86,9 @@ export async function GET(req: Request) {
       weekEnd: week.weekEnd,
       isCurrentWeek: week.isCurrentWeek,
       orders,
-      upcoming: upcomingRows.map((r) => normalizeOrder(r, names)),
+      upcoming: upcomingRows.map((r) => normalizeOrder(r, names, source)),
       summary: summarizeOrders(orders),
+      myLink: mine.error ? null : ((mine.data ?? [])[0]?.slug as string | undefined) ?? null,
     });
   } catch (e) {
     return serverError(e, "orders GET");

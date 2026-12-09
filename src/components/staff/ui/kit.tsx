@@ -88,7 +88,33 @@ export function Warn({ className, children }: { className?: string; children: Re
   return <div className={cn("text-sm text-[#7A3A2A]", className)}>{children}</div>;
 }
 
-/** Compact "− N +" (the number is typeable). */
+/**
+ * A number the user can type: while typing, the field may be empty or
+ * partial ("1" on the way to "12"); it is committed as it goes and settled on
+ * blur, so clearing the field never snaps back to the minimum mid-typing.
+ */
+export function useTypedNumber(value: number, commit: (n: number) => void) {
+  const [draft, setDraft] = useState<string | null>(null);
+  return {
+    value: draft ?? String(value),
+    onChange: (e: React.ChangeEvent<HTMLInputElement>) => {
+      const v = e.target.value.replace(/[^\d]/g, "");
+      setDraft(v);
+      if (v !== "") commit(Number(v));
+    },
+    onFocus: (e: React.FocusEvent<HTMLInputElement>) => e.target.select(),
+    onBlur: () => {
+      if (draft !== null && draft !== "") commit(Number(draft));
+      else if (draft === "") commit(value);
+      setDraft(null);
+    },
+    onKeyDown: (e: React.KeyboardEvent<HTMLInputElement>) => {
+      if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+    },
+  };
+}
+
+/** Compact "− N +"; the number is a field you can type in. */
 export function Stepper({
   value,
   onChange,
@@ -108,7 +134,8 @@ export function Stepper({
   big?: boolean;
 }) {
   const set = (n: number) => onChange(Math.min(max, Math.max(min, Math.trunc(n) || 0)));
-  const btn = "inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-xl leading-none hover:bg-accent disabled:opacity-30";
+  const typed = useTypedNumber(value, set);
+  const btn = "inline-flex h-11 w-10 shrink-0 items-center justify-center rounded-full text-xl leading-none hover:bg-accent disabled:opacity-30";
   return (
     <div className="flex shrink-0 items-center" role="group" aria-label={label} dir="ltr">
       <button type="button" className={btn} onClick={() => set(value - 1)} disabled={value <= min} aria-label="פחות">
@@ -117,14 +144,12 @@ export function Stepper({
       <input
         type="number"
         inputMode="numeric"
-        value={value}
         min={min}
         max={max}
-        onChange={(e) => set(Number(e.target.value))}
-        onFocus={(e) => e.target.select()}
+        {...typed}
         aria-label={label}
         className={cn(
-          "w-12 bg-transparent text-center font-medium tabular-nums outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none",
+          "h-10 w-14 rounded-lg border border-[#D9D4C7] bg-white text-center font-medium tabular-nums outline-none focus:border-[#1E2934] [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none",
           big ? "text-2xl" : "text-lg",
           warn && "text-[#7A3A2A]",
         )}
@@ -336,4 +361,44 @@ export function Quiet({ children }: { children: React.ReactNode }) {
 export function ils(n: number | null | undefined): string {
   const v = Number(n) || 0;
   return `₪${v.toLocaleString("he-IL", { maximumFractionDigits: 2 })}`;
+}
+
+/**
+ * A block that is one line until tapped (title + a short summary), and folds
+ * back on a second tap. The staff screens keep big things folded (owner, 2026-12-09).
+ */
+export function Fold({
+  title,
+  summary,
+  defaultOpen = false,
+  className,
+  children,
+}: {
+  title: React.ReactNode;
+  /** The short line shown next to the title, open or closed. */
+  summary?: React.ReactNode;
+  defaultOpen?: boolean;
+  className?: string;
+  children: React.ReactNode;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
+  return (
+    <div className={cn("rounded-xl border border-border bg-card text-[15px]", className)}>
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        className="flex min-h-12 w-full items-center justify-between gap-2 px-3.5 py-2 text-start"
+      >
+        <b className="min-w-0 truncate font-medium">{title}</b>
+        <span className="flex shrink-0 items-center gap-2 text-sm text-muted-foreground">
+          {summary}
+          <span aria-hidden="true" className={cn("inline-block text-base transition-transform", open && "rotate-180")}>
+            ⌄
+          </span>
+        </span>
+      </button>
+      {open && <div className="border-t border-[#ECE8DE] px-3.5 pb-3 pt-2.5">{children}</div>}
+    </div>
+  );
 }

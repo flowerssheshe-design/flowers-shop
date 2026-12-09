@@ -62,10 +62,12 @@ export type Earnings = {
 
 /**
  * The pay per website order (through the employee's own link) that really
- * applies: any employee can have it; 0 for owners and inactive or deleted employees.
+ * applies: the order manager only; 0 for anyone else, owners, inactive or deleted.
  */
 export function orderPayRate(employee: PayEmployee): number {
   if (isOwnerEmployee(employee)) return 0;
+  // Only the order manager is paid per order (owner, 2026-12-09).
+  if (!rolesOf(employee).includes("customer_manager")) return 0;
   if (employee.is_active === false || employee.deleted_at) return 0;
   const amount = Number(employee.order_pay);
   return Number.isFinite(amount) && amount > 0 ? Math.round(amount * 100) / 100 : 0;

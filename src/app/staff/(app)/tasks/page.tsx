@@ -20,5 +20,11 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ a
       </Preload>
     );
   }
-  return <TasksView me={employee} />;
+  // The owner's task list and the employees' requests come with the page too.
+  const data = await preload(["/api/staff/tasks", "/api/staff/requests"]);
+  return (
+    <Preload data={data}>
+      <TasksView me={employee} />
+    </Preload>
+  );
 }

@@ -1,13 +1,11 @@
 "use client";
 
 import * as React from "react";
-import { Check, Plus, Trash2, Undo2, X } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Check, Trash2, X } from "lucide-react";
 import { useToast } from "@/components/ui/toaster";
-import { Card, EmptyState, fmtDateTime, fmtWeek, sendJson } from "@/components/staff/owner/shared";
+import { fmtDate, fmtDateTime, sendJson } from "@/components/staff/owner/shared";
+import { Box, Btn, Muted, Pill, Warn } from "@/components/staff/ui/kit";
 import { T } from "@/lib/staff/labels";
-import { addDays } from "@/lib/staff/week";
 import { cn, formatILS } from "@/lib/utils";
 import type { PayrollResponse } from "@/lib/staff/owner/pay-summary";
 import type { DuePerson, DueWeek } from "@/lib/staff/owner/payments";
@@ -21,110 +19,43 @@ export function PaymentsSection({ data, onChanged }: { data: PayrollResponse; on
   const view = data.payments;
   const [weekStart, setWeekStart] = React.useState<string | null>(null);
 
-  if (!view) {
-    return (
-      <p role="status" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
-        כדי לרשום תשלומים צריך להריץ את מיגרציה 046 ב-Supabase.
-      </p>
-    );
-  }
-
-  // The summary counts only money that was really paid ("שולם").
-  const paidRows = view.summary.filter((r) => r.paidAll > 0);
+  if (!view) return <Warn>כדי לרשום תשלומים צריך להריץ את מיגרציה 046.</Warn>;
   const week = view.weeks.find((w) => w.weekStart === weekStart) ?? view.weeks.find((w) => w.left > 0) ?? view.weeks[0] ?? null;
 
   return (
-    <div className="space-y-4">
-      {/* Summary */}
-      <Card title="סיכום תשלומים">
-        {paidRows.length === 0 ? (
-          <EmptyState title="עוד לא נרשמו תשלומים" />
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead className="text-right text-xs text-muted-foreground">
-                <tr className="border-b">
-                  <th className="p-2 font-medium">עובד</th>
-                  <th className="p-2 font-medium">שולם ב-30 יום</th>
-                  <th className="p-2 font-medium">שולם מאז ומעולם</th>
-                </tr>
-              </thead>
-              <tbody>
-                {paidRows.map((r) => (
-                  <tr key={r.employee_id} className="border-b last:border-0">
-                    <td className="p-2 font-medium">{r.full_name}</td>
-                    <td className="p-2 tabular-nums">{formatILS(r.paidLast30)}</td>
-                    <td className="p-2 tabular-nums">{formatILS(r.paidAll)}</td>
-                  </tr>
-                ))}
-                <tr className="border-t-2 font-bold">
-                  <td className="p-2">סך הכל</td>
-                  <td className="p-2 tabular-nums">{formatILS(view.totals.paidLast30)}</td>
-                  <td className="p-2 tabular-nums">{formatILS(view.totals.paidAll)}</td>
-                </tr>
-              </tbody>
-            </table>
+    <Box className="py-2">
+      <div className="pb-1">
+        <b className="font-medium">לשלם</b>
+        {view.weeks.length > 0 && (
+          <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1" role="tablist" aria-label="שבוע">
+            {view.weeks.map((w) => {
+              const on = week?.weekStart === w.weekStart;
+              return (
+                <button key={w.weekStart} type="button" role="tab" aria-selected={on} onClick={() => setWeekStart(w.weekStart)} className="inline-flex min-h-11 shrink-0 items-center">
+                  <Pill tone={on ? "ink" : "grey"} className="min-h-8 px-3 text-sm">
+                    {w.isCurrent ? "השבוע" : fmtDate(w.weekStart)}
+                    {w.left > 0 && ` · ${formatILS(w.left)}`}
+                  </Pill>
+                </button>
+              );
+            })}
           </div>
         )}
-      </Card>
-
-      {/* Week to pay */}
-      <Card title="לתשלום">
-        {view.weeks.length === 0 ? (
-          <EmptyState title="אין שכר לשלם" />
-        ) : (
-          <>
-            <div className="mb-3 flex flex-wrap gap-2" role="tablist" aria-label="שבוע">
-              {view.weeks.map((w) => (
-                <button
-                  key={w.weekStart}
-                  type="button"
-                  role="tab"
-                  aria-selected={week?.weekStart === w.weekStart}
-                  onClick={() => setWeekStart(w.weekStart)}
-                  className={cn(
-                    "min-h-11 rounded-md border px-3 text-sm",
-                    week?.weekStart === w.weekStart ? "border-primary bg-primary text-primary-foreground" : "bg-background hover:bg-accent",
-                  )}
-                >
-                  {w.isCurrent ? "השבוע" : fmtWeek(w.weekStart, addDays(w.weekStart, 6))}
-                  {w.left > 0 && <span className="ms-1 font-semibold">· {formatILS(w.left)}</span>}
-                </button>
-              ))}
-            </div>
-            {week && <WeekPayments week={week} employees={data.employees} onChanged={onChanged} />}
-          </>
-        )}
-      </Card>
-    </div>
+      </div>
+      {week ? <WeekPayments week={week} onChanged={onChanged} /> : <Muted className="py-2">אין שכר לשלם</Muted>}
+    </Box>
   );
 }
 
-function WeekPayments({
-  week,
-  employees,
-  onChanged,
-}: {
-  week: DueWeek;
-  employees: PayrollResponse["employees"];
-  onChanged: () => void;
-}) {
+function WeekPayments({ week, onChanged }: { week: DueWeek; onChanged: () => void }) {
   return (
-    <div className="space-y-3">
-      <p className="text-sm text-muted-foreground">
-        {week.isCurrent ? "השבוע עוד לא נגמר: הסכום יכול לגדול עד סוף השבוע. " : ""}
-        סה״כ לשבוע: <b>{formatILS(week.total)}</b> · נשאר לשלם: <b>{formatILS(week.left)}</b>
-      </p>
+    <div>
+      {week.isCurrent && <Muted className="pb-1">השבוע עוד לא נגמר: הסכום יכול לגדול.</Muted>}
       {week.people.length === 0 ? (
-        <EmptyState title="אין שכר בשבוע הזה" />
+        <Muted className="py-2">אין שכר בשבוע הזה</Muted>
       ) : (
-        <ul className="space-y-3">
-          {week.people.map((p) => (
-            <PersonCard key={p.employee_id} weekStart={week.weekStart} person={p} onChanged={onChanged} />
-          ))}
-        </ul>
+        week.people.map((p) => <PersonCard key={p.employee_id} weekStart={week.weekStart} person={p} onChanged={onChanged} />)
       )}
-      <AddForOther weekStart={week.weekStart} employees={employees.filter((e) => !week.people.some((p) => p.employee_id === e.id))} onChanged={onChanged} />
     </div>
   );
 }
@@ -179,216 +110,149 @@ function PersonCard({ weekStart, person, onChanged }: { weekStart: string; perso
     }, "נוסף לשכר של השבוע");
   };
 
+  const [open, setOpen] = React.useState(false);
+  const last = person.payments[person.payments.length - 1];
+  const done = person.left === 0 && person.due > 0;
+
   return (
-    <li className={cn("rounded-lg border bg-background p-3", person.left === 0 && "bg-muted/30")}>
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <p className="font-semibold">{person.full_name}</p>
-        {person.left === 0 ? (
-          <span className="inline-flex items-center gap-1 text-sm font-medium text-primary">
-            <Check className="h-4 w-4" aria-hidden="true" />
-            שולם הכל
+    <div className="border-t border-[#ECE8DE] first:border-t-0">
+      {/* One line: name, then the amount to pay (editable) and "שולם"; paid → "ביטול". */}
+      <div className="flex min-h-12 items-center gap-2">
+        <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="flex min-h-11 min-w-0 flex-1 items-center gap-1.5 text-start">
+          <span className="truncate">{person.full_name}</span>
+          <span aria-hidden="true" className={cn("text-muted-foreground transition-transform", open && "rotate-180")}>
+            ⌄
           </span>
+        </button>
+        {done ? (
+          <>
+            <Muted>שולם {formatILS(person.paid)} ✓</Muted>
+            {last && (
+              <Btn
+                tone="outline"
+                small
+                disabled={busy}
+                onClick={() =>
+                  window.confirm(`לבטל את התשלום של ${formatILS(last.amount)}?`) &&
+                  void run(() => sendJson(`/api/staff/payroll/payments/${last.id}`, "DELETE"), "התשלום בוטל")
+                }
+              >
+                ביטול
+              </Btn>
+            )}
+          </>
         ) : (
-          <span className="text-sm font-semibold text-amber-700">נשאר {formatILS(person.left)}</span>
+          <>
+            <span className="flex items-center gap-1">
+              ₪
+              <input
+                type="number"
+                inputMode="decimal"
+                min={0}
+                dir="ltr"
+                value={amount}
+                onChange={(e) => setAmount(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && pay()}
+                aria-label={`סכום לתשלום ל${person.full_name}`}
+                className="h-10 w-20 rounded-lg border border-border bg-white text-center tabular-nums"
+              />
+            </span>
+            <Btn small disabled={busy || !(Number(amount) > 0)} onClick={pay}>
+              שולם
+            </Btn>
+          </>
         )}
       </div>
 
-      <ul className="mt-2 space-y-1 text-sm">
-        {person.parts.map((part, i) => (
-          <li key={i} className="flex items-center justify-between gap-2">
-            <span className="flex min-w-0 items-center gap-2">
-              {/* ✓ = paid this week, ✗ = skipped this week only. */}
-              <button
-                type="button"
-                role="switch"
-                aria-checked={!part.excluded}
-                aria-label={`${part.excluded ? "להחזיר" : "לא לשלם השבוע"}: ${part.label}`}
-                title={part.excluded ? "לא משולם השבוע. לחיצה מחזירה." : "לחיצה: לא לשלם את זה השבוע"}
-                disabled={busy}
-                onClick={() =>
-                  void run(
-                    () =>
-                      sendJson("/api/staff/payroll/exclusions", "PUT", {
-                        employee_id: person.employee_id,
-                        week_start: weekStart,
-                        part: part.key,
-                        excluded: !part.excluded,
-                      }),
-                    part.excluded ? `${part.label}: חזר לתשלום` : `${part.label}: לא ישולם השבוע`,
-                  )
-                }
-                className={cn(
-                  "inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border",
-                  part.excluded ? "border-destructive/40 bg-destructive/10 text-destructive" : "border-primary/40 bg-primary/10 text-primary",
-                )}
-              >
-                {part.excluded ? <X className="h-4 w-4" /> : <Check className="h-4 w-4" />}
-              </button>
-              <span className={cn("min-w-0 truncate", part.excluded && "text-muted-foreground line-through")}>{part.label}</span>
-            </span>
-            <span className={cn("flex shrink-0 items-center gap-1 tabular-nums", part.excluded && "text-muted-foreground line-through")}>
-              {formatILS(part.amount)}
-              {part.entryId && (
+      {open && (
+        <div className="pb-2 ps-1 text-sm">
+          {person.parts.map((part, i) => (
+            <div key={i} className="flex min-h-9 items-center justify-between gap-2">
+              <span className="flex min-w-0 items-center gap-2">
+                {/* ✓ = paid this week, ✗ = skipped this week only. */}
                 <button
                   type="button"
-                  className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-destructive"
-                  aria-label={`מחיקת ${part.label}`}
+                  role="switch"
+                  aria-checked={!part.excluded}
+                  aria-label={`${part.excluded ? "להחזיר" : "לא לשלם השבוע"}: ${part.label}`}
                   disabled={busy}
                   onClick={() =>
-                    window.confirm(`למחוק את "${part.label}"?`) &&
-                    void run(() => sendJson(`/api/staff/payroll/entries/${part.entryId}`, "DELETE"), "השורה נמחקה")
+                    void run(
+                      () =>
+                        sendJson("/api/staff/payroll/exclusions", "PUT", {
+                          employee_id: person.employee_id,
+                          week_start: weekStart,
+                          part: part.key,
+                          excluded: !part.excluded,
+                        }),
+                      part.excluded ? `${part.label}: חזר לתשלום` : `${part.label}: לא ישולם השבוע`,
+                    )
                   }
+                  className={cn(
+                    "inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border",
+                    part.excluded ? "border-destructive/40 bg-destructive/10 text-destructive" : "border-primary/40 bg-primary/10 text-primary",
+                  )}
                 >
-                  <Trash2 className="h-3.5 w-3.5" />
+                  {part.excluded ? <X className="h-4 w-4" /> : <Check className="h-4 w-4" />}
                 </button>
-              )}
-            </span>
-          </li>
-        ))}
-        <li className="flex justify-between gap-2 border-t pt-1 font-semibold">
-          <span>סה״כ</span>
-          <span className="tabular-nums">{formatILS(person.due)}</span>
-        </li>
-      </ul>
-
-      {person.payments.length > 0 && (
-        <ul className="mt-2 space-y-1 rounded-md bg-primary/5 p-2 text-sm">
+                <span className={cn("min-w-0 truncate", part.excluded && "text-muted-foreground line-through")}>{part.label}</span>
+              </span>
+              <span className={cn("flex shrink-0 items-center gap-1 tabular-nums", part.excluded && "text-muted-foreground line-through")}>
+                {formatILS(part.amount)}
+                {part.entryId && (
+                  <button
+                    type="button"
+                    className="rounded p-1 text-muted-foreground hover:text-destructive"
+                    aria-label={`מחיקת ${part.label}`}
+                    disabled={busy}
+                    onClick={() =>
+                      window.confirm(`למחוק את "${part.label}"?`) &&
+                      void run(() => sendJson(`/api/staff/payroll/entries/${part.entryId}`, "DELETE"), "השורה נמחקה")
+                    }
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </span>
+            </div>
+          ))}
+          <div className="flex justify-between gap-2 border-t border-[#ECE8DE] pt-1 font-medium">
+            <span>סה״כ לשבוע</span>
+            <span className="tabular-nums">{formatILS(person.due)}</span>
+          </div>
           {person.payments.map((pay) => (
-            <li key={pay.id} className="flex items-center justify-between gap-2">
+            <div key={pay.id} className="flex min-h-9 items-center justify-between gap-2 text-muted-foreground">
               <span>
-                שולם {formatILS(pay.amount)} <span className="text-xs text-muted-foreground">· {fmtDateTime(pay.paid_at)}</span>
+                שולם {formatILS(pay.amount)} · {fmtDateTime(pay.paid_at)}
               </span>
               <button
                 type="button"
-                className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs text-muted-foreground hover:bg-accent"
+                className="min-h-9 underline underline-offset-2"
                 disabled={busy}
                 onClick={() =>
                   window.confirm(`לבטל את התשלום של ${formatILS(pay.amount)}?`) &&
                   void run(() => sendJson(`/api/staff/payroll/payments/${pay.id}`, "DELETE"), "התשלום בוטל")
                 }
               >
-                <Undo2 className="h-3.5 w-3.5" aria-hidden="true" />
                 ביטול
               </button>
-            </li>
+            </div>
           ))}
-        </ul>
+          {adding ? (
+            <form onSubmit={addItem} className="mt-1 flex items-center gap-2">
+              <input value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="על מה? שעה נוספת" aria-label="על מה" className="h-10 min-w-0 flex-1 rounded-lg border border-border bg-white px-2" />
+              <input type="number" inputMode="decimal" min={0} dir="ltr" value={extra} onChange={(e) => setExtra(e.target.value)} placeholder="₪" aria-label="סכום" className="h-10 w-20 rounded-lg border border-border bg-white text-center" />
+              <Btn small type="submit" disabled={busy}>
+                הוסף
+              </Btn>
+            </form>
+          ) : (
+            <button type="button" onClick={() => setAdding(true)} className="mt-1 min-h-9 text-sm underline underline-offset-2">
+              + בונוס או שעה נוספת
+            </button>
+          )}
+        </div>
       )}
-
-      {adding ? (
-        <form onSubmit={addItem} className="mt-3 flex flex-wrap items-end gap-2">
-          <Input value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="על מה? למשל: שעה נוספת" className="h-11 min-w-0 flex-1" aria-label="על מה" />
-          <Input
-            type="number"
-            inputMode="decimal"
-            min={0}
-            dir="ltr"
-            value={extra}
-            onChange={(e) => setExtra(e.target.value)}
-            placeholder="50"
-            className="h-11 w-24 text-left tabular-nums"
-            aria-label="סכום"
-          />
-          <Button type="submit" className="h-11" disabled={busy}>
-            {T.save}
-          </Button>
-          <Button type="button" variant="ghost" className="h-11" onClick={() => setAdding(false)} disabled={busy}>
-            {T.cancel}
-          </Button>
-        </form>
-      ) : (
-        <button type="button" onClick={() => setAdding(true)} className="mt-2 inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline">
-          <Plus className="h-4 w-4" aria-hidden="true" />
-          הוספת שורה (שעה נוספת, בונוס…)
-        </button>
-      )}
-
-      <div className="mt-3 flex flex-wrap items-center gap-2 border-t pt-3">
-        <Input
-          type="number"
-          inputMode="decimal"
-          min={0}
-          dir="ltr"
-          value={amount}
-          onChange={(e) => setAmount(e.target.value)}
-          placeholder="0"
-          className="h-11 w-28 text-left tabular-nums"
-          aria-label={`סכום לתשלום ל${person.full_name}`}
-        />
-        <span className="text-sm text-muted-foreground">₪</span>
-        <Button className="h-11" onClick={pay} disabled={busy || !(Number(amount) > 0)}>
-          <Check className="h-4 w-4" aria-hidden="true" />
-          שולם
-        </Button>
-      </div>
-    </li>
-  );
-}
-
-/** Add a one-off item for someone with no pay this week (e.g. a one-time job). */
-function AddForOther({
-  weekStart,
-  employees,
-  onChanged,
-}: {
-  weekStart: string;
-  employees: PayrollResponse["employees"];
-  onChanged: () => void;
-}) {
-  const { toast } = useToast();
-  const [open, setOpen] = React.useState(false);
-  const [who, setWho] = React.useState("");
-  const [desc, setDesc] = React.useState("");
-  const [amount, setAmount] = React.useState("");
-  const [busy, setBusy] = React.useState(false);
-  if (employees.length === 0) return null;
-
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
-    const n = Number(amount);
-    if (!who || desc.trim().length < 2 || !(n > 0)) {
-      toast({ title: "בחרו עובד, כתבו על מה וסכום", variant: "error" });
-      return;
-    }
-    setBusy(true);
-    try {
-      await sendJson("/api/staff/payroll/entries", "POST", { employee_id: who, week_start: weekStart, amount: n, description: desc.trim() });
-      toast({ title: "נוסף לשכר של השבוע", variant: "success" });
-      setOpen(false);
-      setWho("");
-      setDesc("");
-      setAmount("");
-      onChanged();
-    } catch (err) {
-      toast({ title: err instanceof Error ? err.message : T.saveError, variant: "error" });
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return open ? (
-    <form onSubmit={submit} className="flex flex-wrap items-end gap-2 rounded-lg border border-dashed p-3">
-      <select value={who} onChange={(e) => setWho(e.target.value)} className="h-11 rounded-md border bg-background px-2 text-sm" aria-label="עובד">
-        <option value="">בחרו עובד</option>
-        {employees.map((e) => (
-          <option key={e.id} value={e.id}>
-            {e.full_name}
-          </option>
-        ))}
-      </select>
-      <Input value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="על מה?" className="h-11 min-w-0 flex-1" aria-label="על מה" />
-      <Input type="number" inputMode="decimal" min={0} dir="ltr" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="50" className="h-11 w-24 text-left" aria-label="סכום" />
-      <Button type="submit" className="h-11" disabled={busy}>
-        {T.save}
-      </Button>
-      <Button type="button" variant="ghost" className="h-11" onClick={() => setOpen(false)}>
-        {T.cancel}
-      </Button>
-    </form>
-  ) : (
-    <button type="button" onClick={() => setOpen(true)} className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline">
-      <Plus className="h-4 w-4" aria-hidden="true" />
-      תשלום לעובד אחר בשבוע הזה
-    </button>
+    </div>
   );
 }

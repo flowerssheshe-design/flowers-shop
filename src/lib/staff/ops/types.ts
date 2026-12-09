@@ -120,6 +120,8 @@ export type StaffOrder = {
   refunded_at: string | null;
   /** The Friday the order is for, when it is not the week it was made in (migration 058). */
   for_friday: string | null;
+  /** The employee or link the order came through; null = straight from the site. */
+  source?: string | null;
 };
 
 export type OrdersSummary = {

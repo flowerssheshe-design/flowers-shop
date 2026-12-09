@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { LOW_STOCK, cardState, nextFriday, pickFriday, sitePhase, siteWeek, stockLimited } from "@/lib/site-week";
+import { LOW_STOCK, cardState, nextFriday, pickFriday, sitePhase, siteStock, siteWeek, stockLimited } from "@/lib/site-week";
 import { orderableFridays, weekOrdersOr } from "@/lib/staff/order-week";
 
 // Sunday 2026-12-06 → Friday 2026-12-11.
@@ -67,5 +67,18 @@ describe("orders of a week by Friday", () => {
     expect(f).toBe(
       'and(for_friday.is.null,created_at.gte."2026-12-05T21:00:00.000Z",created_at.lt."2026-12-12T21:00:00.000Z"),for_friday.eq.2026-12-11',
     );
+  });
+});
+
+describe("what the website offers (stock plan §6)", () => {
+  const p = { live: 5, stallFree: { a: 2, b: 1 }, deliveryFree: 2, orderable: 2 };
+
+  it("after 'נשלח' until Thursday: the whole order, not one stall's share", () => {
+    expect(siteStock("live", p, ["a", "b"])).toEqual({ orderable: 5, delivery: 5, stalls: { a: 5, b: 5 } });
+    expect(siteStock("live", { ...p, live: -1 }, ["a"]).orderable).toBe(0);
+  });
+
+  it("Friday: what each stall still has", () => {
+    expect(siteStock("friday", p, ["a", "b", "c"])).toEqual({ orderable: 2, delivery: 2, stalls: { a: 2, b: 1, c: 0 } });
   });
 });

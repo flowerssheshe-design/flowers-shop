@@ -121,6 +121,20 @@ export async function saveDrop(
   return { moved };
 }
 
+/**
+ * "ביטול" of "הורדתי" (owner, 2026-12-09): the stall goes back to what the
+ * split planned (its stock follows), and the drop is no longer marked.
+ */
+export async function undoDrop(admin: Admin, opts: { stallId: string; friday: string; employeeId: string }): Promise<void> {
+  const { data, error } = await admin.from("stall_inventory").select("product_id, initial_stock").eq("stall_id", opts.stallId);
+  if (error) throw new Error(`undo drop inv: ${error.message}`);
+  const planned: Qty = {};
+  for (const r of data ?? []) planned[String(r.product_id)] = Number(r.initial_stock) || 0;
+  await saveDrop(admin, { ...opts, items: planned });
+  const { error: delErr } = await admin.from("stall_distributions").delete().eq("work_date", opts.friday).eq("stall_id", opts.stallId);
+  if (delErr) throw new Error(`undo drop clear: ${delErr.message}`);
+}
+
 export type Transfer = {
   id: string;
   from_stall_id: string;

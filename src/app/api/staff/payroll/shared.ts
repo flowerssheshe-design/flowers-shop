@@ -1,6 +1,14 @@
 import "server-only";
 import { z } from "zod";
 import type { createAdminClient } from "@/lib/supabase/admin";
+import { getServerSettings } from "@/lib/settings-server";
+import { currentBusinessWeek } from "@/lib/staff/week";
+import { HISTORY_SEED_WEEK } from "@/lib/staff/pay-context";
+import { isMissingTableError } from "@/lib/staff/owner/data";
+import { PAY_DEFAULTS_KEY, parsePayDefaults, type PayDefaults } from "@/lib/staff/pay-defaults";
+
+const NOT_READY = "טבלת היסטוריית השכר עוד לא קיימת. צריך להריץ את מיגרציה 039.";
+const NEED_060 = "צריך להריץ את מיגרציה 060 כדי לשמור תשלום לכל הזמנה.";
 
 // Helpers shared by the pay page API routes (/api/staff/payroll/**).
 
@@ -71,3 +79,83 @@ export const EntrySchema = z
   .refine((v) => Boolean(v.employee_id) || (v.payee_name ?? "").length >= 2, {
     message: "בחרו עובד, או כתבו שם (לפחות 2 תווים).",
   });
+
+/**
+ * Writes an employee's pay from this business week on (a history row, and the
+ * employee's own columns for older screens). Shared by the pay page and the
+ * pay-by-job defaults.
+ */
+export async function writePay(
+  admin: Admin,
+  target: PayrollEmployeeRow,
+  next: { pay_type: string | null; pay_rate: number | null; responsibility_pay: number | null; order_pay?: number | null },
+  byId: string,
+  needsOrderPay: boolean,
+): Promise<{ ok: true; week: string } | { ok: false; status: number; error: string }> {
+  const base = { pay_type: next.pay_type, pay_rate: next.pay_rate, responsibility_pay: next.responsibility_pay };
+    const settings = await getServerSettings();
+    const week = currentBusinessWeek(settings).weekStart;
+
+    // First change for someone without history (e.g. added after migration
+    // 039 by an old screen): keep their old pay for the weeks before.
+    const existing = await admin.from("employee_pay_history").select("effective_week").eq("employee_id", target.id).limit(1);
+    if (existing.error) {
+      if (isMissingTableError(existing.error)) return { ok: false, status: 409, error: NOT_READY };
+      return { ok: false, status: 500, error: existing.error.message };
+    }
+    const oldType = target.pay_type === "hourly" || target.pay_type === "per_shift" ? target.pay_type : null;
+    const oldRate = target.pay_rate === null || target.pay_rate === undefined ? null : Number(target.pay_rate);
+    const oldResp =
+      target.responsibility_pay === null || target.responsibility_pay === undefined ? null : Number(target.responsibility_pay);
+    if ((existing.data ?? []).length === 0 && week > HISTORY_SEED_WEEK && (oldType || oldRate !== null || oldResp !== null)) {
+      const seed = await admin.from("employee_pay_history").upsert(
+        {
+          employee_id: target.id,
+          effective_week: HISTORY_SEED_WEEK,
+          pay_type: oldType,
+          pay_rate: oldRate !== null && oldRate >= 0 ? oldRate : null,
+          responsibility_pay: oldResp !== null && oldResp >= 0 ? oldResp : null,
+        },
+        { onConflict: "employee_id,effective_week", ignoreDuplicates: true },
+      );
+      if (seed.error) return { ok: false, status: 500, error: seed.error.message };
+    }
+
+    let { error } = await admin.from("employee_pay_history").upsert(
+      {
+        employee_id: target.id,
+        effective_week: week,
+        ...next,
+        created_by: byId,
+        created_at: new Date().toISOString(),
+      },
+      { onConflict: "employee_id,effective_week" },
+    );
+    if (error && /order_pay/.test(error.message ?? "")) {
+      if (needsOrderPay) return { ok: false, status: 409, error: NEED_060 };
+      ({ error } = await admin
+        .from("employee_pay_history")
+        .upsert(
+          { employee_id: target.id, effective_week: week, ...base, created_by: byId, created_at: new Date().toISOString() },
+          { onConflict: "employee_id,effective_week" },
+        ));
+    }
+    if (error) return { ok: false, status: 500, error: error.message };
+
+    // Keep the employee columns equal to the latest pay (older screens read them).
+    let upd = await admin.from("employees").update(next).eq("id", target.id);
+    if (upd.error && /order_pay/.test(upd.error.message ?? "")) upd = await admin.from("employees").update(base).eq("id", target.id);
+    if (upd.error && /responsibility_pay/.test(upd.error.message ?? "")) {
+      upd = await admin.from("employees").update({ pay_type: next.pay_type, pay_rate: next.pay_rate }).eq("id", target.id);
+    }
+    if (upd.error) return { ok: false, status: 500, error: upd.error.message };
+
+  return { ok: true, week };
+}
+
+/** The pay by job type (system_settings "pay_defaults"); empty when never set. */
+export async function readPayDefaults(admin: Admin): Promise<PayDefaults> {
+  const { data } = await admin.from("system_settings").select("value").eq("key", PAY_DEFAULTS_KEY).maybeSingle();
+  return parsePayDefaults((data as { value?: unknown } | null)?.value ?? null);
+}
+

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { customersFromOrders, itemsTotal, manualStatus, repriceItems, sameItems } from "./order-edit";
+import { customersFromOrders, itemsTotal, manualStatus, priceManualItems, repriceItems, sameItems } from "./order-edit";
 
 const A = "a0000000-0000-4000-8000-000000000001";
 const B = "b0000000-0000-4000-8000-000000000002";
@@ -53,5 +53,21 @@ describe("order edit", () => {
     ];
     expect(customersFromOrders(rows, "יעל")).toEqual([{ name: "יעל מור כהן", phone: "0549988776", address: "הרצל 1", user_id: null, orders: 2 }]);
     expect(customersFromOrders(rows, "1112").map((c) => c.name)).toEqual(["דוד"]);
+  });
+});
+
+describe("priceManualItems", () => {
+  const products = [
+    { id: "a", title: "ורדים", price_standard: 125 },
+    { id: "b", title: "חמניות", price_standard: 90 },
+  ];
+  it("takes the regular customer's discount off today's price", () => {
+    const r = priceManualItems([{ productId: "a", qty: 2 }], products, 10);
+    expect(r.items[0].price).toBe(113);
+    expect(itemsTotal(r.items, 0)).toBe(226);
+  });
+  it("uses the manager's own price over any discount", () => {
+    const r = priceManualItems([{ productId: "a", qty: 1, price: 100 }, { productId: "b", qty: 1 }], products, 10);
+    expect(r.items.map((i) => i.price)).toEqual([100, 81]);
   });
 });

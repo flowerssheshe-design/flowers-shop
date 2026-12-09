@@ -2,6 +2,7 @@
 
 import { Minus, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useTypedNumber } from "@/components/staff/ui/kit";
 
 /** Big − / number / + control for phones. */
 export function QtyStepper({
@@ -18,6 +19,7 @@ export function QtyStepper({
   label: string;
 }) {
   const set = (n: number) => onChange(Math.min(max, Math.max(min, Math.trunc(n) || 0)));
+  const typed = useTypedNumber(value, set);
   return (
     <div className="flex items-center gap-2" role="group" aria-label={label}>
       <Button
@@ -35,9 +37,7 @@ export function QtyStepper({
         inputMode="numeric"
         min={min}
         max={max}
-        value={value}
-        onChange={(e) => set(Number(e.target.value))}
-        onFocus={(e) => e.target.select()}
+        {...typed}
         className="h-12 w-16 min-w-0 rounded-md border border-input bg-background text-center text-lg font-semibold tabular-nums"
         aria-label={label}
       />

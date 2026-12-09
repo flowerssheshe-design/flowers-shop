@@ -13,17 +13,35 @@ import { useToast } from "@/components/ui/toaster";
 import { StaffPageHeader } from "@/components/staff/StaffShell";
 import { Box, Btn, CallLink, Chip, Line, Muted, Pill, Quiet, Segmented, Sheet, Stepper, Warn, ils } from "@/components/staff/ui/kit";
 import { cn } from "@/lib/utils";
+import { SITE_URL } from "@/lib/constants";
+import { copyText } from "@/lib/copy-text";
 import { addDays } from "@/lib/staff/week";
 import { opsFetch } from "@/lib/staff/ops/client";
 import type { StaffOrder } from "@/lib/staff/ops/types";
-import type { StockRequest } from "@/lib/stock-requests";
+import {
+  REQUEST_REPLY_LABELS,
+  regularNudgeText,
+  thankYouList,
+  thankYouText,
+  requestReplyText,
+  whatsAppLink,
+  type RequestReply,
+  type StockRequest,
+} from "@/lib/stock-requests";
 import { T } from "@/lib/staff/labels";
 
 type StallOpt = { id: string; name: string; is_pickup_point: boolean; is_delivery_point: boolean };
-type OrdersData = { stalls: StallOpt[]; weekStart: string; weekEnd: string; isCurrentWeek: boolean; orders: StaffOrder[]; upcoming: StaffOrder[] };
+type OrdersData = { stalls: StallOpt[]; weekStart: string; weekEnd: string; isCurrentWeek: boolean; orders: StaffOrder[]; upcoming: StaffOrder[]; myLink?: string | null };
 type ReqStall = { id: string; name: string; seller: { name: string; phone: string | null } | null; left: Record<string, number> };
 type ReqData = { requests: StockRequest[]; stalls?: ReqStall[]; missing?: string };
 type Product = { id: string; title: string; price: number };
+
+/** Israel day of the week now: 6 = Saturday (the thank-you goes out after Friday). */
+function israelWeekdayNow(): number {
+  const day = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Jerusalem", weekday: "short" }).format(new Date());
+  return ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(day);
+}
+type Regular = { name: string; phone: string };
 
 type State = "pending" | "approved" | "requests" | "refund" | "cancelled";
 type Filter = { state: State | null; how: "delivery" | "pickup" | null; stall: string | null };
@@ -92,6 +110,10 @@ export function OrdersDesk() {
   const [week, setWeek] = React.useState<string | null>(null);
   const orders = useLoad<OrdersData>(`/api/staff/orders${week ? `?week=${week}` : ""}`);
   const reqs = useLoad<ReqData>("/api/staff/stock-requests");
+  // §5.6: regular customers who haven't ordered for this Friday yet.
+  const regulars = useLoad<{ regulars: Regular[]; total?: number }>("/api/staff/orders/regulars");
+  const [showRegulars, setShowRegulars] = React.useState(false);
+  const [showThanks, setShowThanks] = React.useState(false);
   const [q, setQ] = React.useState("");
   const [filter, setFilter] = React.useState<Filter>(NO_FILTER);
   const [sheet, setSheet] = React.useState(false);
@@ -101,6 +123,7 @@ export function OrdersDesk() {
   const [busy, setBusy] = React.useState<string | null>(null);
 
   const d = orders.data;
+  const thanks = React.useMemo(() => thankYouList(d?.orders ?? []), [d?.orders]);
   const all = React.useMemo(() => {
     if (!d) return [];
     const seen = new Set(d.orders.map((o) => o.id));
@@ -227,6 +250,43 @@ export function OrdersDesk() {
           </button>
         </div>
 
+        {d?.myLink && <MyLinkRow slug={d.myLink} />}
+
+        {d?.isCurrentWeek && regulars.data && (
+          // Always here, so it is easy to find; opens only when there is someone on it.
+          <Box className="py-1">
+            <button
+              type="button"
+              className="block w-full text-start"
+              disabled={regulars.data.regulars.length === 0}
+              onClick={() => setShowRegulars(true)}
+            >
+              <Line>
+                <span>קבועים שלא הזמינו השבוע</span>
+                {regulars.data.regulars.length > 0 ? (
+                  <Pill tone="warn">{regulars.data.regulars.length}</Pill>
+                ) : (regulars.data.total ?? 0) > 0 ? (
+                  <Muted>כולם הזמינו</Muted>
+                ) : (
+                  <Muted>אין עדיין לקוחות קבועים</Muted>
+                )}
+              </Line>
+            </button>
+          </Box>
+        )}
+
+        {d && (!d.isCurrentWeek || israelWeekdayNow() === 6) && thanks.length > 0 && (
+          // Plan 5.6: after Friday, a thank-you and an invite for next week.
+          <Box className="py-1">
+            <button type="button" className="block w-full text-start" onClick={() => setShowThanks(true)}>
+              <Line>
+                <span>הודעת תודה והזמנה לשבוע הבא</span>
+                <Pill>{thanks.length}</Pill>
+              </Line>
+            </button>
+          </Box>
+        )}
+
         {orders.error && <Quiet>{orders.error}</Quiet>}
         {!d && !orders.error && <Quiet>טוען…</Quiet>}
 
@@ -243,6 +303,7 @@ export function OrdersDesk() {
               </div>
               <Muted className="mt-0.5">
                 {itemsLine(o)} · {where(o, d.stalls)}
+                {o.source ? ` · דרך ${o.source}` : ""}
               </Muted>
               <div className="mt-2 flex gap-2">
                 <Btn small disabled={busy === o.id} onClick={() => void act(o, "approve")}>
@@ -278,6 +339,7 @@ export function OrdersDesk() {
                     <Muted className="truncate">
                       {itemsLine(o)} · {where(o, d.stalls)}
                       {o.for_friday && o.for_friday > addDays(d.weekStart, 5) ? ` · לשישי ${short(o.for_friday)}` : ""}
+                      {o.source ? ` · דרך ${o.source}` : ""}
                     </Muted>
                   </div>
                   <StatePill o={o} />
@@ -310,6 +372,63 @@ export function OrdersDesk() {
           setSheet(false);
         }}
       />
+      {showThanks && (
+        <Sheet open onClose={() => setShowThanks(false)} title="הודעת תודה">
+          <div className="flex flex-col gap-2">
+            <Muted>מי שקיבל זר בשבוע הזה. וואטסאפ נפתח עם ההודעה מוכנה.</Muted>
+            <Box className="py-1">
+              {thanks.map((c) => (
+                <Line key={c.phone}>
+                  <div className="min-w-0">
+                    <div className="truncate">{c.name}</div>
+                    <Muted>
+                      <span dir="ltr">{c.phone}</span>
+                    </Muted>
+                  </div>
+                  <a
+                    href={whatsAppLink(c.phone, thankYouText(c.name))}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex min-h-11 items-center text-sm underline underline-offset-2"
+                  >
+                    וואטסאפ
+                  </a>
+                </Line>
+              ))}
+            </Box>
+          </div>
+        </Sheet>
+      )}
+      {showRegulars && regulars.data && (
+        <Sheet open onClose={() => setShowRegulars(false)} title="קבועים שלא הזמינו השבוע">
+          <div className="flex flex-col gap-2">
+            <Muted>הזמינו באתר ברוב השבועות האחרונים, ועדיין לא לשישי הזה.</Muted>
+            <Box className="py-1">
+              {regulars.data.regulars.map((c) => (
+                <Line key={c.phone}>
+                  <div className="min-w-0">
+                    <div className="truncate">{c.name}</div>
+                    <Muted>
+                      <span dir="ltr">{c.phone}</span>
+                    </Muted>
+                  </div>
+                  <span className="flex items-center gap-3">
+                    <a
+                      href={whatsAppLink(c.phone, regularNudgeText(c.name))}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex min-h-11 items-center text-sm underline underline-offset-2"
+                    >
+                      וואטסאפ
+                    </a>
+                    <CallLink phone={c.phone}>חייג</CallLink>
+                  </span>
+                </Line>
+              ))}
+            </Box>
+          </div>
+        </Sheet>
+      )}
       {req && (
         <RequestSheet
           r={req}
@@ -322,6 +441,48 @@ export function OrdersDesk() {
         />
       )}
     </>
+  );
+}
+
+/** The order manager's own link: orders through it are theirs (and show "דרך" with their name). */
+function MyLinkRow({ slug }: { slug: string }) {
+  const url = `${SITE_URL.replace(/\/$/, "")}/go/${slug}`;
+  const [copied, setCopied] = React.useState(false);
+  async function share() {
+    if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+      await navigator.share({ url }).catch(() => undefined);
+      return;
+    }
+    window.open(`https://wa.me/?text=${encodeURIComponent(url)}`, "_blank", "noopener");
+  }
+  return (
+    <Box className="py-1">
+      <Line>
+        <div className="min-w-0">
+          <div>הקישור שלי</div>
+          <Muted className="truncate">
+            <span dir="ltr">{url.replace(/^https?:\/\//, "")}</span>
+          </Muted>
+        </div>
+        <span className="flex shrink-0 items-center gap-3">
+          <button
+            type="button"
+            className="min-h-11 text-sm underline underline-offset-2"
+            onClick={async () => {
+              if (await copyText(url)) {
+                setCopied(true);
+                window.setTimeout(() => setCopied(false), 2000);
+              }
+            }}
+          >
+            {copied ? "הועתק" : "העתקה"}
+          </button>
+          <button type="button" className="min-h-11 text-sm underline underline-offset-2" onClick={() => void share()}>
+            שיתוף
+          </button>
+        </span>
+      </Line>
+    </Box>
   );
 }
 
@@ -421,6 +582,23 @@ function RequestSheet({ r, stalls, onClose, onDone }: { r: StockRequest; stalls:
         <CallLink phone={r.customer_phone} chip>
           חייג ללקוח
         </CallLink>
+        {/* Quick answers: WhatsApp opens with the text ready; the status is marked with the buttons below. */}
+        <div>
+          <Muted>תשובה מהירה בוואטסאפ</Muted>
+          <div className="flex flex-wrap gap-1.5">
+            {(Object.keys(REQUEST_REPLY_LABELS) as RequestReply[]).map((k) => (
+              <a
+                key={k}
+                href={whatsAppLink(r.customer_phone, requestReplyText(r, k))}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-h-11 items-center"
+              >
+                <Pill className="min-h-9 px-3.5 text-sm">{REQUEST_REPLY_LABELS[k]}</Pill>
+              </a>
+            ))}
+          </div>
+        </div>
         {withStock.length > 0 && (
           <Box className="py-1">
             {withStock.map(({ s, n }) => (
@@ -549,6 +727,7 @@ function OrderPage({ o, stalls, weekStart, onBack, onChanged }: { o: StaffOrder;
           </span>
           <StatePill o={o} />
         </Box>
+        {o.source && <Muted>הגיעה דרך {o.source}</Muted>}
         <Box className="py-1">
           {o.items.map((i) => (
             <Line key={i.productId}>
@@ -671,7 +850,7 @@ function OrderPage({ o, stalls, weekStart, onBack, onChanged }: { o: StaffOrder;
 
 type Customer = { name: string; phone: string; address: string | null; user_id: string | null; orders: number };
 
-function NewOrder({ stalls, weekStart, onBack, onSaved }: { stalls: StallOpt[]; weekStart: string; onBack: () => void; onSaved: () => void }) {
+export function NewOrder({ stalls, weekStart, onBack, onSaved }: { stalls: StallOpt[]; weekStart: string; onBack: () => void; onSaved: () => void }) {
   const { toast } = useToast();
   const [mode, setMode] = React.useState<"existing" | "new">("existing");
   const [q, setQ] = React.useState("");
@@ -686,13 +865,19 @@ function NewOrder({ stalls, weekStart, onBack, onSaved }: { stalls: StallOpt[]; 
   const [address, setAddress] = React.useState("");
   const [pay, setPay] = React.useState<"bit" | "paybox" | "cash">("bit");
   const [saving, setSaving] = React.useState(false);
+  // Price: today's price, a regular customer's discount, or the manager's own price per bouquet.
+  const [priceMode, setPriceMode] = React.useState<"regular" | "member" | "own">("regular");
+  const [memberPercent, setMemberPercent] = React.useState(0);
+  const [accountPercent, setAccountPercent] = React.useState<number | null>(null);
+  const [own, setOwn] = React.useState<Record<string, string>>({});
 
   React.useEffect(() => {
     const t = window.setTimeout(
       () => {
-        opsFetch<{ customers: Customer[]; products: Product[] }>(`/api/staff/orders/manual?q=${encodeURIComponent(q)}`)
+        opsFetch<{ customers: Customer[]; products: Product[]; memberPercent?: number }>(`/api/staff/orders/manual?q=${encodeURIComponent(q)}`)
           .then((r) => {
             setFound(r.customers);
+            if (r.memberPercent != null) setMemberPercent(r.memberPercent);
             setProducts((p) => (p.length ? p : r.products));
           })
           .catch(() => undefined);
@@ -702,11 +887,35 @@ function NewOrder({ stalls, weekStart, onBack, onSaved }: { stalls: StallOpt[]; 
     return () => window.clearTimeout(t);
   }, [q]);
 
-  const total = products.reduce((a, p) => a + p.price * (qty[p.id] ?? 0), 0);
+  // A chosen customer with an account: the discount the website gives them sets the price.
+  React.useEffect(() => {
+    setAccountPercent(null);
+    if (mode !== "existing" || !who?.user_id) return;
+    let live = true;
+    opsFetch<{ discountPercent: number }>(`/api/staff/orders/manual?for=${encodeURIComponent(who.user_id)}`)
+      .then((r) => {
+        if (!live) return;
+        setAccountPercent(r.discountPercent);
+        if (r.discountPercent > 0) setPriceMode((m) => (m === "own" ? m : "member"));
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [mode, who]);
+
+  const percent = priceMode === "member" ? (accountPercent && accountPercent > 0 ? accountPercent : memberPercent) : 0;
+  const ownPrice = (id: string) => {
+    const n = Number(own[id]);
+    return priceMode === "own" && own[id] !== undefined && own[id] !== "" && Number.isFinite(n) && n >= 0 ? n : null;
+  };
+  const priceOf = (p: Product) => ownPrice(p.id) ?? (percent ? Math.round((p.price * (100 - percent)) / 100) : p.price);
+  const total = products.reduce((a, p) => a + priceOf(p) * (qty[p.id] ?? 0), 0);
+  const picked = products.filter((p) => (qty[p.id] ?? 0) > 0);
   const custName = mode === "existing" ? who?.name ?? "" : name.trim();
   const custPhone = mode === "existing" ? who?.phone ?? "" : phone.trim();
   const delivery = how === "delivery";
-  const ready = custName.length >= 2 && custPhone.length >= 9 && total > 0 && how && (!delivery || address.trim());
+  const ready = custName.length >= 2 && custPhone.length >= 9 && picked.length > 0 && how && (!delivery || address.trim());
 
   async function save() {
     setSaving(true);
@@ -719,7 +928,8 @@ function NewOrder({ stalls, weekStart, onBack, onSaved }: { stalls: StallOpt[]; 
           user_id: mode === "existing" ? who?.user_id ?? null : null,
           items: Object.entries(qty)
             .filter(([, n]) => n > 0)
-            .map(([productId, n]) => ({ productId, qty: n })),
+            .map(([productId, n]) => ({ productId, qty: n, price: ownPrice(productId) })),
+          discount_percent: percent || null,
           for_friday: friday,
           fulfillment: delivery ? "delivery" : "pickup",
           pickup_stall_id: delivery ? null : how,
@@ -791,12 +1001,49 @@ function NewOrder({ stalls, weekStart, onBack, onSaved }: { stalls: StallOpt[]; 
           {products.map((p) => (
             <Line key={p.id}>
               <span>
-                {p.title} <Muted className="inline">{ils(p.price)}</Muted>
+                {p.title}{" "}
+                <Muted className="inline">
+                  {priceOf(p) !== p.price && <s className="me-1">{ils(p.price)}</s>}
+                  {ils(priceOf(p))}
+                </Muted>
               </span>
               <Stepper label={p.title} value={qty[p.id] ?? 0} onChange={(n) => setQty((x) => ({ ...x, [p.id]: n }))} />
             </Line>
           ))}
         </Box>
+        <div className="flex flex-wrap gap-1.5">
+          <Chip on={priceMode === "regular"} onClick={() => setPriceMode("regular")}>
+            מחיר רגיל
+          </Chip>
+          {(accountPercent ?? memberPercent) > 0 && (
+            <Chip on={priceMode === "member"} onClick={() => setPriceMode("member")}>
+              לקוח קבוע −{accountPercent && accountPercent > 0 ? accountPercent : memberPercent}%
+            </Chip>
+          )}
+          <Chip on={priceMode === "own"} onClick={() => setPriceMode("own")}>
+            מחיר אחר
+          </Chip>
+        </div>
+        {accountPercent != null && accountPercent > 0 && <Muted>לקוח קבוע באתר: {accountPercent}% הנחה</Muted>}
+        {priceMode === "own" &&
+          (picked.length === 0 ? (
+            <Muted>בחרו זר כדי לקבוע לו מחיר</Muted>
+          ) : (
+            picked.map((p) => (
+              <label key={p.id} className="flex items-center justify-between gap-2 text-[15px]">
+                <span>{p.title}, לזר</span>
+                <input
+                  className={cn(field, "w-28 text-center")}
+                  value={own[p.id] ?? ""}
+                  onChange={(e) => setOwn((x) => ({ ...x, [p.id]: e.target.value.replace(/[^\d.]/g, "") }))}
+                  placeholder={String(p.price)}
+                  inputMode="decimal"
+                  dir="ltr"
+                  aria-label={`מחיר ל${p.title}`}
+                />
+              </label>
+            ))
+          ))}
         <div className="flex flex-wrap gap-1.5">
           {fridays(weekStart).map((f, i) => (
             <Chip key={f} on={friday === f} onClick={() => setFriday(f)}>

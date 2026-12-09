@@ -33,12 +33,16 @@ export function tabsFor(who: StaffIdentity): StaffTab[] {
   const owner = hasRole(who, "owner");
   const ops = hasRole(who, "ops_manager");
   if (owner) {
-    tabs.push(
+    // Team and pay are a tab each (owner, 2026-12-09): the owner's five, nothing added.
+    return [
       { key: "now", label: "עכשיו", href: "/staff", match: ["/staff", "/staff/summary"] },
-      { key: "money", label: "כסף", href: "/staff/money", match: ["/staff/money", "/staff/expenses", "/staff/payroll"] },
+      { key: "money", label: "כסף", href: "/staff/money", match: ["/staff/money", "/staff/expenses"] },
+      { key: "team", label: "צוות", href: "/staff/team", match: ["/staff/team"] },
+      { key: "payroll", label: "שכר", href: "/staff/payroll", match: ["/staff/payroll"] },
       { key: "more", label: "עוד", href: "/staff/more", match: ["/staff/more"], rest: true },
-    );
-  } else if (ops) {
+    ];
+  }
+  if (ops) {
     tabs.push(
       {
         key: "week",
@@ -46,7 +50,7 @@ export function tabsFor(who: StaffIdentity): StaffTab[] {
         href: "/staff/tasks",
         match: ["/staff/tasks", "/staff/schedule", "/staff/inventory"],
       },
-      { key: "field", label: "שישי בשטח", href: "/staff/stalls", match: ["/staff/stalls", "/staff/closing"] },
+      { key: "field", label: "שישי בשטח", href: "/staff/stalls", match: ["/staff/stalls"] },
       { key: "team", label: "צוות", href: "/staff/team", match: ["/staff/team"] },
     );
   }
@@ -92,20 +96,48 @@ export type CallCandidate = {
   is_active: boolean;
 };
 
+/** Who works this week's Friday, by job (employee ids). */
+export type WeekCrew = { drivers: string[]; couriers: string[]; sellers: string[] };
+
 /**
- * Who the call button rings (owner's decisions, 2026-12-08): seller, driver
+ * Who the call button rings (owner's decisions, 2026-12-08/09): seller, driver
  * and courier ring every ops manager; the ops manager and the order manager
  * ring the owners (owner and partner alike). The owner rings no one.
+ * On top, the people this week's Friday needs (2026-12-09): the ops manager
+ * gets the driver, the courier and the sellers; a seller gets the driver; the
+ * driver gets the sellers. Each of those shows with their job.
  */
-export function callTargetsFor(me: StaffIdentity & { id: string }, people: CallCandidate[]): CallTarget[] {
+export function callTargetsFor(
+  me: StaffIdentity & { id: string },
+  people: CallCandidate[],
+  crew: WeekCrew = { drivers: [], couriers: [], sellers: [] },
+): CallTarget[] {
   if (hasRole(me, "owner")) return [];
-  const manager = hasRole(me, "ops_manager") || hasRole(me, "customer_manager");
+  const usable = people.filter((p) => p.is_active && p.id !== me.id && p.phone);
+  const byId = new Map(usable.map((p) => [p.id, p]));
+  const ops = hasRole(me, "ops_manager");
+  const manager = ops || hasRole(me, "customer_manager");
   const want = manager ? "owner" : "ops_manager";
-  return people
-    .filter((p) => p.is_active && p.id !== me.id && p.phone)
+  const out: CallTarget[] = usable
     .filter((p) => p.role === want || (p.roles ?? []).includes(want))
-    .map((p) => ({ id: p.id, name: p.full_name, phone: p.phone as string }))
-    .sort((a, b) => a.name.localeCompare(b.name, "he"));
+    .sort((a, b) => a.full_name.localeCompare(b.full_name, "he"))
+    // Name and job, the same for everyone in the list (owner, 2026-12-09).
+    .map((p) => ({ id: p.id, name: `${p.full_name} · ${manager ? "בעלים" : "מנהל תפעול"}`, phone: p.phone as string }));
+
+  const extra: [string[], string][] = [];
+  if (ops) extra.push([crew.drivers, "נהג"], [crew.couriers, "שליח"], [crew.sellers, "מוכר"]);
+  else {
+    if (me.work_types.includes("stall_seller")) extra.push([crew.drivers, "נהג"]);
+    if (me.work_types.includes("supply_runner")) extra.push([crew.sellers, "מוכר"]);
+  }
+  for (const [ids, job] of extra) {
+    for (const id of ids) {
+      const p = byId.get(id);
+      if (!p || out.some((t) => t.id === id)) continue;
+      out.push({ id, name: `${p.full_name} · ${job}`, phone: p.phone as string });
+    }
+  }
+  return out;
 }
 
 /** A tel: link for an Israeli number as stored (digits, maybe +972). */

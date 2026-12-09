@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { defaultPayFor } from "@/lib/staff/pay-defaults";
+import { readPayDefaults, writePay } from "../payroll/shared";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireStaff } from "@/lib/staff/guard";
 import { forgetStaffSessions } from "@/lib/staff/session";
@@ -116,6 +118,24 @@ export async function POST(req: Request) {
     }
     let saved = data as unknown as EmployeeRow;
     await ensureOwnLink(admin, saved);
+    if (!pay.pay) {
+      // No pay given: the pay of their job (owner, 2026-12-09), when one is set.
+      try {
+        const own = defaultPayFor({ role, roles, work_types: row.work_types as string[] }, await readPayDefaults(admin));
+        if (own.pay_rate !== null || own.responsibility_pay !== null || own.order_pay !== null) {
+          const res = await writePay(
+            admin,
+            { id: saved.id, full_name: v.full_name, role, roles, pay_type: null, pay_rate: null },
+            own,
+            guard.session.employee.id,
+            false,
+          );
+          if (!res.ok) console.error("team POST default pay:", res.error);
+        }
+      } catch (e) {
+        console.error("team POST default pay:", e);
+      }
+    }
     if (pay.pay) {
       // Same as the pay page: a history row from this week, and the current values on the employee.
       const week = currentBusinessWeek(await getServerSettings()).weekStart;

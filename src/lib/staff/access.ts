@@ -91,8 +91,6 @@ const isCustomerManager = (w: StaffIdentity) => hasRole(w, "customer_manager");
 // Marketing decisions are the owner's; the customer manager carries them out.
 // Website orders: payments, preparing, the customers' WhatsApp.
 const handlesOrders = (w: StaffIdentity) => isOwnerOrOps(w) || isCustomerManager(w);
-// Friday closing and transfers between stalls: the ops manager.
-const closesFriday = isOwnerOrOps;
 // Work types are separate from responsibilities: a customer manager can also sell at a stall.
 const hasWork = (type: WorkType) => (w: StaffIdentity) => isOwnerOrOps(w) || w.work_types.includes(type);
 
@@ -138,7 +136,9 @@ export const SECTIONS: Section[] = [
   { key: "tasks", href: "/staff/tasks", label: "משימות", group: "overview", icon: "ListChecks", allow: isOwnerOrOps },
 
   { key: "stall", href: "/staff/stall", label: "מכירה בדוכן", group: "stall", icon: "ShoppingBasket", allow: hasWork("stall_seller") },
-  { key: "closing", href: "/staff/closing", label: "סגירת שישי", group: "stall", icon: "ClipboardCheck", allow: closesFriday },
+  // Friday's closing API (donated, gaps, transfers): the ops manager does it inside "שישי בשטח".
+  // No page of its own since the stalls lead role was removed (owner's decision 2026-12-09).
+  { key: "closing", href: "/staff/stalls", label: "סגירת שישי", group: "stall", icon: "ClipboardCheck", allow: isOwnerOrOps, inMenu: () => false },
   { key: "stalls", href: "/staff/stalls", label: "ניהול דוכנים ושיבוץ", group: "stall", icon: "Store", allow: isOwnerOrOps },
 
   { key: "orders", href: "/staff/orders", label: "הזמנות לקוחות", group: "orders", icon: "ClipboardList", allow: handlesOrders },

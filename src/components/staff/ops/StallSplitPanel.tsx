@@ -16,6 +16,10 @@ type SplitProduct = {
   id: string;
   title: string;
   live: number;
+  /** Before the lock: what there is to split (ordered from the supplier minus website orders). */
+  toSplit?: number;
+  /** Before the lock: each stall's free part as planned from what was ordered. */
+  planned?: Record<string, number>;
   plan: Record<string, number>;
   stallFree: Record<string, number>;
   pickups: Record<string, number>;
@@ -24,7 +28,7 @@ type SplitProduct = {
   orderable: number;
   /** Thursday's suggestion: free bouquets per stall by recent stall sales. */
   suggested?: Record<string, number>;
-  /** Ordered from the supplier (what arrived, once written). */
+  /** Ordered from the supplier (the locked "להזמין", not what arrived). */
   ordered?: number;
   /** Sold on the website this week. */
   webSold?: number;
@@ -59,9 +63,13 @@ function when(iso: string) {
 
 const num = (v: string | undefined) => Math.max(0, Math.floor(Number(v) || 0));
 
+/** Before the lock the split is from what was ordered; after it, the stalls' real stock. */
+const freeOf = (data: SplitData, p: SplitProduct) => (data.lockedAt ? p.stallFree : p.planned ?? p.stallFree);
+const poolOf = (data: SplitData, p: SplitProduct) => (data.lockedAt ? p.live : p.toSplit ?? p.live);
+
 function draftsFrom(data: SplitData): Drafts {
   return Object.fromEntries(
-    data.products.map((p) => [p.id, Object.fromEntries(data.stalls.map((s) => [s.id, String(p.stallFree[s.id] ?? 0)]))]),
+    data.products.map((p) => [p.id, Object.fromEntries(data.stalls.map((s) => [s.id, String(freeOf(data, p)[s.id] ?? 0)]))]),
   );
 }
 
@@ -71,7 +79,7 @@ function draftsFrom(data: SplitData): Drafts {
  * approves, the suggestion goes in by itself. Customer orders for a stall go
  * there whole, on top. The driver's first "הורדתי" on Friday fixes the lists.
  */
-export function StallSplitPanel({ onChanged }: { onChanged?: () => void }) {
+export function StallSplitPanel({ onChanged, onData }: { onChanged?: () => void; onData?: (d: SplitData) => void }) {
   const { data, error, loading, reload, setData } = useOpsData<SplitData>(SPLIT_URL, (u) => opsFetch(u));
   const [drafts, setDrafts] = React.useState<Drafts>({});
   const [busy, setBusy] = React.useState(false);
@@ -80,6 +88,10 @@ export function StallSplitPanel({ onChanged }: { onChanged?: () => void }) {
   React.useEffect(() => {
     if (data) setDrafts(draftsFrom(data));
   }, [data]);
+  // The stalls page shows each stall's numbers on its card from this same load.
+  React.useEffect(() => {
+    if (data) onData?.(data);
+  }, [data, onData]);
 
   if (loading && !data) return <LoadingBlock />;
   if (error && !data) return <ErrorBlock message={error} onRetry={reload} />;
@@ -92,10 +104,10 @@ export function StallSplitPanel({ onChanged }: { onChanged?: () => void }) {
   const saved = data.mode === "count";
   const stalls = data.stalls;
 
-  const valueOf = (p: SplitProduct, sid: string) => drafts[p.id]?.[sid] ?? String(p.stallFree[sid] ?? 0);
+  const valueOf = (p: SplitProduct, sid: string) => drafts[p.id]?.[sid] ?? String(freeOf(data, p)[sid] ?? 0);
   const sumOf = (p: SplitProduct) => stalls.reduce((s, st) => s + num(valueOf(p, st.id)), 0);
-  const dirty = data.products.some((p) => stalls.some((st) => num(valueOf(p, st.id)) !== (p.stallFree[st.id] ?? 0)));
-  const over = data.products.filter((p) => sumOf(p) > p.live);
+  const dirty = data.products.some((p) => stalls.some((st) => num(valueOf(p, st.id)) !== (freeOf(data, p)[st.id] ?? 0)));
+  const over = data.products.filter((p) => sumOf(p) > poolOf(data, p));
 
   async function run(fn: () => Promise<SplitData>, done: string) {
     setBusy(true);
@@ -115,7 +127,7 @@ export function StallSplitPanel({ onChanged }: { onChanged?: () => void }) {
   const toSuggestion = () =>
     setDrafts(
       Object.fromEntries(
-        data.products.map((p) => [p.id, Object.fromEntries(stalls.map((st) => [st.id, String(p.suggested?.[st.id] ?? p.stallFree[st.id] ?? 0)]))]),
+        data.products.map((p) => [p.id, Object.fromEntries(stalls.map((st) => [st.id, String(p.suggested?.[st.id] ?? freeOf(data, p)[st.id] ?? 0)]))]),
       ),
     );
   const byHistory = Object.keys(data.history ?? {}).length > 0;
@@ -179,9 +191,9 @@ export function StallSplitPanel({ onChanged }: { onChanged?: () => void }) {
       },
       { all: 0, orders: 0 },
     );
-  const totalLive = data.products.reduce((t, p) => t + p.live, 0);
+  const totalLive = data.products.reduce((t, p) => t + poolOf(data, p), 0);
   const totalOrdered = data.products.reduce((t, p) => t + stalls.reduce((s, st) => s + (p.pickups[st.id] ?? 0), 0), 0);
-  const totalLeft = data.products.reduce((t, p) => t + p.live - sumOf(p), 0);
+  const totalLeft = data.products.reduce((t, p) => t + poolOf(data, p) - sumOf(p), 0);
 
   const summary =
     data.resetAt && !locked
@@ -223,7 +235,7 @@ export function StallSplitPanel({ onChanged }: { onChanged?: () => void }) {
 
       {locked && (
         <p className="mb-3 rounded-md border border-primary/30 bg-primary/5 p-2 text-sm">
-          הנהג כבר התחיל להוריד בדוכנים. שינוי כאן מעביר זרים בין הדוכנים (ובשישי עצמו עדיף &quot;רישום העברה&quot; בדף סגירת שישי).
+          הנהג כבר התחיל להוריד בדוכנים. שינוי כאן מעביר זרים בין הדוכנים (ובשישי עצמו עדיף &quot;העברה&quot; ב&quot;שישי בשטח&quot;).
         </p>
       )}
 
@@ -259,13 +271,13 @@ export function StallSplitPanel({ onChanged }: { onChanged?: () => void }) {
           <ul className="space-y-2 sm:hidden">
             {data.products.map((p) => {
               const ordered = stalls.reduce((s, st) => s + (p.pickups[st.id] ?? 0), 0);
-              const left = p.live - sumOf(p);
+              const left = poolOf(data, p) - sumOf(p);
               return (
                 <li key={p.id} className="rounded-md border p-3">
                   <div className="mb-2 flex items-start justify-between gap-2">
                     <span className="font-medium">{p.title}</span>
                     <span className="shrink-0 text-end text-xs text-muted-foreground">
-                      לחלוקה <b className={cn("text-sm tabular-nums text-foreground", p.live === 0 && "text-destructive")}>{p.live}</b>
+                      לחלוקה <b className={cn("text-sm tabular-nums text-foreground", poolOf(data, p) === 0 && "text-destructive")}>{poolOf(data, p)}</b>
                       {" · "}נשאר{" "}
                       <b dir="ltr" className={cn("text-sm tabular-nums", left < 0 ? "text-destructive" : "text-foreground")}>
                         {left}
@@ -326,7 +338,7 @@ export function StallSplitPanel({ onChanged }: { onChanged?: () => void }) {
               <tbody>
                 {data.products.map((p) => {
                   const ordered = stalls.reduce((s, st) => s + (p.pickups[st.id] ?? 0), 0);
-                  const left = p.live - sumOf(p);
+                  const left = poolOf(data, p) - sumOf(p);
                   return (
                     <tr key={p.id} className="border-t align-top">
                       <td className="p-2 font-medium">
@@ -336,7 +348,7 @@ export function StallSplitPanel({ onChanged }: { onChanged?: () => void }) {
                         </span>
                       </td>
                       <td className="p-2">
-                        <span className={cn("block font-semibold tabular-nums", p.live === 0 && "text-destructive")}>{p.live}</span>
+                        <span className={cn("block font-semibold tabular-nums", poolOf(data, p) === 0 && "text-destructive")}>{poolOf(data, p)}</span>
                         {ordered > 0 && <span className="block text-xs text-muted-foreground">+{ordered} בהזמנות</span>}
                       </td>
                       {stalls.map((st) => (

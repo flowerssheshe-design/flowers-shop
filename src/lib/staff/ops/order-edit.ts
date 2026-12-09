@@ -84,3 +84,24 @@ export function customersFromOrders(
     .slice(0, limit)
     .map(({ at: _at, ...c }) => c);
 }
+
+/**
+ * Prices for an order taken by hand: the order manager's own price for a
+ * bouquet when given, otherwise today's price less the customer's discount
+ * (the website's rounding).
+ */
+export function priceManualItems(
+  wanted: { productId: string; qty: number; price?: number | null }[],
+  products: { id: string; title: string; price_standard: number }[],
+  discountPercent: number,
+): { items: OrderItem[]; missing: string[] } {
+  const base = repriceItems([], wanted, products);
+  const own = new Map(wanted.map((w) => [w.productId, w.price]));
+  const pct = Math.min(100, Math.max(0, Number(discountPercent) || 0));
+  const items = base.items.map((i) => {
+    const set = own.get(i.productId);
+    if (set != null && Number.isFinite(set) && set >= 0) return { ...i, price: Math.round(set * 100) / 100 };
+    return { ...i, price: pct ? Math.round((i.price * (100 - pct)) / 100) : i.price };
+  });
+  return { items, missing: base.missing };
+}

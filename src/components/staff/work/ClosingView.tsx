@@ -19,8 +19,12 @@ type StallClosing = {
   saved: { cash_counted: number | null; gap_note: string | null; closed_at: string } | null;
 };
 
+/** What the seller typed at "סגרתי דוכן" (migration 061). */
+type SellerClose = { left: Record<string, number>; cash: number | null; at: string; openingCash: number | null };
+
 type ClosingData = {
   friday: string;
+  seller?: Record<string, SellerClose>;
   ready: boolean;
   stalls: StallClosing[];
   products: { id: string; title: string }[];
@@ -51,7 +55,7 @@ export function ClosingView() {
       {data.stalls.length === 0 ? (
         <EmptyBlock text="אין דוכנים פעילים" />
       ) : (
-        data.stalls.map((s) => <StallCard key={s.stall.id} st={s} onSaved={() => void reload(true)} />)
+        data.stalls.map((s) => <StallCard key={s.stall.id} st={s} seller={data.seller?.[s.stall.id] ?? null} onSaved={() => void reload(true)} />)
       )}
     </div>
   );
@@ -141,11 +145,27 @@ function TransferCard({ data, onChanged }: { data: ClosingData; onChanged: () =>
   );
 }
 
-function StallCard({ st, onSaved }: { st: StallClosing; onSaved: () => void }) {
+/** The seller's cash minus the change put in at opening: the takings to compare with the expected cash. */
+function sellerTakings(seller: SellerClose | null): number | null {
+  if (!seller || seller.cash === null) return null;
+  return Math.max(0, Math.round((seller.cash - (seller.openingCash ?? 0)) * 100) / 100);
+}
+
+function StallCard({ st, seller, onSaved }: { st: StallClosing; seller: SellerClose | null; onSaved: () => void }) {
   const { toast } = useToast();
-  const startDonated = useMemo(() => Object.fromEntries(st.lines.map((l) => [l.product_id, l.donated])), [st.lines]);
+  // Until the lead saves, "נתרם" starts from what the seller wrote is left (what is left is given away).
+  const startDonated = useMemo(
+    () =>
+      Object.fromEntries(
+        st.lines.map((l) => [l.product_id, !st.saved && seller ? Math.max(0, Number(seller.left[l.product_id]) || 0) : l.donated]),
+      ),
+    [st.lines, st.saved, seller],
+  );
   const [donated, setDonated] = useState<Record<string, number>>(startDonated);
-  const [cash, setCash] = useState(st.saved?.cash_counted === null || st.saved?.cash_counted === undefined ? "" : String(st.saved.cash_counted));
+  const takings = sellerTakings(seller);
+  const [cash, setCash] = useState(
+    st.saved?.cash_counted !== null && st.saved?.cash_counted !== undefined ? String(st.saved.cash_counted) : takings !== null ? String(takings) : "",
+  );
   const [note, setNote] = useState(st.saved?.gap_note ?? "");
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
@@ -194,11 +214,11 @@ function StallCard({ st, onSaved }: { st: StallClosing; onSaved: () => void }) {
           )}
         </span>
       }
-      description={
+      description={`${
         st.dropped
           ? `הנהג סימן "הורדתי" ב-${formatTime(st.dropped.at)}${st.dropped.by ? ` (${st.dropped.by})` : ""}`
           : 'הנהג עוד לא סימן "הורדתי": "הורד" לפי החלוקה'
-      }
+      } · ${seller ? `המוכר סגר ב-${formatTime(seller.at)}` : "המוכר עוד לא סגר את הדוכן"}`}
     >
       {lines.length === 0 ? (
         <EmptyBlock text="לא היו זרים בדוכן הזה היום" />
@@ -211,6 +231,7 @@ function StallCard({ st, onSaved }: { st: StallClosing; onSaved: () => void }) {
                 <th className="px-1 font-medium">הורד</th>
                 <th className="px-1 font-medium">נמכר</th>
                 <th className="px-1 font-medium">הזמנות</th>
+                {seller && <th className="px-1 font-medium">נשאר (מוכר)</th>}
                 <th className="px-1 font-medium">נתרם</th>
                 <th className="px-1 font-medium">פער</th>
               </tr>
@@ -229,6 +250,7 @@ function StallCard({ st, onSaved }: { st: StallClosing; onSaved: () => void }) {
                   </td>
                   <td className="px-1 text-center tabular-nums">{l.sold}</td>
                   <td className="px-1 text-center tabular-nums">{l.orders}</td>
+                  {seller && <td className="px-1 text-center tabular-nums">{Number(seller.left[l.product_id]) || 0}</td>}
                   <td className="px-1">
                     <div className="flex justify-center">
                       <QtyStepper
@@ -277,6 +299,12 @@ function StallCard({ st, onSaved }: { st: StallClosing; onSaved: () => void }) {
           <p className="text-sm text-muted-foreground">מזומן צפוי</p>
           <p className="text-2xl font-bold tabular-nums">{formatILS(st.cashExpected)}</p>
         </div>
+        {seller?.cash !== null && seller?.cash !== undefined && (
+          <p className="col-span-2 order-last text-sm text-muted-foreground">
+            המוכר ספר {formatILS(seller.cash)}
+            {seller.openingCash ? ` פחות עודף פתיחה ${formatILS(seller.openingCash)}` : ""}
+          </p>
+        )}
         <label className="block">
           <span className="text-sm text-muted-foreground">מזומן שספרתי</span>
           <input

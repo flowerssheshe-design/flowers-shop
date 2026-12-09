@@ -64,10 +64,13 @@ describe("responsibilities and work types are separate", () => {
     expect(keys).toEqual(expect.arrayContaining(["stall", "me", "orders"]));
   });
 
-  it("only the ops manager (and the owner) closes Friday", () => {
+  it("Friday's closing (donated, gaps, transfers) is the ops manager's; no stalls lead (removed 2026-12-09)", () => {
     const seller: StaffIdentity = { role: "worker", work_types: ["stall_seller"] };
     expect(allowedSections(seller).map((s) => s.key)).not.toContain("closing");
     expect(allowedSections({ role: "ops_manager", work_types: [] }).map((s) => s.key)).toContain("closing");
+    expect(allowedSections({ role: "owner", work_types: [] }).map((s) => s.key)).toContain("closing");
+    // It lives inside "שישי בשטח", not as a menu item.
+    expect(menuSections({ role: "ops_manager", work_types: [] }).map((s) => s.key)).not.toContain("closing");
   });
 });
 

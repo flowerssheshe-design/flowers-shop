@@ -1,12 +1,12 @@
 "use client";
 
 import * as React from "react";
-import { Plus, Trash2 } from "lucide-react";
+import { Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/components/ui/toaster";
-import { Card, EmptyState, fmtDate, fmtWeek, sendJson } from "@/components/staff/owner/shared";
+import { fmtDate, sendJson } from "@/components/staff/owner/shared";
+import { Muted } from "@/components/staff/ui/kit";
 import { ConfirmDialog, Field, FormError, FormSheet, NativeSelect } from "@/components/staff/ops/common";
 import { T } from "@/lib/staff/labels";
 import { addDays } from "@/lib/staff/week";
@@ -36,58 +36,29 @@ export function EntriesSection({ data, onChanged }: { data: PayrollResponse; onC
   }
 
   return (
-    <Card
-      title={P.tabEntries}
-      actions={
-        <Button className="h-11 md:h-10" onClick={() => setAdding(true)} disabled={!data.ready}>
-          <Plus className="h-4 w-4" aria-hidden="true" />
-          {P.addEntry}
-        </Button>
-      }
-    >
-      <p className="mb-3 text-sm text-muted-foreground">{P.entriesHint}</p>
-      {data.entries.length === 0 ? (
-        <EmptyState title={P.noEntries} />
-      ) : (
-        <ul className="space-y-2">
-          {data.entries.map((x) => (
-            <li key={x.id} className="flex items-start justify-between gap-3 rounded-lg border bg-background p-3">
-              <div className="min-w-0 text-sm">
-                <div className="font-medium">
-                  {x.employee_name ?? x.payee_name ?? P.noEmployee}
-                  {!x.employee_id && x.payee_name && (
-                    <Badge variant="outline" className="ms-2 align-middle">
-                      בלי חשבון
-                    </Badge>
-                  )}
-                  {x.source === "migrated_expense" && (
-                    <Badge variant="outline" className="ms-2 align-middle">
-                      {P.migrated}
-                    </Badge>
-                  )}
-                </div>
-                <p className="break-words">{x.description}</p>
-                <p className="text-xs text-muted-foreground">
-                  {P.entryWeek}: {fmtWeek(x.week_start, addDays(x.week_start, 6))}
-                </p>
-              </div>
-              <div className="flex shrink-0 flex-col items-end gap-1">
-                <span className="font-bold tabular-nums">{formatILS(x.amount)}</span>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="h-11 text-destructive hover:bg-destructive/10 hover:text-destructive sm:h-9"
-                  onClick={() => setToDelete(x)}
-                  aria-label={`${P.deleteEntry}: ${x.description}`}
-                >
-                  <Trash2 className="h-4 w-4" aria-hidden="true" />
-                  {T.delete}
-                </Button>
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
+    <div>
+      {data.entries.length === 0 && <Muted className="py-2">{P.noEntries}</Muted>}
+      {data.entries.map((x) => (
+        <div key={x.id} className="flex min-h-12 items-center justify-between gap-2 border-t border-[#ECE8DE] first:border-t-0">
+          <span className="min-w-0">
+            <span className="block truncate">
+              {x.employee_name ?? x.payee_name ?? P.noEmployee} <span className="text-sm text-muted-foreground">· {x.description}</span>
+            </span>
+            <span className="block text-xs text-muted-foreground">שבוע {fmtDate(x.week_start)}</span>
+          </span>
+          <span className="flex shrink-0 items-center gap-1">
+            <b className="font-medium tabular-nums">{formatILS(x.amount)}</b>
+            <button
+              type="button"
+              className="inline-flex h-11 w-9 items-center justify-center text-muted-foreground hover:text-destructive"
+              onClick={() => setToDelete(x)}
+              aria-label={`${P.deleteEntry}: ${x.description}`}
+            >
+              <Trash2 className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </span>
+        </div>
+      ))}
 
       {adding && (
         <EntryForm
@@ -100,7 +71,6 @@ export function EntriesSection({ data, onChanged }: { data: PayrollResponse; onC
           }}
         />
       )}
-
       <ConfirmDialog
         open={toDelete !== null}
         title={toDelete ? `${P.deleteEntry}: ${toDelete.description} (${formatILS(toDelete.amount)})?` : P.deleteEntry}
@@ -110,11 +80,11 @@ export function EntriesSection({ data, onChanged }: { data: PayrollResponse; onC
         onConfirm={() => void remove()}
         onCancel={() => setToDelete(null)}
       />
-    </Card>
+    </div>
   );
 }
 
-function EntryForm({ data, onClose, onSaved }: { data: PayrollResponse; onClose: () => void; onSaved: () => void }) {
+export function EntryForm({ data, onClose, onSaved }: { data: PayrollResponse; onClose: () => void; onSaved: () => void }) {
   const weeks = React.useMemo(
     () => Array.from({ length: 12 }, (_, i) => addDays(data.week.weekStart, -7 * i)),
     [data.week.weekStart],

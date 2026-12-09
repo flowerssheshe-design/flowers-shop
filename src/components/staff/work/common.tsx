@@ -4,6 +4,7 @@ import { AlertCircle, Inbox, Loader2, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { T } from "@/lib/staff/labels";
 import { cn } from "@/lib/utils";
+import { Fold } from "@/components/staff/ui/kit";
 
 export function LoadingBlock({ className }: { className?: string }) {
   return (
@@ -54,13 +55,27 @@ export function Card({
   actions,
   children,
   className,
+  fold,
+  summary,
 }: {
   title?: React.ReactNode;
   description?: string;
   actions?: React.ReactNode;
   children: React.ReactNode;
   className?: string;
+  /** Folded to one line (title + summary) until tapped; a second tap folds it again. "open" starts open. */
+  fold?: boolean | "open";
+  summary?: React.ReactNode;
 }) {
+  if (fold && title) {
+    return (
+      <Fold title={title} summary={summary} defaultOpen={fold === "open"} className={className}>
+        {description && <p className="mb-2 text-sm text-muted-foreground">{description}</p>}
+        {actions && <div className="mb-2 flex flex-wrap gap-2">{actions}</div>}
+        {children}
+      </Fold>
+    );
+  }
   return (
     <section className={cn("rounded-xl border bg-card p-4 shadow-sm", className)}>
       {(title || actions) && (

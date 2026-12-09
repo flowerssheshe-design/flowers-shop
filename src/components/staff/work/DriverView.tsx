@@ -13,6 +13,7 @@ import { cn } from "@/lib/utils";
 import { T } from "@/lib/staff/labels";
 import { api, formatTime } from "@/lib/staff/work/client";
 import type { ReceiptLine } from "./SupplyReceipts";
+import { applySubstitute, arrivalSaves, surplusStall } from "@/lib/staff/work/arrivals";
 
 export type DriverData = {
   friday?: string;
@@ -66,11 +67,40 @@ export function DriverView({ data, reload }: { data: DriverData; reload: () => v
 
   const droppedCount = data.stalls.filter((s) => drops[s.id]).length;
   const titles: Record<Step, string> = { 1: "מה הגיע מהספק", 2: "פיזור לדוכנים", 3: "החזרה" };
+  const collectedCount = data.stalls.filter((s) => data.marks?.collected?.[s.id]).length;
   const subs: Record<Step, string> = {
-    1: "שלב 1 מתוך 3",
-    2: `שלב 2 מתוך 3 · ${droppedCount} מתוך ${data.stalls.length}`,
-    3: "שלב 3 מתוך 3",
+    1: "שלב 1 מתוך 3 · בודקים מה הגיע",
+    2: `שלב 2 מתוך 3 · הורדת ב-${droppedCount} מתוך ${data.stalls.length} דוכנים`,
+    3: `שלב 3 מתוך 3 · נאספו ${collectedCount} מתוך ${data.stalls.length} דוכנים`,
   };
+
+  /** "להתחיל מחדש": every drop and pickup is cancelled, and step 1 opens again. */
+  async function startOver() {
+    if (!window.confirm("להתחיל מחדש? כל ה\"הורדתי\" וה\"אספתי\" של היום יבוטלו. מה שרשמת שהגיע מהספק נשאר.")) return;
+    await run(
+      "reset",
+      async () => {
+        for (const st of data.stalls) {
+          if (drops[st.id]) await api("/api/staff/supply/drop", { method: "DELETE", json: { stall_id: st.id } });
+          if (data.marks?.collected?.[st.id])
+            await api("/api/staff/supply/mark", { method: "POST", json: { kind: "collected", stall_id: st.id, undo: true } });
+        }
+        try {
+          await api("/api/staff/supply/mark", { method: "POST", json: { kind: "supplier_checked", undo: true } });
+        } catch {
+          // Before migration 061 the mark lives on this phone only.
+        }
+        try {
+          window.localStorage.removeItem(CHECKED_KEY(friday));
+        } catch {
+          /* ignore */
+        }
+        setLocalChecked(false);
+        setPicked(null);
+      },
+      "התחלנו מחדש",
+    );
+  }
 
   return (
     <>
@@ -95,12 +125,13 @@ export function DriverView({ data, reload }: { data: DriverData; reload: () => v
         <Arrivals
           data={data}
           busy={busy === "check"}
-          onDone={(changes) =>
+          onDone={(saves) =>
             void run(
               "check",
               async () => {
-                for (const [product_id, received_qty] of Object.entries(changes)) {
-                  await api("/api/staff/supply/lines", { method: "PATCH", json: { product_id, received_qty } });
+                // More-arrived first (a substitute is in stock before the ordered one goes down).
+                for (const { product_id, received_qty, surplus_to } of saves) {
+                  await api("/api/staff/supply/lines", { method: "PATCH", json: { product_id, received_qty, surplus_to } });
                 }
                 try {
                   await api("/api/staff/supply/mark", { method: "POST", json: { kind: "supplier_checked" } });
@@ -122,43 +153,198 @@ export function DriverView({ data, reload }: { data: DriverData; reload: () => v
       )}
       {step === 2 && <Drops data={data} busy={busy} run={run} />}
       {step === 3 && <Collect data={data} busy={busy} run={run} />}
+      <div className="mt-4 flex items-center justify-between gap-3 text-sm">
+        {step > 1 ? (
+          <button type="button" className="min-h-11 underline underline-offset-2" onClick={() => setPicked((step - 1) as Step)}>
+            → לשלב הקודם
+          </button>
+        ) : (
+          <span />
+        )}
+        {(checked || droppedCount > 0) && (
+          <button type="button" className="min-h-11 text-muted-foreground underline underline-offset-2" disabled={busy === "reset"} onClick={() => void startOver()}>
+            {busy === "reset" ? "מבטל…" : "להתחיל מחדש"}
+          </button>
+        )}
+      </div>
     </>
   );
 }
 
-function Arrivals({ data, busy, onDone }: { data: DriverData; busy: boolean; onDone: (changes: Record<string, number>) => void }) {
+type Saves = { product_id: string; received_qty: number; surplus_to?: string }[];
+
+function Arrivals({ data, busy, onDone }: { data: DriverData; busy: boolean; onDone: (saves: Saves) => void }) {
   const start = useMemo(
     () => Object.fromEntries(data.lines.map((l) => [l.product_id, l.received_qty ?? l.qty])) as Record<string, number>,
     [data.lines],
   );
   const [got, setGot] = useState(start);
-  useEffect(() => setGot(start), [start]);
+  // Bouquets that came without being ordered (added here, saved with the rest).
+  const [extra, setExtra] = useState<string[]>([]);
+  const [adding, setAdding] = useState("");
+  // "הגיע אחר במקום": which ordered bouquet, what came instead, how many.
+  const [subFor, setSubFor] = useState<string | null>(null);
+  const [subTo, setSubTo] = useState("");
+  const [subQty, setSubQty] = useState(0);
+  const [subs, setSubs] = useState<{ from: string; to: string; n: number }[]>([]);
+  // Extra bouquets: which stall gets them (suggested, the driver can change it).
+  const [surplusTo, setSurplusTo] = useState<Record<string, string>>({});
+  useEffect(() => {
+    setGot(start);
+    setExtra([]);
+    setSubs([]);
+    setSurplusTo({});
+  }, [start]);
   if (data.source === "forecast") return <Quiet>ההזמנה מהספק עוד לא ננעלה</Quiet>;
-  if (data.lines.length === 0) return <Quiet>אין שורות בהזמנה מהספק השבוע</Quiet>;
+  if (data.lines.length === 0 && extra.length === 0) return <Quiet>אין שורות בהזמנה מהספק השבוע</Quiet>;
+
+  const titleOf = (id: string) => data.products.find((p) => p.id === id)?.title ?? data.lines.find((l) => l.product_id === id)?.title ?? "";
+  const rows = [
+    ...data.lines.map((l) => ({ product_id: l.product_id, title: l.title, qty: l.qty })),
+    ...extra.map((id) => ({ product_id: id, title: titleOf(id), qty: 0 })),
+  ];
+  const notListed = data.products.filter((p) => !rows.some((r) => r.product_id === p.id));
   const short = data.lines.filter((l) => (got[l.product_id] ?? 0) < l.qty);
-  const changes = Object.fromEntries(Object.entries(got).filter(([pid, n]) => n !== start[pid]));
+  const stallIds = data.stalls.map((s) => s.id);
+  const surplusOf = (pid: string) => (got[pid] ?? 0) - (start[pid] ?? 0);
+  const targetOf = (pid: string) => surplusTo[pid] ?? surplusStall(data.distributedToday ?? {}, pid, stallIds) ?? "";
+  const saves: Saves = arrivalSaves(got, start).map((x) =>
+    surplusOf(x.product_id) > 0 && targetOf(x.product_id) ? { ...x, surplus_to: targetOf(x.product_id) } : x,
+  );
+
+  function addUnordered() {
+    if (!adding) return;
+    setExtra((x) => [...x, adding]);
+    setGot((g) => ({ ...g, [adding]: 1 }));
+    setAdding("");
+  }
+
+  function openSub(pid: string) {
+    const l = data.lines.find((x) => x.product_id === pid);
+    setSubFor(pid);
+    setSubTo("");
+    // What is missing of it, or all of it if nothing is marked missing yet.
+    setSubQty(l ? Math.max(1, l.qty - (got[pid] ?? 0)) : 1);
+  }
+
+  function applySub() {
+    if (!subFor || !subTo || subQty <= 0) return;
+    // Mark what came instead: the substitute's own count goes up by the same number.
+    const l = data.lines.find((x) => x.product_id === subFor);
+    const from = subFor;
+    const fromNow = got[from] ?? 0;
+    // When the missing ones were already taken off with −, only move the count onto the substitute.
+    const base = { ...got, [from]: Math.max(fromNow, Math.min(l?.qty ?? fromNow, fromNow + subQty)) };
+    const n = Math.min(subQty, base[from]);
+    setGot(applySubstitute(base, from, subTo, n, start[subTo] ?? 0));
+    if (!rows.some((r) => r.product_id === subTo)) setExtra((x) => [...x, subTo]);
+    setSubs((x) => [...x, { from, to: subTo, n }]);
+    setSubFor(null);
+  }
+
   return (
     <div className="flex min-h-[60vh] flex-col gap-2.5">
       <Muted>הוזמן ← כמה הגיע בפועל</Muted>
       <Box className="py-1">
-        {data.lines.map((l) => (
-          <Line key={l.product_id}>
-            <span className="min-w-0 truncate">
-              {l.title} <span className="text-sm text-muted-foreground">· {l.qty}</span>
-            </span>
-            <Stepper
-              label={l.title}
-              value={got[l.product_id] ?? 0}
-              warn={(got[l.product_id] ?? 0) !== l.qty}
-              max={1000}
-              onChange={(n) => setGot((g) => ({ ...g, [l.product_id]: n }))}
-            />
-          </Line>
+        {rows.map((l) => (
+          <div key={l.product_id} className="border-b border-[#ECE8DE] last:border-b-0">
+            <Line className="border-b-0">
+              <span className="min-w-0">
+                <span className="block truncate">
+                  {l.title} <span className="text-sm text-muted-foreground">· {l.qty > 0 ? l.qty : "לא הוזמן"}</span>
+                </span>
+                {l.qty > 0 && subFor !== l.product_id && (
+                  <button type="button" onClick={() => openSub(l.product_id)} className="min-h-9 text-sm text-muted-foreground underline underline-offset-2">
+                    הגיע אחר במקום
+                  </button>
+                )}
+              </span>
+              <Stepper
+                label={l.title}
+                value={got[l.product_id] ?? 0}
+                warn={(got[l.product_id] ?? 0) !== l.qty}
+                max={1000}
+                onChange={(n) => setGot((g) => ({ ...g, [l.product_id]: n }))}
+              />
+            </Line>
+            {surplusOf(l.product_id) > 0 && stallIds.length > 0 && (
+              <div className="flex items-center gap-2 pb-3 text-sm">
+                <span className="shrink-0">עודף {surplusOf(l.product_id)} ילך ל:</span>
+                <select
+                  value={targetOf(l.product_id)}
+                  onChange={(e) => setSurplusTo((t) => ({ ...t, [l.product_id]: e.target.value }))}
+                  className="h-10 min-w-0 flex-1 rounded-lg border border-input bg-background px-2 text-[15px]"
+                  aria-label={`לאיזה דוכן העודף של ${l.title}`}
+                >
+                  {data.stalls.map((st) => (
+                    <option key={st.id} value={st.id}>
+                      {st.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+            {subFor === l.product_id && (
+              <div className="flex flex-wrap items-center gap-2 pb-3">
+                <span className="text-sm">במקום {l.title} הגיע</span>
+                <select
+                  value={subTo}
+                  onChange={(e) => setSubTo(e.target.value)}
+                  className="h-11 min-w-0 flex-1 rounded-lg border border-input bg-background px-2 text-[15px]"
+                  aria-label={`מה הגיע במקום ${l.title}`}
+                >
+                  <option value="">בחרו זר…</option>
+                  {data.products
+                    .filter((p) => p.id !== l.product_id)
+                    .map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.title}
+                      </option>
+                    ))}
+                </select>
+                <Stepper label={`כמה הגיעו במקום ${l.title}`} value={subQty} min={1} max={1000} onChange={setSubQty} />
+                <div className="flex w-full gap-2">
+                  <Btn small disabled={!subTo} onClick={applySub}>
+                    סימון
+                  </Btn>
+                  <Btn small tone="outline" onClick={() => setSubFor(null)}>
+                    {T.cancel}
+                  </Btn>
+                </div>
+              </div>
+            )}
+          </div>
         ))}
       </Box>
+      {notListed.length > 0 && (
+        <div className="flex items-center gap-2">
+          <select
+            value={adding}
+            onChange={(e) => setAdding(e.target.value)}
+            className="h-11 min-w-0 flex-1 rounded-lg border border-input bg-background px-2 text-[15px]"
+            aria-label="זר שהגיע ולא הוזמן"
+          >
+            <option value="">+ הגיע משהו שלא הוזמן…</option>
+            {notListed.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.title}
+              </option>
+            ))}
+          </select>
+          <Btn small tone="outline" disabled={!adding} onClick={addUnordered}>
+            הוספה
+          </Btn>
+        </div>
+      )}
+      {subs.length > 0 && (
+        // Decision 9: the customer manager tells the customers whose bouquet changed.
+        <Muted>
+          {subs.map((x) => `במקום ${x.n} ${titleOf(x.from)} הגיעו ${titleOf(x.to)}`).join(" · ")}. אחראי הלקוחות יעדכן את מי שהזמין.
+        </Muted>
+      )}
       {short.length > 0 && <Warn>חסרים {short.map((l) => `${l.qty - (got[l.product_id] ?? 0)} ${l.title}`).join(", ")}</Warn>}
       <div className="flex-1" />
-      <Btn disabled={busy} onClick={() => onDone(changes)}>
+      <Btn disabled={busy} onClick={() => onDone(saves)}>
         {busy ? "שומר…" : "סיימתי לבדוק"}
       </Btn>
     </div>
@@ -171,11 +357,14 @@ function sellerOf(data: DriverData, stallId: string) {
 
 type Run = (id: string, fn: () => Promise<unknown>, done?: string) => Promise<void>;
 
+/**
+ * One short row per stall (owner, 2026-12-09): name, how many bouquets, and a
+ * small "הורדתי" that turns into "ביטול" once pressed. Tap the name for the list.
+ */
 function Drops({ data, busy, run }: { data: DriverData; busy: string | null; run: Run }) {
   const titleOf = new Map(data.products.map((p) => [p.id, p.title]));
   const drops = data.drops ?? {};
-  const todo = data.stalls.filter((s) => !drops[s.id]);
-  const done = data.stalls.filter((s) => drops[s.id]);
+  const [open, setOpen] = useState<string | null>(null);
   const itemsOf = (stallId: string) =>
     Object.entries(data.distributedToday[stallId] ?? {})
       .filter(([, n]) => n > 0)
@@ -183,104 +372,120 @@ function Drops({ data, busy, run }: { data: DriverData; busy: string | null; run
       .sort((a, b) => a.title.localeCompare(b.title, "he"));
   if (data.stalls.length === 0) return <Quiet>אין דוכנים פעילים</Quiet>;
   return (
-    <div className="flex flex-col gap-2.5">
-      {todo.map((s, i) => {
+    <div className="flex flex-col gap-2">
+      {data.stalls.map((s) => {
         const seller = sellerOf(data, s.id);
         const items = itemsOf(s.id);
+        const total = items.reduce((a, it) => a + it.n, 0);
+        const done = drops[s.id];
+        const isOpen = open === s.id;
         return (
-          <Box key={s.id}>
-            <div className="flex items-center justify-between gap-2">
-              <b className="font-medium">{s.name}</b>
-              {seller && <CallLink phone={seller.phone}>חייג ל{seller.name.split(" ")[0]}</CallLink>}
+          <Box key={s.id} className={cn("py-1.5", done && "border-[#B9D3BF] bg-[#E1EDE3]")}>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setOpen(isOpen ? null : s.id)}
+                aria-expanded={isOpen}
+                className="flex min-h-11 min-w-0 flex-1 items-center gap-2 text-start"
+              >
+                <b className="font-medium">{s.name}</b>
+                <span className="truncate text-sm text-muted-foreground">
+                  {done ? `הורד ${formatTime(done.at)} ✓` : `${total} זרים`}
+                </span>
+                <span aria-hidden="true" className={cn("text-muted-foreground transition-transform", isOpen && "rotate-180")}>
+                  ⌄
+                </span>
+              </button>
+              {done ? (
+                <Btn
+                  tone="outline"
+                  small
+                  disabled={busy === s.id}
+                  onClick={() => void run(s.id, () => api("/api/staff/supply/drop", { method: "DELETE", json: { stall_id: s.id } }), `בוטל ב${s.name}`)}
+                >
+                  ביטול
+                </Btn>
+              ) : (
+                <Btn
+                  small
+                  disabled={busy === s.id}
+                  onClick={() =>
+                    void run(
+                      s.id,
+                      () =>
+                        api("/api/staff/supply/drop", {
+                          method: "POST",
+                          json: { stall_id: s.id, items: items.map((it) => ({ product_id: it.pid, qty: it.n })) },
+                        }),
+                      `הורד ב${s.name}`,
+                    )
+                  }
+                >
+                  הורדתי
+                </Btn>
+              )}
             </div>
-            {i === 0 ? (
-              items.map((it) => (
-                <Line key={it.pid}>
-                  <span>
-                    {it.title}
-                    {it.reserved > 0 && <span className="text-sm text-muted-foreground"> · {it.reserved} שמורים</span>}
-                  </span>
-                  <b className="text-lg font-medium tabular-nums">{it.n}</b>
-                </Line>
-              ))
-            ) : (
-              <Muted className="mt-1">{items.map((it) => `${it.title} ${it.n}`).join(" · ") || "אין מה להוריד"}</Muted>
+            {isOpen && (
+              <div className="border-t border-black/5 pb-1">
+                {items.length === 0 && <Muted className="py-2">אין מה להוריד</Muted>}
+                {items.map((it) => (
+                  <Line key={it.pid}>
+                    <span>
+                      {it.title}
+                      {it.reserved > 0 && <span className="text-sm text-muted-foreground"> · {it.reserved} שמורים</span>}
+                    </span>
+                    <b className="font-medium tabular-nums">{it.n}</b>
+                  </Line>
+                ))}
+                {seller && (
+                  <div className="pt-1.5">
+                    <CallLink phone={seller.phone}>חייג ל{seller.name.split(" ")[0]}</CallLink>
+                  </div>
+                )}
+              </div>
             )}
-            <Btn
-              className="mt-2"
-              disabled={busy === s.id}
-              onClick={() =>
-                void run(
-                  s.id,
-                  () =>
-                    api("/api/staff/supply/drop", {
-                      method: "POST",
-                      json: { stall_id: s.id, items: items.map((it) => ({ product_id: it.pid, qty: it.n })) },
-                    }),
-                  `הורד ב${s.name}`,
-                )
-              }
-            >
-              הורדתי
-            </Btn>
           </Box>
         );
       })}
-      {done.map((s) => (
-        <Box key={s.id} className="flex items-center justify-between border-[#B9D3BF] bg-[#E1EDE3] text-[#2D5A3A]">
-          <b className="font-medium">{s.name}</b>
-          <span>הורד {formatTime(drops[s.id].at)} ✓</span>
-        </Box>
-      ))}
     </div>
   );
 }
 
+/** Same as the drops (owner, 2026-12-09): a short row per stall, "אספתי" that turns into "ביטול". */
 function Collect({ data, busy, run }: { data: DriverData; busy: string | null; run: Run }) {
   const collected = data.marks?.collected ?? {};
   const closedAt = data.closedAt ?? {};
-  const todo = data.stalls.filter((s) => !collected[s.id]);
-  const done = data.stalls.filter((s) => collected[s.id]);
+  const mark = (stallId: string, undo: boolean) =>
+    run(`c-${stallId}`, () => api("/api/staff/supply/mark", { method: "POST", json: { kind: "collected", stall_id: stallId, undo } }));
   return (
-    <div className="flex flex-col gap-2.5">
+    <div className="flex flex-col gap-2">
       <Muted>לאסוף מכל דוכן את הציוד ואת המוכר</Muted>
-      {todo.map((s) => {
+      {data.stalls.map((s) => {
         const seller = sellerOf(data, s.id);
+        const done = collected[s.id];
         const closed = closedAt[s.id] || s.is_open === false;
+        const state = done ? "נאסף ✓" : closedAt[s.id] ? `נסגר ${formatTime(closedAt[s.id])}` : closed ? "סגור" : "עוד פתוח";
         return (
-          <Box key={s.id}>
-            <div className="flex items-center justify-between gap-2">
+          <Box key={s.id} className={cn("flex items-center gap-2 py-1.5", done && "border-[#B9D3BF] bg-[#E1EDE3]")}>
+            <div className="flex min-h-11 min-w-0 flex-1 items-center gap-2">
               <b className="font-medium">{s.name}</b>
-              {seller && <CallLink phone={seller.phone}>חייג ל{seller.name.split(" ")[0]}</CallLink>}
+              <span className="truncate text-sm text-muted-foreground">{state}</span>
             </div>
-            <Muted className="mt-1">{closedAt[s.id] ? `הדוכן נסגר ב-${formatTime(closedAt[s.id])}` : closed ? "הדוכן סגור" : "עוד פתוח"}</Muted>
-            {closed && (
-              <Btn
-                className="mt-2"
-                disabled={busy === `c-${s.id}`}
-                onClick={() => void run(`c-${s.id}`, () => api("/api/staff/supply/mark", { method: "POST", json: { kind: "collected", stall_id: s.id } }))}
-              >
-                אספתי
+            {!done && !closed && seller && <CallLink phone={seller.phone}>חייג ל{seller.name.split(" ")[0]}</CallLink>}
+            {done ? (
+              <Btn tone="outline" small disabled={busy === `c-${s.id}`} onClick={() => void mark(s.id, true)}>
+                ביטול
               </Btn>
+            ) : (
+              closed && (
+                <Btn small disabled={busy === `c-${s.id}`} onClick={() => void mark(s.id, false)}>
+                  אספתי
+                </Btn>
+              )
             )}
           </Box>
         );
       })}
-      {done.map((s) => (
-        <Box key={s.id} className={cn("flex items-center justify-between border-[#B9D3BF] bg-[#E1EDE3] text-[#2D5A3A]")}>
-          <b className="font-medium">{s.name}</b>
-          <button
-            type="button"
-            className="min-h-11 text-sm underline underline-offset-2"
-            disabled={busy === `c-${s.id}`}
-            onClick={() =>
-              void run(`c-${s.id}`, () => api("/api/staff/supply/mark", { method: "POST", json: { kind: "collected", stall_id: s.id, undo: true } }))
-            }
-          >
-            נאסף ✓ · ביטול
-          </button>
-        </Box>
-      ))}
       {data.marks && !data.marks.ready && <Pill tone="warn">כדי לשמור &quot;אספתי&quot; צריך להריץ את מיגרציה 061</Pill>}
     </div>
   );

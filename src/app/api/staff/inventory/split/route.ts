@@ -48,7 +48,7 @@ export async function PUT(req: Request) {
     const state = await loadStallSplit(admin);
     const dist = body.data.distribution;
     if (state.lockedAt) return moveLockedStock(admin, state, dist, body.data.seen);
-    const products = state.products.map((p) => ({ id: p.id, title: p.title, live: state.split.get(p.id)?.live ?? 0 }));
+    const products = state.products.map((p) => ({ id: p.id, title: p.title, live: state.split.get(p.id)?.toSplit ?? 0 }));
     const bad = checkDistribution(dist, products, state.stalls.map((s) => s.id));
     if (bad) return jsonError(bad, 409);
 

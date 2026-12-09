@@ -16,6 +16,7 @@ import { formatDateTime, opsFetch } from "@/lib/staff/ops/client";
 import { ORDER_STATUSES, ORDER_TYPES, actionsFor, filterOrders, isDelivery, summarizeOrders, type OrderAction, type OrderFilters } from "@/lib/staff/ops/orders";
 import type { OrdersSummary, StaffOrder } from "@/lib/staff/ops/types";
 import { StockRequestsPanel } from "./StockRequestsPanel";
+import { NewOrder } from "@/components/staff/ops2/OrdersDesk";
 import { ConfirmDialog, EmptyBlock, ErrorBlock, FormSheet, LoadingBlock, NativeSelect, WeekPicker, useOpsData } from "./common";
 
 type OrdersResponse = {
@@ -53,6 +54,11 @@ function bouquetsText(o: StaffOrder) {
     .join(", ");
 }
 
+/** Where the order came from: an employee's own link, another link, or the regular site link. */
+function sourceText(o: StaffOrder) {
+  return o.source ?? "הקישור הרגיל";
+}
+
 function StatusBadge({ status }: { status: string }) {
   return <Badge className={cn("hover:bg-inherit", STATUS_STYLE[status])}>{T.status[status] ?? status}</Badge>;
 }
@@ -64,12 +70,14 @@ const ACTION_LABEL: Record<OrderAction, string> = {
   cancel: OPS.cancelOrder,
 };
 
-export function OrdersView({ me }: { me: ShellEmployee }) {
+/** tabs: the "הזמנות / סטטיסטיקה" switch, shown under the title. */
+export function OrdersView({ me, tabs }: { me: ShellEmployee; tabs?: React.ReactNode }) {
   const [week, setWeek] = React.useState<string | null>(null);
   const url = `/api/staff/orders${week ? `?week=${week}` : ""}`;
   const { data, error, loading, reload, setData } = useOpsData<OrdersResponse>(url, (u) => opsFetch(u));
   const [filters, setFilters] = React.useState<OrderFilters>({ status: "all", type: "all", fulfillment: "all", query: "" });
   const [openId, setOpenId] = React.useState<string | null>(null);
+  const [creating, setCreating] = React.useState(false);
   const { toast } = useToast();
 
   const orders = React.useMemo(() => (data ? filterOrders(data.orders, filters) : []), [data, filters]);
@@ -127,6 +135,19 @@ export function OrdersView({ me }: { me: ShellEmployee }) {
     });
   }
 
+  if (creating && data)
+    return (
+      <NewOrder
+        stalls={data.stalls ?? []}
+        weekStart={data.weekStart}
+        onBack={() => setCreating(false)}
+        onSaved={() => {
+          setCreating(false);
+          void reload();
+        }}
+      />
+    );
+
   return (
     <div>
       <StaffPageHeader
@@ -134,10 +155,16 @@ export function OrdersView({ me }: { me: ShellEmployee }) {
         description="אישור תשלום, סימון הזמנות שהושלמו וביטול."
         actions={
           data && (
-            <WeekPicker weekStart={data.weekStart} weekEnd={data.weekEnd} isCurrentWeek={data.isCurrentWeek} onChange={setWeek} />
+            <div className="flex flex-wrap items-center gap-2">
+              <Button size="sm" onClick={() => setCreating(true)}>
+                + הזמנה חדשה
+              </Button>
+              <WeekPicker weekStart={data.weekStart} weekEnd={data.weekEnd} isCurrentWeek={data.isCurrentWeek} onChange={setWeek} />
+            </div>
           )
         }
       />
+      {tabs && <div className="mb-4">{tabs}</div>}
 
       {loading && !data ? (
         <LoadingBlock />
@@ -208,6 +235,7 @@ export function OrdersView({ me }: { me: ShellEmployee }) {
                           <span className="block text-xs text-muted-foreground">
                             {formatDateTime(o.created_at)} · {ORDER_TYPE_LABELS[o.order_type]}
                           </span>
+                          <span className="block text-xs text-muted-foreground">הגיעה דרך {sourceText(o)}</span>
                         </span>
                         <StatusBadge status={o.status} />
                       </span>
@@ -240,6 +268,7 @@ export function OrdersView({ me }: { me: ShellEmployee }) {
                       <th className="p-3 font-medium">{T.customer}</th>
                       <th className="p-3 font-medium">{OPS.date}</th>
                       <th className="p-3 font-medium">סוג</th>
+                      <th className="p-3 font-medium">הגיעה דרך</th>
                       <th className="p-3 font-medium">{T.delivery}/{T.pickup}</th>
                       <th className="p-3 font-medium">{T.total}</th>
                       <th className="p-3 font-medium">סטטוס</th>
@@ -263,6 +292,7 @@ export function OrdersView({ me }: { me: ShellEmployee }) {
                         </td>
                         <td className="p-3 text-muted-foreground">{formatDateTime(o.created_at)}</td>
                         <td className="p-3">{ORDER_TYPE_LABELS[o.order_type]}</td>
+                        <td className="p-3">{sourceText(o)}</td>
                         <td className="p-3">
                           {isDelivery(o) ? T.delivery : T.pickup}
                           {stallName(o) && <span className="block text-xs text-muted-foreground">{stallName(o)}</span>}
@@ -310,7 +340,7 @@ export function OrdersView({ me }: { me: ShellEmployee }) {
                         {o.for_friday && <span className="ms-2 rounded bg-primary/10 px-1.5 py-0.5 text-xs text-primary">{fridayLabel(o.for_friday)}</span>}
                       </span>
                       <span className="block text-xs text-muted-foreground">
-                        {bouquetsText(o)} · {isDelivery(o) ? T.delivery : T.pickup} · {formatILS(o.total_amount)}
+                        {bouquetsText(o)} · {isDelivery(o) ? T.delivery : T.pickup} · {formatILS(o.total_amount)} · דרך {sourceText(o)}
                       </span>
                     </button>
                     <span className="flex items-center gap-2">
@@ -526,6 +556,7 @@ function OrderSheet({
           <Badge variant="outline">{ORDER_TYPE_LABELS[o.order_type]}</Badge>
           <Badge variant="outline">{isDelivery(o) ? T.delivery : T.pickup}</Badge>
           {o.is_member && <Badge variant="secondary">לקוח קבוע</Badge>}
+          <Badge variant="outline">דרך {sourceText(o)}</Badge>
         </div>
         <p className="text-xs text-muted-foreground">{formatDateTime(o.created_at)}</p>
 

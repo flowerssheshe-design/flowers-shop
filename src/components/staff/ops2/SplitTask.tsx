@@ -18,18 +18,29 @@ type SplitProduct = {
   id: string;
   title: string;
   live: number;
+  /** Before the lock: what there is to split (ordered from the supplier minus website orders). */
+  toSplit?: number;
+  /** Before the lock: each stall's free part as planned from what was ordered. */
+  planned?: Record<string, number>;
   stallFree: Record<string, number>;
   pickups: Record<string, number>;
   undistributed: number;
   suggested?: Record<string, number>;
+  /** Ordered from the supplier (the locked "להזמין", not what arrived). */
   ordered?: number;
+  webSold?: number;
 };
 type SplitData = { lockedAt: string | null; stalls: { id: string; name: string }[]; products: SplitProduct[] };
 type Draft = Record<string, Record<string, number>>;
 
 const sum = (r: Record<string, number>) => Object.values(r).reduce((a, b) => a + (b || 0), 0);
+// Thursday (before the driver's first "הורדתי"): the split is from what was
+// ordered, not from what arrived. Arrival differences are the driver's screen.
+const freeOf = (p: SplitProduct, locked: boolean) => (locked ? p.stallFree : p.planned ?? p.stallFree);
+const poolOf = (p: SplitProduct) => p.toSplit ?? p.live;
 
-export function SplitTask({ onBack }: { onBack: () => void }) {
+/** `initial`: the split as "השבוע" last loaded it (shown at once; a fresh load follows). */
+export function SplitTask({ onBack, initial }: { onBack: () => void; initial?: unknown }) {
   const { toast } = useToast();
   const [data, setData] = React.useState<SplitData | null>(null);
   const [error, setError] = React.useState<string | null>(null);
@@ -39,21 +50,32 @@ export function SplitTask({ onBack }: { onBack: () => void }) {
 
   const apply = React.useCallback((d: SplitData) => {
     setData(d);
-    setDraft(Object.fromEntries(d.products.map((p) => [p.id, Object.fromEntries(d.stalls.map((s) => [s.id, p.stallFree[s.id] ?? 0]))])));
-    setCurrent((c) => c ?? d.products.find((p) => p.live > 0 || sum(p.stallFree) > 0)?.id ?? d.products[0]?.id ?? null);
+    const locked = !!d.lockedAt;
+    setDraft(Object.fromEntries(d.products.map((p) => [p.id, Object.fromEntries(d.stalls.map((s) => [s.id, freeOf(p, locked)[s.id] ?? 0]))])));
+    setCurrent((c) => c ?? d.products.find((p) => poolOf(p) > 0 || sum(p.stallFree) > 0)?.id ?? d.products[0]?.id ?? null);
   }, []);
 
+  // Set once the manager changes a number: a fresh load then no longer replaces the draft.
+  const edited = React.useRef(false);
   React.useEffect(() => {
+    const shown = initial && typeof initial === "object" && Array.isArray((initial as SplitData).products);
+    if (shown) apply(initial as SplitData);
     opsFetch<SplitData>("/api/staff/inventory/split")
-      .then(apply)
-      .catch((e) => setError(e instanceof Error ? e.message : T.loadError));
+      .then((d) => {
+        if (!edited.current) apply(d);
+      })
+      .catch((e) => {
+        if (!shown) setError(e instanceof Error ? e.message : T.loadError);
+      });
+    // Only when the task opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [apply]);
 
   const locked = !!data?.lockedAt;
-  const products = (data?.products ?? []).filter((p) => p.live > 0 || sum(p.stallFree) > 0 || (p.ordered ?? 0) > 0);
+  const products = (data?.products ?? []).filter((p) => poolOf(p) > 0 || sum(p.stallFree) > 0 || (p.ordered ?? 0) > 0);
   const left = (p: SplitProduct) => {
     const given = sum(draft[p.id] ?? {});
-    return locked ? p.undistributed - (given - sum(p.stallFree)) : p.live - given;
+    return locked ? p.undistributed - (given - sum(p.stallFree)) : poolOf(p) - given;
   };
 
   async function save() {
@@ -66,7 +88,7 @@ export function SplitTask({ onBack }: { onBack: () => void }) {
         body: locked ? { distribution: draft, seen } : { distribution: draft },
       });
       apply(next);
-      toast({ title: locked ? "החלוקה שונתה. הנהג יקבל את השינוי." : "החלוקה נשמרה", variant: "success" });
+      toast({ title: locked ? "החלוקה שונתה. הנהג יקבל את השינוי." : "החלוקה אושרה ורשימת הפריקה נשלחה לנהג", variant: "success" });
     } catch (e) {
       toast({ title: e instanceof Error ? e.message : T.saveError, variant: "error" });
     } finally {
@@ -77,6 +99,7 @@ export function SplitTask({ onBack }: { onBack: () => void }) {
   const p = products.find((x) => x.id === current) ?? products[0] ?? null;
   const asBefore = () => {
     if (!data) return;
+    edited.current = true;
     setDraft((d) => {
       const n = { ...d };
       for (const pr of data.products) if (pr.suggested && Object.keys(pr.suggested).length) n[pr.id] = { ...pr.suggested };
@@ -100,7 +123,8 @@ export function SplitTask({ onBack }: { onBack: () => void }) {
           )
         }
       />
-      {error && <Quiet>{error}</Quiet>}
+      {error && !data && <Quiet>{error}</Quiet>}
+      {!data && !error && <Quiet>טוען…</Quiet>}
       {data && !p && <Quiet>אין זרים לחלק השבוע</Quiet>}
       {data && p && (
         <div className="flex min-h-[60vh] flex-col gap-2.5 lg:min-h-0 lg:max-w-2xl">
@@ -117,32 +141,50 @@ export function SplitTask({ onBack }: { onBack: () => void }) {
               );
             })}
           </div>
-          <div className="flex items-baseline justify-between gap-2">
-            <p className="text-lg font-medium">{p.title}</p>
-            {!locked && (
-              <Muted>
-                {(p.ordered ?? 0) > 0 ? `הגיעו ${p.ordered} · ` : ""}נשארו לחלק{" "}
-                <b className={cn("font-medium", left(p) < 0 ? "text-[#7A3A2A]" : "text-foreground")}>{left(p)}</b>
-              </Muted>
-            )}
-          </div>
+          <p className="text-lg font-medium">{p.title}</p>
+          {!locked && (
+            // Per bouquet (§5.2): ordered from the supplier, sold on the website, left to split.
+            <Box className="grid grid-cols-3 gap-1 py-2 text-center">
+              {(
+                [
+                  ["הוזמנו", p.ordered ?? 0],
+                  ["נמכרו באתר", p.webSold ?? 0],
+                  ["נשאר לחלק", left(p)],
+                ] as const
+              ).map(([label, n], i) => (
+                <div key={label}>
+                  <Muted>{label}</Muted>
+                  <div className={cn("text-lg font-medium tabular-nums", i === 2 && n < 0 && "text-[#7A3A2A]")} dir="ltr">
+                    {n}
+                  </div>
+                </div>
+              ))}
+            </Box>
+          )}
           <Box className="py-1">
             {data.stalls.map((s) => {
               const orders = p.pickups[s.id] ?? 0;
+              const free = draft[p.id]?.[s.id] ?? 0;
               return (
                 <Line key={s.id}>
                   <div>
                     <div>{s.name}</div>
                     {locked ? (
                       <Muted>היה {p.stallFree[s.id] ?? 0}</Muted>
-                    ) : orders > 0 ? (
-                      <Muted>{orders === 1 ? "הזמנת אתר אחת" : `${orders} הזמנות אתר`}</Muted>
-                    ) : null}
+                    ) : (
+                      // The stall's website orders stay fixed; the stepper is the free part on top.
+                      <Muted>
+                        {orders > 0 ? `הזמנות (קבוע) ${orders} · חופשי ${free} · סה״כ ${orders + free}` : `חופשי ${free}`}
+                      </Muted>
+                    )}
                   </div>
                   <Stepper
                     label={`${p.title} ב${s.name}`}
                     value={draft[p.id]?.[s.id] ?? 0}
-                    onChange={(n) => setDraft((d) => ({ ...d, [p.id]: { ...(d[p.id] ?? {}), [s.id]: n } }))}
+                    onChange={(n) => {
+                      edited.current = true;
+                      setDraft((d) => ({ ...d, [p.id]: { ...(d[p.id] ?? {}), [s.id]: n } }));
+                    }}
                   />
                 </Line>
               );
@@ -151,7 +193,7 @@ export function SplitTask({ onBack }: { onBack: () => void }) {
           {locked && <Muted>הנהג יקבל את השינוי</Muted>}
           <div className="flex-1" />
           <Btn disabled={saving || products.some((x) => left(x) < 0)} onClick={() => void save()}>
-            {saving ? "שומר…" : locked ? "שמור שינוי" : "שמור"}
+            {saving ? "שומר…" : locked ? "שמור שינוי" : "אישור ושליחת רשימת פריקה לנהג"}
           </Btn>
         </div>
       )}

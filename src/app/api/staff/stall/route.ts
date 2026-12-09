@@ -6,7 +6,7 @@ import { dayRange, weekOrdersRange } from "@/lib/staff/work/ranges";
 import { summarizeSales } from "@/lib/staff/work/sales";
 import { isStallManager } from "@/lib/staff/work/stall-access";
 import { canSellNow, jsonError, stallAccess, workContext } from "@/lib/staff/work/server";
-import { loadDrops } from "@/lib/staff/work/closing-server";
+import { loadDrops, plannedByStall } from "@/lib/staff/work/closing-server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -109,7 +109,8 @@ export async function GET(req: Request) {
       .order("created_at", { ascending: true });
     // The seller's own counts today (migration 061), what the driver dropped here,
     // and this stall's delivery orders (the courier takes them from here).
-    const [countsRes, drops, deliveryRes] = await Promise.all([
+    // Also: the other stalls (to log "העברתי לדוכן אחר") and what this stall gave today.
+    const [countsRes, drops, deliveryRes, allStallsRes, givenRes, plan] = await Promise.all([
       admin.from("stall_counts").select("kind, counts, cash_counted, created_at").eq("stall_id", stall.id).eq("work_date", today),
       loadDrops(admin, today).catch(() => ({}) as Awaited<ReturnType<typeof loadDrops>>),
       inOrderWeek(
@@ -125,6 +126,15 @@ export async function GET(req: Request) {
         weekRange,
         week.weekStart,
       ),
+      admin.from("stalls").select("id, name").eq("is_active", true).order("sort_order", { ascending: true }),
+      admin
+        .from("stall_transfers")
+        .select("id, to_stall_id, product_id, qty, created_at")
+        .eq("from_stall_id", stall.id)
+        .eq("work_date", today)
+        .order("created_at", { ascending: true }),
+      // What the driver is to drop here: the seller's opening count starts from it.
+      plannedByStall(admin).catch(() => null),
     ]);
     const counts: Record<string, unknown> = { open: null, close: null };
     for (const c of countsRes.error ? [] : countsRes.data ?? []) counts[String(c.kind)] = c;
@@ -201,7 +211,11 @@ export async function GET(req: Request) {
       newOrders,
       counts,
       countsReady: !countsRes.error,
+      otherStalls: (allStallsRes.data ?? []).filter((s) => s.id !== stall.id).map((s) => ({ id: String(s.id), name: String(s.name) })),
+      // Before migration 055 there is no stall_transfers table: none.
+      given: givenRes.error ? [] : givenRes.data ?? [],
       dropped: drops[stall.id]?.qty ?? null,
+      planned: plan?.planned[stall.id] ?? null,
       deliveryOrders,
       // Orders picked up at this stall (older orders without a stall show at every stall).
       pickupOrders: (pickupRes.data ?? [])

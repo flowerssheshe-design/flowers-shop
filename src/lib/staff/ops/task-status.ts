@@ -4,7 +4,8 @@
 export type SplitStatusInput = {
   lockedAt: string | null;
   supplierOrdered?: boolean;
-  products: { live: number; plan: Record<string, number> }[];
+  /** toSplit: what there is to split (ordered minus website orders); older payloads only have live. */
+  products: { live: number; toSplit?: number; plan: Record<string, number> }[];
 };
 
 /**
@@ -14,11 +15,13 @@ export type SplitStatusInput = {
 export function splitDone(d: SplitStatusInput): boolean {
   if (d.lockedAt) return true;
   if (d.supplierOrdered !== true) return false;
-  const coming = d.products.filter((p) => p.live > 0);
+  const pool = (p: { live: number; toSplit?: number }) => p.toSplit ?? p.live;
+  const coming = d.products.filter((p) => pool(p) > 0);
   if (coming.length === 0) return false;
   const given = (p: { plan: Record<string, number> }) => Object.values(p.plan).reduce((a, b) => a + (b || 0), 0);
   if (!coming.some((p) => given(p) > 0)) return false;
-  return coming.every((p) => given(p) >= p.live);
+  // More was ordered after the split was saved: what was added still needs splitting.
+  return coming.every((p) => given(p) >= pool(p));
 }
 
 /** "שיבוץ עובדים" is done when every stall has a seller, and there is a driver and a courier. */

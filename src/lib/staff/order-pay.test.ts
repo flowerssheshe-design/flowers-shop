@@ -9,9 +9,9 @@ import { computePayroll } from "@/lib/staff/owner/week-math";
 const cm = { id: "c1", full_name: "דנה", role: "customer_manager", roles: ["customer_manager"], pay_type: null, pay_rate: null, order_pay: 4 };
 
 describe("pay per order through the employee's own link", () => {
-  it("any employee can have it, never an owner or someone inactive", () => {
+  it("the order manager only, never an owner or someone inactive", () => {
     expect(orderPayRate(cm)).toBe(4);
-    expect(orderPayRate({ ...cm, role: "worker", roles: [] })).toBe(4);
+    expect(orderPayRate({ ...cm, role: "worker", roles: [] })).toBe(0);
     expect(orderPayRate({ ...cm, roles: ["owner", "customer_manager"] })).toBe(0);
     expect(orderPayRate({ ...cm, is_active: false })).toBe(0);
     expect(orderPayRate({ ...cm, order_pay: null })).toBe(0);

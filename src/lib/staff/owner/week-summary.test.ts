@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildWeekSummary, phoneKey, trend, type SummaryInput } from "./week-summary";
+import { buildWeekSummary, missingRegulars, phoneKey, trend, type SummaryInput } from "./week-summary";
 import type { WeekFinance, OrderRow } from "./week-math";
 
 const ROSE = "rose";
@@ -151,5 +151,23 @@ describe("weekly summary (stock plan §5.7)", () => {
     expect(trend(980, [1000])).toEqual({ dir: "flat", pct: -2 });
     expect(trend(500, [])).toEqual({ dir: "flat", pct: null });
     expect(phoneKey("+972-50-123-4567")).toBe("0501234567");
+  });
+});
+
+describe("regular customers who didn't order this week", () => {
+  const o = (phone: string, name = "דנה", extra: Partial<OrderRow> = {}) =>
+    ({ id: phone + name, created_at: "2026-12-01T10:00:00Z", status: "approved", order_type: "preorder", total_amount: 50, customer_phone: phone, customer_name: name, ...extra }) as OrderRow;
+
+  it("ordered in 3 of the weeks before and not this week", () => {
+    const history = [[o("0501111111", "דנה כהן")], [o("050-111-1111")], [o("0501111111"), o("0522222222", "יוסי")], []];
+    expect(missingRegulars([], history)).toEqual([{ name: "דנה כהן", phone: expect.any(String) }]);
+    expect(missingRegulars([o("0501111111")], history)).toEqual([]);
+  });
+
+  it("a cancelled order this week doesn't count as ordering; a stall sale never counts", () => {
+    const history = [[o("0501111111")], [o("0501111111")], [o("0501111111")]];
+    expect(missingRegulars([o("0501111111", "דנה", { status: "cancelled" })], history)).toHaveLength(1);
+    const stallOnly = [[o("0501111111", "דנה", { order_type: "stall" })], [o("0501111111", "דנה", { order_type: "stall" })], [o("0501111111", "דנה", { order_type: "stall" })]];
+    expect(missingRegulars([], stallOnly)).toEqual([]);
   });
 });

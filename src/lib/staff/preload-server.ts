@@ -31,6 +31,10 @@ const ROUTES: Record<string, () => Promise<RouteModule>> = {
   "/api/staff/stall": () => import("@/app/api/staff/stall/route") as Promise<RouteModule>,
   "/api/staff/deliveries": () => import("@/app/api/staff/deliveries/route") as Promise<RouteModule>,
   "/api/staff/me/summary": () => import("@/app/api/staff/me/summary/route") as Promise<RouteModule>,
+  "/api/staff/orders/regulars": () => import("@/app/api/staff/orders/regulars/route") as Promise<RouteModule>,
+  "/api/staff/tasks": () => import("@/app/api/staff/tasks/route") as Promise<RouteModule>,
+  "/api/staff/requests": () => import("@/app/api/staff/requests/route") as Promise<RouteModule>,
+  "/api/staff/stalls": () => import("@/app/api/staff/stalls/route") as Promise<RouteModule>,
 };
 
 export type Preloaded = Record<string, unknown>;

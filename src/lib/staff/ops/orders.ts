@@ -85,7 +85,11 @@ export function isDelivery(order: Pick<StaffOrder, "fulfillment_type" | "deliver
   return (order.fulfillment_type ?? order.delivery_type) === "delivery";
 }
 
-export function normalizeOrder(row: Record<string, unknown>, names: Map<string, string>): StaffOrder {
+export function normalizeOrder(
+  row: Record<string, unknown>,
+  names: Map<string, string>,
+  source?: (linkId: unknown) => string | null,
+): StaffOrder {
   const approvedBy = row.approved_by ? String(row.approved_by) : null;
   const orderType = String(row.order_type ?? "preorder");
   return {
@@ -117,6 +121,7 @@ export function normalizeOrder(row: Record<string, unknown>, names: Map<string, 
     refund_due: row.refund_due === null || row.refund_due === undefined ? null : Number(row.refund_due) || 0,
     refunded_at: (row.refunded_at as string | null | undefined) ?? null,
     for_friday: typeof row.for_friday === "string" ? row.for_friday : null,
+    source: source ? source(row.tracking_link_id) : null,
   };
 }
 

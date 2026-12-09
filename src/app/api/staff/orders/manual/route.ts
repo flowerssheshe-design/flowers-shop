@@ -8,7 +8,8 @@ import { orderTypeForMode } from "@/lib/staff/owner/store-mode";
 import { currentBusinessWeek } from "@/lib/staff/week";
 import { fridayOfWeek, ordersHaveFriday } from "@/lib/staff/order-week";
 import { ORDER_COLUMNS, normalizeOrder } from "@/lib/staff/ops/orders";
-import { customersFromOrders, itemsTotal, manualStatus, repriceItems } from "@/lib/staff/ops/order-edit";
+import { customersFromOrders, itemsTotal, manualStatus, priceManualItems } from "@/lib/staff/ops/order-edit";
+import { getUserOrderStats } from "@/lib/auth";
 import { takeOrderStock } from "@/lib/staff/ops/stall-split-server";
 import { jsonError, notConfigured, parseBody, serverError } from "@/lib/staff/ops/http";
 
@@ -22,10 +23,22 @@ export async function GET(req: Request) {
   if (!guard.ok) return guard.response;
   const nc = notConfigured();
   if (nc) return nc;
-  const q = (new URL(req.url).searchParams.get("q") ?? "").slice(0, 60);
+  const params = new URL(req.url).searchParams;
+  const q = (params.get("q") ?? "").slice(0, 60);
+  // A chosen customer with an account: the discount the website would give them.
+  const forUser = params.get("for");
+  if (forUser) {
+    if (!z.string().uuid().safeParse(forUser).success) return jsonError("לקוח לא תקין", 400);
+    try {
+      const stats = await getUserOrderStats(forUser);
+      return NextResponse.json({ discountPercent: stats.discountPercent });
+    } catch (e) {
+      return serverError(e, "manual order discount");
+    }
+  }
   try {
     const admin = createAdminClient();
-    const [{ data, error }, products] = await Promise.all([
+    const [{ data, error }, products, settings] = await Promise.all([
       admin
         .from("orders")
         .select("customer_name, customer_phone, delivery_address, user_id, created_at")
@@ -33,10 +46,12 @@ export async function GET(req: Request) {
         .order("created_at", { ascending: false })
         .limit(5000),
       admin.from("products").select("id, title, price_standard, is_active").eq("is_active", true).order("sort_order").order("title"),
+      getServerSettings(),
     ]);
     if (error) return serverError(error, "manual order customers");
     return NextResponse.json({
       customers: q.trim().length >= 2 ? customersFromOrders(data ?? [], q) : [],
+      memberPercent: Number(settings.member_discount_percent) || 0,
       products: (products.data ?? []).map((p) => ({ id: String(p.id), title: String(p.title), price: Number(p.price_standard) || 0 })),
     });
   } catch (e) {
@@ -48,7 +63,12 @@ const Body = z.object({
   customer_name: z.string().trim().min(2, "כתבו שם").max(100),
   customer_phone: z.string().trim().min(9, "מספר טלפון לא תקין").max(30),
   user_id: z.string().uuid().nullish(),
-  items: z.array(z.object({ productId: z.string().uuid(), qty: z.number().int().min(1).max(100) })).min(1, "בחרו זר").max(30),
+  items: z
+    .array(z.object({ productId: z.string().uuid(), qty: z.number().int().min(1).max(100), price: z.number().min(0).max(10000).nullish() }))
+    .min(1, "בחרו זר")
+    .max(30),
+  /** A regular customer's discount; a price given for a bouquet wins over it. */
+  discount_percent: z.number().min(0).max(100).nullish(),
   for_friday: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish(),
   fulfillment: z.enum(["pickup", "delivery"]),
   pickup_stall_id: z.string().uuid().nullish(),
@@ -58,7 +78,7 @@ const Body = z.object({
   notes: z.string().trim().max(500).nullish(),
 });
 
-/** An order taken by phone / WhatsApp, entered by the order manager. Priced on the server. */
+/** An order taken by phone / WhatsApp, entered by the order manager. Priced on the server, with the regular customer's discount or the manager's own price. */
 export async function POST(req: Request) {
   const guard = await requireStaff("orders");
   if (!guard.ok) return guard.response;
@@ -80,7 +100,7 @@ export async function POST(req: Request) {
       admin.from("products").select("id, title, price_standard").in("id", v.items.map((i) => i.productId)),
       v.fulfillment === "delivery" ? admin.from("stalls").select("*").eq("is_active", true).order("sort_order") : null,
     ]);
-    const priced = repriceItems([], v.items, (productsRes.data ?? []) as { id: string; title: string; price_standard: number }[]);
+    const priced = priceManualItems(v.items, (productsRes.data ?? []) as { id: string; title: string; price_standard: number }[], v.discount_percent ?? 0);
     if (priced.missing.length > 0 || priced.items.length === 0) return jsonError("אחד הזרים לא נמצא", 400);
     const thisFriday = fridayOfWeek(currentBusinessWeek(settings).weekStart);
     const forFriday = v.for_friday && v.for_friday >= thisFriday ? v.for_friday : thisFriday;
@@ -102,7 +122,7 @@ export async function POST(req: Request) {
       delivery_type: v.fulfillment,
       fulfillment_type: v.fulfillment,
       delivery_fee: fee,
-      is_member: false,
+      is_member: (v.discount_percent ?? 0) > 0,
       notes: v.notes || null,
       greeting_note: v.greeting_note || null,
       payment_method: v.payment_method,

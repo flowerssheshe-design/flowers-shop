@@ -55,6 +55,13 @@ export type SplitInput = {
   productIds: string[];
   /** General stock per product (what is still free). */
   live: Map<string, number>;
+  /**
+   * Before the lock: what there is to split per product, from what was
+   * ordered from the supplier (ordered minus this week's website orders).
+   * Missing = the general stock. Arrival differences on Friday don't move it;
+   * a shortage comes off the stalls' free part instead (see computeSplit).
+   */
+  base?: Map<string, number>;
   /** Count mode: how many of each bouquet each stall gets (pickups included). */
   plan: StallQty;
   /** Percent mode: share per stall. Empty (or all zero) = equal split between the stalls. */
@@ -79,6 +86,10 @@ export type ProductSplit = {
   pickups: Record<string, number>;
   /** General stock not given to any stall. */
   undistributed: number;
+  /** Before the lock: what there is to split (ordered minus website orders). After: the general stock. */
+  toSplit: number;
+  /** Before the lock: each stall's free part as planned from what was ordered (before Friday's arrival differences). */
+  planned: Record<string, number>;
   /** How many can still be ordered for delivery. */
   deliveryFree: number;
   /** How many can still be ordered at all (best pickup point or delivery). */
@@ -149,17 +160,30 @@ export function computeSplit(input: SplitInput): Map<string, ProductSplit> {
     const pickups: Record<string, number> = {};
     for (const s of input.stalls) pickups[s.id] = qtyOf(input.pickups, s.id, pid);
 
+    // Before the lock the split starts from what was ordered, not from what arrived.
+    const base = input.locked ? live : Math.max(0, Math.floor(Number(input.base?.get(pid) ?? live) || 0));
     let free: number[];
     if (input.locked) {
       free = input.stalls.map((s) => qtyOf(input.lockedStock, s.id, pid));
     } else if (input.mode === "count") {
       free = input.stalls.map((s) => Math.max(0, qtyOf(input.plan, s.id, pid) - pickups[s.id]));
-      // Never more than the general stock really has (e.g. after a manual stock change).
+      // Never more than there is to split (e.g. the order to the supplier was cut later).
       const sum = free.reduce((a, b) => a + b, 0);
-      if (sum > live) free = splitByWeights(live, free);
+      if (sum > base) free = splitByWeights(base, free);
     } else {
-      const toSplit = Math.floor((live * percentSum) / 100 + 1e-9);
+      const toSplit = Math.floor((base * percentSum) / 100 + 1e-9);
       free = splitByWeights(toSplit, percents);
+    }
+
+    const planned: Record<string, number> = {};
+    input.stalls.forEach((s, i) => (planned[s.id] = free[i]));
+    // Fewer arrived than ordered (before the lock): the shortage comes off what
+    // no stall got first, then off the stalls' free part, never off customer orders.
+    if (!input.locked && base > live) {
+      const given = free.reduce((a, b) => a + b, 0);
+      const { cuts } = shortageCuts(planned, Math.max(0, base - given), base - live);
+      const cut = new Map(cuts.map((c) => [c.stall_id, -c.delta]));
+      free = input.stalls.map((s, i) => free[i] - (cut.get(s.id) ?? 0));
     }
 
     const stallFree: Record<string, number> = {};
@@ -185,7 +209,7 @@ export function computeSplit(input: SplitInput): Map<string, ProductSplit> {
         : openPickupIds.reduce((m, id) => Math.max(m, stallFree[id] ?? 0), 0);
     const orderable = Math.min(live, Math.max(bestPickup, deliveryFree));
 
-    out.set(pid, { live, stallFree, pickups, undistributed, deliveryFree, orderable });
+    out.set(pid, { live, stallFree, pickups, undistributed, deliveryFree, orderable, toSplit: base, planned });
   }
   return out;
 }

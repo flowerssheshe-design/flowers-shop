@@ -113,3 +113,30 @@ export function pickFriday(week: SiteWeek, wanted: string | null | undefined): s
   if (!wanted) return week.fridays[0] ?? null;
   return week.fridays.includes(wanted) ? wanted : null;
 }
+
+/**
+ * After "נשלח לספק" until Thursday the website sells from the whole supplier
+ * order (ordered − sold, docs/stock-plan.md §6), not from one stall's share
+ * of Thursday's split: the stalls get what is left. On Friday each stall's
+ * own stock counts.
+ */
+export function sellsFromWholeOrder(phase: SitePhase): boolean {
+  return phase === "live";
+}
+
+/** What the website offers of one bouquet, by part of the week. */
+export function siteStock(
+  phase: SitePhase,
+  p: { live: number; stallFree: Record<string, number>; deliveryFree: number; orderable: number },
+  stallIds: string[],
+): { orderable: number; delivery: number; stalls: Record<string, number> } {
+  if (sellsFromWholeOrder(phase)) {
+    const all = Math.max(0, p.live);
+    return { orderable: all, delivery: all, stalls: Object.fromEntries(stallIds.map((id) => [id, all])) };
+  }
+  return {
+    orderable: p.orderable,
+    delivery: p.deliveryFree,
+    stalls: Object.fromEntries(stallIds.map((id) => [id, p.stallFree[id] ?? 0])),
+  };
+}
