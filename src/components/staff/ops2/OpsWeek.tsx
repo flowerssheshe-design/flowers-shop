@@ -171,7 +171,49 @@ export function fmtDay(iso: string) {
 type Slot = { key: string; label: string; kind: "stall" | "supply" | "courier"; stallId: string | null; current: string | null; shifts: Shift[] };
 
 /** "שיבוץ לשישי": a person and pay per slot, inside the owner's budget. The driver's pay is set by the owner ("קבוע"). */
-function ScheduleTask({ data, pay, onBack }: { data: ScheduleData; pay: PayData | null; onBack: () => void }) {
+/**
+ * The owner's "שיבוץ": the same Friday scheduling as the ops manager's task,
+ * as its own page. After saving it stays here with the fresh data.
+ */
+export function FridaySchedule({ footer }: { footer?: React.ReactNode }) {
+  const sched = useJson<ScheduleData>("/api/staff/schedule");
+  const pay = useJson<PayData>("/api/staff/schedule/pay");
+  const [round, setRound] = React.useState(0);
+  if (!sched.data)
+    return (
+      <>
+        <StaffPageHeader title="שיבוץ לשישי" />
+        <Quiet>{sched.error ?? "טוען…"}</Quiet>
+      </>
+    );
+  return (
+    <>
+      <ScheduleTask
+        key={round}
+        data={sched.data}
+        pay={pay.data}
+        onSaved={() => {
+          void Promise.all([sched.reload(), pay.reload()]).then(() => setRound((r) => r + 1));
+        }}
+      />
+      {footer}
+    </>
+  );
+}
+
+function ScheduleTask({
+  data,
+  pay,
+  onBack,
+  onSaved,
+}: {
+  data: ScheduleData;
+  pay: PayData | null;
+  /** Leave the task; without it the header's back button goes back a page. */
+  onBack?: () => void;
+  /** After saving; without it, saving leaves the task (onBack). */
+  onSaved?: () => void;
+}) {
   const { toast } = useToast();
   const team = fridayTeam(data);
   const slots: Slot[] = [
@@ -257,7 +299,7 @@ function ScheduleTask({ data, pay, onBack }: { data: ScheduleData; pay: PayData 
         });
       }
       toast({ title: "השיבוץ נשמר", variant: "success" });
-      onBack();
+      (onSaved ?? onBack)?.();
     } catch (e) {
       toast({ title: e instanceof Error ? e.message : T.saveError, variant: "error" });
     } finally {

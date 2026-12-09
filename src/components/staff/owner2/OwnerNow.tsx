@@ -89,16 +89,16 @@ function MidWeek({ day }: { day: number }) {
       <div className="flex flex-col gap-2.5 lg:max-w-3xl">
         {sup.error && <Quiet>{sup.error}</Quiet>}
         {sup.data && (
+          <Go href="/staff/supplier">
           <Box>
             <div className="flex items-center justify-between gap-2">
               <b className="font-medium">הזמנה לספק</b>
               {sup.data.supplierOrderedAt ? <Pill tone="ok">נשלחה ✓</Pill> : <Muted>ננעלת ב{lockLabel(sup.data.week.supplierOrderAt)}</Muted>}
             </div>
             <Muted className="mt-1">{total} זרים · לפי ההגדרה של כל זר</Muted>
-            <Link href="/staff/supplier" className="mt-1.5 inline-block min-h-11 py-2 text-sm underline underline-offset-2">
-              לראות או לשנות
-            </Link>
+            <span className="mt-1.5 inline-block py-2 text-sm underline underline-offset-2">לראות או לשנות</span>
           </Box>
+          </Go>
         )}
         {pay.data && (
           <Box className="flex items-center justify-between gap-2">
@@ -125,14 +125,18 @@ function MidWeek({ day }: { day: number }) {
         )}
         <Muted className="mt-1">השבוע</Muted>
         <div className="grid grid-cols-2 gap-2.5">
-          <Box>
-            <Muted>הזמנות באתר</Muted>
-            <b className="text-2xl font-medium">{siteOrders ?? "…"}</b>
-          </Box>
-          <Box>
-            <Muted>שובצו</Muted>
-            <b className="text-2xl font-medium">{team ? `${filled} מתוך ${slots}` : "…"}</b>
-          </Box>
+          <Go href="/staff/orders">
+            <Box>
+              <Muted>הזמנות באתר ›</Muted>
+              <b className="text-2xl font-medium">{siteOrders ?? "…"}</b>
+            </Box>
+          </Go>
+          <Go href="/staff/schedule">
+            <Box>
+              <Muted>שובצו ›</Muted>
+              <b className="text-2xl font-medium">{team ? `${filled} מתוך ${slots}` : "…"}</b>
+            </Box>
+          </Go>
         </div>
       </div>
       <Sheet open={edit} onClose={() => setEdit(false)} title="תקציב שכר לשישי">
@@ -183,27 +187,34 @@ function FridayNow() {
       <div className="flex flex-col gap-2.5 lg:max-w-3xl">
         {closing.error && <Quiet>{closing.error}</Quiet>}
         <div className="grid grid-cols-2 gap-2.5">
-          <Box>
-            <Muted>נמכרו</Muted>
-            <b className="text-2xl font-medium" dir="ltr">
-              {c ? `${sold} / ${brought}` : "…"}
-            </b>
-          </Box>
-          <Box>
-            <Muted>נכנס עד עכשיו</Muted>
-            <b className="text-2xl font-medium">{money.data ? ils(money.data.payments.week.total) : "…"}</b>
-          </Box>
+          <Go href={FIELD}>
+            <Box>
+              <Muted>נמכרו ›</Muted>
+              <b className="text-2xl font-medium" dir="ltr">
+                {c ? `${sold} / ${brought}` : "…"}
+              </b>
+            </Box>
+          </Go>
+          <Go href="/staff/money">
+            <Box>
+              <Muted>נכנס עד עכשיו ›</Muted>
+              <b className="text-2xl font-medium">{money.data ? ils(money.data.payments.week.total) : "…"}</b>
+            </Box>
+          </Go>
         </div>
         {c && (
+          <Go href={FIELD}>
           <Box className="flex items-center justify-between gap-2">
-            <span>הנהג</span>
+            <span>הנהג ›</span>
             <Pill tone={c.stalls.length > 0 && dropped === c.stalls.length ? "ok" : "grey"}>
               {team?.driver ? `${team.driver.name.split(" ")[0]} · ` : ""}
               {collected > 0 ? `אסף ${collected} מתוך ${c.stalls.length}` : `פיזר ${dropped} מתוך ${c.stalls.length}`}
             </Pill>
           </Box>
+          </Go>
         )}
         {c && (
+          <Go href={FIELD}>
           <Box className="py-1">
             {c.stalls.map((s) => {
               const seller = supply.data?.scheduled[s.stall.id]?.[0]?.name;
@@ -232,8 +243,21 @@ function FridayNow() {
               );
             })}
           </Box>
+          </Go>
         )}
       </div>
     </>
+  );
+}
+
+/** "שישי בשטח": every stall live (the ops manager's screen). */
+const FIELD = "/staff/stalls?as=ops";
+
+/** A home tile that opens its page. */
+function Go({ href, children }: { href: string; children: React.ReactNode }) {
+  return (
+    <Link href={href} className="block rounded-xl transition active:opacity-70">
+      {children}
+    </Link>
   );
 }

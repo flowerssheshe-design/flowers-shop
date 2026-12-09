@@ -170,7 +170,7 @@ export function computeSupplierLines(
   return lines;
 }
 
-/** WhatsApp text for the supplier, in the spirit of lib/supplier-message.ts. */
+/** WhatsApp text for the supplier. */
 export function buildSupplierWhatsApp(
   lines: Pick<SupplierLine, "title" | "final_qty">[],
   weekStart: string,
