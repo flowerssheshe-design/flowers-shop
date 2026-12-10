@@ -161,7 +161,7 @@ function ThisWeek({ onPast }: { onPast: () => void }) {
       firstDone.current = true;
       preS?.take();
       preW?.take();
-      if (both) return;
+      if (both && preS?.fresh !== false && preW?.fresh !== false) return;
     }
     void load();
   }, [load, both, preS, preW]);

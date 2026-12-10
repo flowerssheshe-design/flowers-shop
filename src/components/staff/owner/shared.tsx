@@ -38,17 +38,22 @@ export function fmtWeek(weekStart: string, weekEnd: string): string {
   return `${fmtDate(weekStart)}–${fmtDate(weekEnd, true)}`;
 }
 
+// The last answer per URL, for this browser tab (owner, 2026-12-10): a page you come back
+// to shows what it had at once, and refreshes in the background.
+const lastSeen = new Map<string, unknown>();
+
 /** GET a JSON endpoint with loading / error state. */
 export function useStaffJson<T>(url: string | null) {
-  const [data, setData] = useState<T | null>(null);
+  const [data, setData] = useState<T | null>(() => (url && lastSeen.has(url) ? (lastSeen.get(url) as T) : null));
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(Boolean(url));
+  const [loading, setLoading] = useState(Boolean(url) && !(url && lastSeen.has(url)));
   const seq = useRef(0);
 
   const load = useCallback(async () => {
     if (!url) return;
     const mine = ++seq.current;
-    setLoading(true);
+    // With a kept answer on screen, refresh quietly (no loading state).
+    if (!lastSeen.has(url)) setLoading(true);
     setError(null);
     try {
       const res = await fetch(url, { cache: "no-store" });
@@ -58,6 +63,7 @@ export function useStaffJson<T>(url: string | null) {
         setError((body && typeof body.error === "string" && body.error) || T.loadError);
         return;
       }
+      lastSeen.set(url, body);
       setData(body as T);
     } catch {
       if (mine === seq.current) setError(T.networkError);

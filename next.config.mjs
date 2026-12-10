@@ -13,6 +13,11 @@ const nextConfig = {
   // A separate build folder lets "next build" run while the dev server uses .next.
   distDir: process.env.NEXT_DIST_DIR || ".next",
   reactStrictMode: true,
+  experimental: {
+    // Pages you visited stay in the browser for 2 minutes: going back is instant, and the
+    // data on them refreshes quietly in the background (owner, 2026-12-10).
+    staleTimes: { dynamic: 120, static: 300 },
+  },
   images: {
     // Modern formats first, WebP as the safe fallback for older browsers.
     formats: ["image/avif", "image/webp"],

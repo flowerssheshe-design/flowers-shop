@@ -67,6 +67,8 @@ export function StaffShell({
                   <Link
                     key={t.key}
                     href={t.href}
+                    // The tabs load ahead with their data on entering the site (owner, 2026-12-10).
+                    prefetch
                     aria-current={on ? "page" : undefined}
                     className={cn(
                       "flex min-h-14 flex-1 items-center justify-center px-1 text-[15px] transition lg:flex-none lg:border-b-2 lg:px-4",

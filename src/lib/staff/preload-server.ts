@@ -39,9 +39,12 @@ const ROUTES: Record<string, () => Promise<RouteModule>> = {
 
 export type Preloaded = Record<string, unknown>;
 
+/** When the server loaded it: a page kept in the browser shows it at once, then fetches again. */
+export const PRELOADED_AT = "__at";
+
 /** Loads all the URLs together. Keys are the exact URLs the client views ask for. */
 export async function preload(urls: string[]): Promise<Preloaded> {
-  const out: Preloaded = {};
+  const out: Preloaded = { [PRELOADED_AT]: Date.now() };
   await Promise.all(
     urls.map(async (url) => {
       const route = ROUTES[url.split("?")[0]];
