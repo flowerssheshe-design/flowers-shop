@@ -5,5 +5,5 @@ export const dynamic = "force-dynamic";
 
 export default async function PayrollPage() {
   await requireStaffPage("payroll");
-  return <PayrollView />;
+  return <PayrollView inMoney />;
 }

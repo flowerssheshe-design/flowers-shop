@@ -2,6 +2,7 @@ import { requireStaffPage } from "@/lib/staff/page-guard";
 import { MoneyView } from "@/components/staff/owner/MoneyView";
 import { OwnerMoney } from "@/components/staff/owner2/OwnerMoney";
 import { Preload } from "@/components/staff/Preload";
+import { PageTabs, MONEY_TABS } from "@/components/staff/ui/PageTabs";
 import { preload } from "@/lib/staff/preload-server";
 
 export const dynamic = "force-dynamic";
@@ -13,7 +14,7 @@ export default async function MoneyPage({ searchParams }: { searchParams: Promis
   const data = await preload(["/api/staff/money?weeks=12"]);
   return (
     <Preload data={data}>
-      <OwnerMoney />
+      <OwnerMoney tabs={<PageTabs tabs={MONEY_TABS} active="/staff/money" />} />
     </Preload>
   );
 }

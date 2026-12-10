@@ -5,8 +5,8 @@ import type { StaffIdentity } from "./access";
 const labels = (who: StaffIdentity) => tabsFor(who).map((t) => t.label);
 
 describe("tabsFor", () => {
-  it("owner and partner: now / money / team / pay / more", () => {
-    expect(labels({ role: "owner", roles: ["owner"], work_types: [] })).toEqual(["עכשיו", "כסף", "צוות", "שכר", "עוד"]);
+  it("owner and partner: now / money (with pay) / team / more", () => {
+    expect(labels({ role: "owner", roles: ["owner"], work_types: [] })).toEqual(["עכשיו", "כסף", "צוות", "עוד"]);
   });
 
   it("ops manager: week / Friday in the field / team", () => {

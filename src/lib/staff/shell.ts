@@ -33,12 +33,11 @@ export function tabsFor(who: StaffIdentity): StaffTab[] {
   const owner = hasRole(who, "owner");
   const ops = hasRole(who, "ops_manager");
   if (owner) {
-    // Team and pay are a tab each (owner, 2026-12-09): the owner's five, nothing added.
+    // Pay is a tab inside "כסף", stall management one inside "דוכנים" (owner, 2026-12-10).
     return [
-      { key: "now", label: "עכשיו", href: "/staff", match: ["/staff", "/staff/summary"] },
-      { key: "money", label: "כסף", href: "/staff/money", match: ["/staff/money", "/staff/expenses"] },
+      { key: "now", label: "עכשיו", href: "/staff", match: ["/staff", "/staff/summary", "/staff/stalls"] },
+      { key: "money", label: "כסף", href: "/staff/money", match: ["/staff/money", "/staff/expenses", "/staff/payroll"] },
       { key: "team", label: "צוות", href: "/staff/team", match: ["/staff/team"] },
-      { key: "payroll", label: "שכר", href: "/staff/payroll", match: ["/staff/payroll"] },
       { key: "more", label: "עוד", href: "/staff/more", match: ["/staff/more"], rest: true },
     ];
   }

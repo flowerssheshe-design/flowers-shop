@@ -93,7 +93,7 @@ function SortMenu({ value, onChange }: { value: StallSort; onChange: (v: StallSo
   );
 }
 
-export function StallStatsView() {
+export function StallStatsView({ tabs }: { tabs?: React.ReactNode }) {
   const router = useRouter();
   const [weeks, setWeeks] = React.useState<number>(4);
   const [by, setBy] = React.useState<StallSort>("revenue");
@@ -109,6 +109,7 @@ export function StallStatsView() {
   return (
     <>
       <StaffPageHeader title="דוכנים" onBack={() => router.push("/staff")} />
+      {tabs}
       <div className="flex flex-col gap-2.5 lg:max-w-3xl">
         <PeriodSlider value={weeks} onChange={setWeeks} />
 

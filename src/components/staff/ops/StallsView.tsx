@@ -1,10 +1,9 @@
 "use client";
 
 import * as React from "react";
-import { ArrowDown, ArrowUp, Check, MapPin, Package, Pencil, Plus, Trash2, Users } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, Pencil, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { useToast } from "@/components/ui/toaster";
 import { StaffPageHeader, type ShellEmployee } from "@/components/staff/StaffShell";
@@ -13,20 +12,22 @@ import { cn } from "@/lib/utils";
 import { OPS } from "@/lib/staff/ops/labels";
 import { opsFetch } from "@/lib/staff/ops/client";
 import type { EquipmentItem, Stall, StallWithToday } from "@/lib/staff/ops/types";
-import { Collapsible, ConfirmDialog, EmptyBlock, ErrorBlock, Field, FormError, FormSheet, LoadingBlock, useOpsData } from "./common";
-import { CourierCard, FridayBar, StallFridayStaff, SupplyCard, useFriday } from "./FridayPanel";
-import { BudgetPanel } from "./BudgetPanel";
-import { StallSplitPanel } from "./StallSplitPanel";
-import { SupplyReceiptsPanel } from "./SupplyReceiptsPanel";
-import { stallFridayStock, stallFridayTitle, type SplitView } from "@/lib/staff/ops/stall-plan-view";
+import { Box, Muted, Quiet } from "@/components/staff/ui/kit";
+import { IconButton } from "@/components/staff/ui/IconButton";
+import { Collapsible, ConfirmDialog, ErrorBlock, Field, FormError, FormSheet, useOpsData } from "./common";
 
 type StallsResponse = { today: string; stalls: StallWithToday[]; equipment: EquipmentItem[] };
 
-export function StallsView({ me }: { me: ShellEmployee }) {
+/**
+ * "דוכנים › ניהול" (owner, 2026-12-10): only the stalls themselves. Add, edit,
+ * pickup / delivery point, and the equipment list. Friday's staffing, split,
+ * budget and supply live in the ops manager's screens and the schedule.
+ */
+export function StallsView({ tabs }: { me?: ShellEmployee; tabs?: React.ReactNode }) {
   const { data, error, loading, reload, setData } = useOpsData<StallsResponse>("/api/staff/stalls", (u) => opsFetch(u));
   const [editing, setEditing] = React.useState<StallWithToday | "new" | null>(null);
+  const [open, setOpen] = React.useState<string | null>(null);
   const { toast } = useToast();
-  const friday = useFriday();
   const [pickupBusy, setPickupBusy] = React.useState<string | null>(null);
 
   async function toggleFlag(s: StallWithToday, field: "is_pickup_point" | "is_delivery_point", on: boolean) {
@@ -36,7 +37,6 @@ export function StallsView({ me }: { me: ShellEmployee }) {
     setPickupBusy(s.id);
     try {
       await opsFetch(`/api/staff/stalls/${s.id}`, { method: "PATCH", body: { [field]: on } });
-      setSplitKey((k) => k + 1);
       const what = field === "is_pickup_point" ? "נקודת איסוף" : "נקודת משלוחים";
       toast({ title: on ? `${s.name}: ${what}` : `${s.name}: כבר לא ${what}`, variant: "success" });
     } catch (e) {
@@ -46,147 +46,82 @@ export function StallsView({ me }: { me: ShellEmployee }) {
       setPickupBusy(null);
     }
   }
-  const [splitKey, setSplitKey] = React.useState(0);
-  // Thursday's split (proposed or approved), from the split panel's own load.
-  const [split, setSplit] = React.useState<SplitView | null>(null);
 
   return (
-    <div className="space-y-8">
-      <StaffPageHeader
-        title={T.stalls}
-        description="מי עובד בכל דוכן ביום שישי, השליח, התקציב והציוד."
-        actions={
-          <Button className="h-11 md:h-10" onClick={() => setEditing("new")}>
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            {OPS.addStall}
-          </Button>
-        }
-      />
-
-      {loading && !data ? (
-        <LoadingBlock />
-      ) : error && !data ? (
-        <ErrorBlock message={error} onRetry={reload} />
-      ) : (
-        <>
-          <FridayBar f={friday} showSupply />
-
-          {data!.stalls.length === 0 ? (
-            <EmptyBlock message={OPS.noStalls}>
-              <Button variant="outline" onClick={() => setEditing("new")}>
-                {OPS.addStall}
-              </Button>
-            </EmptyBlock>
-          ) : (
-            <ul className="grid gap-4 lg:grid-cols-2">
-              {data!.stalls.map((s) => (
-                <li key={s.id} className={cn(!s.is_active && "opacity-70")}>
-                  {/* Folded to one line (owner, 2026-12-09): name and a short state; details on tap. */}
-                  <Collapsible
-                    id={`stall-${s.id}`}
-                    title={
-                      <span className="flex flex-wrap items-center gap-2">
-                        {s.name}
-                        {!s.is_active && <Badge variant="outline">{OPS.inactive}</Badge>}
+    <>
+      <StaffPageHeader title={tabs ? "דוכנים" : T.stalls} />
+      {/* Icons rather than text buttons (owner, 2026-12-10): add sits next to the tabs. */}
+      <div className="flex items-start justify-between gap-2 lg:max-w-3xl">
+        {tabs ?? <span />}
+        <IconButton label={OPS.addStall} onClick={() => setEditing("new")} className="bg-[#1E2934] text-white">
+          <Plus className="h-5 w-5" aria-hidden="true" />
+        </IconButton>
+      </div>
+      <div className="flex flex-col gap-2.5 lg:max-w-3xl">
+        {loading && !data ? (
+          <Quiet>טוען…</Quiet>
+        ) : error && !data ? (
+          <ErrorBlock message={error} onRetry={reload} />
+        ) : (
+          <>
+            <Box className="py-1">
+              {data!.stalls.length === 0 && <Muted className="py-2">{OPS.noStalls}</Muted>}
+              {data!.stalls.map((s) => {
+                const isOpen = open === s.id;
+                const tags = s.is_active ? [s.is_pickup_point ? "איסוף" : null, s.is_delivery_point ? "משלוחים" : null].filter(Boolean).join(" · ") : OPS.inactive;
+                return (
+                  <div key={s.id} className="border-b border-black/5 last:border-b-0">
+                    <button
+                      type="button"
+                      onClick={() => setOpen(isOpen ? null : s.id)}
+                      aria-expanded={isOpen}
+                      className="flex min-h-12 w-full items-center justify-between gap-2 py-2.5 text-start"
+                    >
+                      <span className={cn("font-medium", !s.is_active && "text-muted-foreground")}>{s.name}</span>
+                      <span className="flex items-center gap-2 text-sm text-muted-foreground">
+                        {tags}
+                        <span aria-hidden="true" className={cn("transition-transform", isOpen && "rotate-180")}>
+                          ⌄
+                        </span>
                       </span>
-                    }
-                    summary={
-                      !s.is_active
-                        ? undefined
-                        : [s.is_open ? "פתוח" : "סגור", s.is_pickup_point ? "איסוף" : null, s.is_delivery_point ? "משלוחים" : null]
-                            .filter(Boolean)
-                            .join(" · ")
-                    }
-                  >
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      {s.location && (
-                        <p className="mt-0.5 flex items-center gap-1 text-sm text-muted-foreground">
-                          <MapPin className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                          {s.location}
-                        </p>
-                      )}
-                    </div>
-                    <Button variant="ghost" size="icon" aria-label={`${OPS.editStall} ${s.name}`} onClick={() => setEditing(s)}>
-                      <Pencil className="h-4 w-4" />
-                    </Button>
-                  </div>
-
-                  {/* Opened and closed by the stall seller from the stall screen. */}
-                  <div
-                    className={cn(
-                      "mt-3 flex min-h-12 items-center justify-between rounded-md border px-3 py-2",
-                      s.is_open ? "border-primary/40 bg-primary/5" : "bg-muted/30",
+                    </button>
+                    {isOpen && (
+                      <div className="flex flex-col gap-1 pb-3 text-sm">
+                        <div className="flex items-center justify-between gap-2">
+                          <Muted>{s.location ?? ""}</Muted>
+                          <IconButton label={OPS.editStall} onClick={() => setEditing(s)} className="text-muted-foreground hover:bg-black/5">
+                            <Pencil className="h-4 w-4" aria-hidden="true" />
+                          </IconButton>
+                        </div>
+                        {(
+                          [
+                            ["is_pickup_point", "נקודת איסוף"],
+                            ["is_delivery_point", "נקודת משלוחים"],
+                          ] as const
+                        ).map(([field, label]) => (
+                          <label key={field} className="flex min-h-11 cursor-pointer items-center justify-between gap-2 border-t border-black/5">
+                            <span>{label}</span>
+                            <Switch
+                              checked={s[field] === true}
+                              disabled={pickupBusy === s.id || !s.is_active}
+                              onCheckedChange={(v) => toggleFlag(s, field, v)}
+                              aria-label={`${s.name} ${label}`}
+                            />
+                          </label>
+                        ))}
+                      </div>
                     )}
-                  >
-                    <span className="font-medium">{s.is_open ? OPS.openNow : OPS.closedNow}</span>
-                    <span className="text-xs text-muted-foreground">המוכר פותח וסוגר מהמסך שלו</span>
                   </div>
-
-                  {/* Website orders: pickup from this stall, and/or the courier takes deliveries from here. */}
-                  <div className="mt-2 grid gap-2 sm:grid-cols-2">
-                    {(
-                      [
-                        ["is_pickup_point", "נקודת איסוף", "לקוחות בוחרים לאסוף מכאן"],
-                        ["is_delivery_point", "נקודת משלוחים", "השליח לוקח מכאן את זרי המשלוחים"],
-                      ] as const
-                    ).map(([field, label, hint]) => {
-                      const on = s[field] === true;
-                      return (
-                        <label
-                          key={field}
-                          className={cn(
-                            "flex min-h-12 cursor-pointer items-center justify-between gap-2 rounded-md border px-3 py-2",
-                            on && s.is_active && "border-primary/40 bg-primary/5",
-                          )}
-                        >
-                          <span>
-                            <span className="font-medium">{label}</span>
-                            <span className="block text-xs text-muted-foreground">{s.is_active ? hint : "דוכן לא פעיל"}</span>
-                          </span>
-                          <Switch
-                            checked={on}
-                            disabled={pickupBusy === s.id || !s.is_active}
-                            onCheckedChange={(v) => toggleFlag(s, field, v)}
-                            aria-label={`${s.name} ${label}`}
-                          />
-                        </label>
-                      );
-                    })}
-                  </div>
-
-                  <div className="mt-4 grid gap-4 sm:grid-cols-2">
-                    {s.is_active ? (
-                      <StallFridayStaff f={friday} stallId={s.id} stallName={s.name} meId={me.id} />
-                    ) : (
-                      <p className="text-sm text-muted-foreground">דוכן לא פעיל, לא משבצים אליו.</p>
-                    )}
-                    {split && s.is_active && <StallFridayStock split={split} stallId={s.id} />}
-                  </div>
-                  </Collapsible>
-                </li>
-              ))}
-            </ul>
-          )}
-
-          <SupplyReceiptsPanel onChanged={() => setSplitKey((k) => k + 1)} />
-
-          <StallSplitPanel key={splitKey} onChanged={reload} onData={setSplit} />
-
-          <div className="grid gap-4 lg:grid-cols-2">
-            <CourierCard f={friday} meId={me.id} />
-            <SupplyCard f={friday} meId={me.id} />
-          </div>
-
-          {friday.data && <BudgetPanel key={friday.data.weekStart} week={friday.data.weekStart} meId={me.id} />}
-
-          <EquipmentEditor
-            items={data!.equipment}
-            onChange={(equipment) => setData((d) => (d ? { ...d, equipment } : d))}
-          />
-        </>
-      )}
-
+                );
+              })}
+            </Box>
+            <EquipmentEditor
+              items={data!.equipment}
+              onChange={(equipment) => setData((d) => (d ? { ...d, equipment } : d))}
+            />
+          </>
+        )}
+      </div>
 
       {editing && (
         <StallForm
@@ -201,35 +136,7 @@ export function StallsView({ me }: { me: ShellEmployee }) {
           }}
         />
       )}
-    </div>
-  );
-}
-
-/** The stall's Friday numbers from the split ("מלאי לשישי"), website orders included. */
-function StallFridayStock({ split, stallId }: { split: SplitView; stallId: string }) {
-  const lines = stallFridayStock(split, stallId);
-  return (
-    <div>
-      <p className="mb-1.5 flex items-center gap-1.5 text-sm font-medium">
-        <Package className="h-4 w-4" aria-hidden="true" />
-        {stallFridayTitle(split)}
-      </p>
-      {lines.length === 0 ? (
-        <p className="text-sm text-muted-foreground">{split.lockedAt ? OPS.noStockToday : "עדיין לא חולק לדוכן הזה"}</p>
-      ) : (
-        <ul className="space-y-1 text-sm">
-          {lines.map((l) => (
-            <li key={l.product_id} className="flex justify-between gap-2">
-              <span className="truncate">{l.title}</span>
-              <span className="shrink-0 tabular-nums">
-                {l.qty}
-                {l.orders > 0 && <span className="ms-1 text-xs text-muted-foreground">({l.orders} בהזמנות)</span>}
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
+    </>
   );
 }
 
@@ -315,7 +222,7 @@ function StallForm({
               className="h-11 md:h-10"
               value={location}
               onChange={(e) => setLocation(e.target.value)}
-              placeholder="למשל: כיכר העירייה"
+              placeholder="כתובת, או תיאור: כניסה לירוחם, בכיכר"
             />
           </Field>
           <Field label={OPS.sortOrder} htmlFor="stall-sort" hint="מספר קטן מופיע ראשון.">

@@ -35,7 +35,7 @@ const friday = (weekStart: string) => {
   return d.toISOString().slice(0, 10);
 };
 
-export function OwnerMoney() {
+export function OwnerMoney({ tabs }: { tabs?: React.ReactNode }) {
   const money = useJson<MoneyData>("/api/staff/money?weeks=12");
   const [i, setI] = React.useState(0);
 
@@ -62,6 +62,7 @@ export function OwnerMoney() {
           ) : undefined
         }
       />
+      {tabs}
       {money.error && <Quiet>{money.error}</Quiet>}
       {!money.data && !money.error && <Quiet>טוען…</Quiet>}
       {f && (

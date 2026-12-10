@@ -6,7 +6,8 @@
 // 3. End of the day: collect the equipment and the seller, "אספתי".
 
 import { useEffect, useMemo, useState } from "react";
-import { Phone } from "lucide-react";
+import { Navigation, Phone } from "lucide-react";
+import { wazeUrl } from "@/lib/stalls/nav";
 import { useToast } from "@/components/ui/toaster";
 import { StaffPageHeader } from "@/components/staff/StaffShell";
 import { Box, Btn, Line, Muted, Pill, Quiet, Stepper, Warn } from "@/components/staff/ui/kit";
@@ -352,6 +353,23 @@ function Arrivals({ data, busy, onDone }: { data: DriverData; busy: boolean; onD
   );
 }
 
+/** "נווט" to the stall's written address in Waze (owner, 2026-12-10). */
+function NavTo({ stall }: { stall: DriverData["stalls"][number] }) {
+  const href = wazeUrl(stall);
+  if (!href) return null;
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label={`נווט ל${stall.name}`}
+      className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[#1E2934] active:bg-black/5"
+    >
+      <Navigation className="h-[18px] w-[18px]" aria-hidden="true" />
+    </a>
+  );
+}
+
 /** Who works at this stall today, each with a quick-call phone icon (owner, 2026-12-10). */
 function StallSellers({ data, stallId }: { data: DriverData; stallId: string }) {
   const people = data.scheduled[stallId] ?? [];
@@ -422,6 +440,7 @@ function Drops({ data, busy, run }: { data: DriverData; busy: string | null; run
                   ⌄
                 </span>
               </button>
+              <NavTo stall={s} />
               <StallSellers data={data} stallId={s.id} />
               {done ? (
                 <Btn
@@ -492,6 +511,7 @@ function Collect({ data, busy, run }: { data: DriverData; busy: string | null; r
               <b className="font-medium">{s.name}</b>
               <span className="truncate text-sm text-muted-foreground">{state}</span>
             </div>
+            <NavTo stall={s} />
             <StallSellers data={data} stallId={s.id} />
             {done ? (
               <Btn tone="outline" small disabled={busy === `c-${s.id}`} onClick={() => void mark(s.id, true)}>

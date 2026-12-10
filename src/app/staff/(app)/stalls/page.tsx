@@ -3,11 +3,12 @@ import { hasRole } from "@/lib/staff/access";
 import { StallsView } from "@/components/staff/ops/StallsView";
 import { OpsField } from "@/components/staff/ops2/OpsField";
 import { Preload } from "@/components/staff/Preload";
+import { PageTabs, STALL_TABS } from "@/components/staff/ui/PageTabs";
 import { preload } from "@/lib/staff/preload-server";
 
 export const dynamic = "force-dynamic";
 
-/** The ops manager's "שישי בשטח". The owner keeps stall management, or this one with ?as=ops. */
+/** The ops manager's "שישי בשטח". The owner gets "דוכנים › ניהול", or this one with ?as=ops. */
 export default async function Page({ searchParams }: { searchParams: Promise<{ as?: string }> }) {
   const { employee } = await requireStaffPage("stalls");
   if (!hasRole(employee, "owner") || (await searchParams).as === "ops") {
@@ -18,17 +19,11 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ a
       </Preload>
     );
   }
-  // Stall management's panels load together with the page; the budget needs the week from the schedule.
-  const [data, withPay] = await Promise.all([
-    preload(["/api/staff/stalls", "/api/staff/supply", "/api/staff/inventory/split"]),
-    preload(["/api/staff/schedule"]).then(async (d) => {
-      const week = (d["/api/staff/schedule"] as { weekStart?: string } | undefined)?.weekStart;
-      return week ? { ...d, ...(await preload([`/api/staff/schedule/pay?week=${week}`])) } : d;
-    }),
-  ]);
+  // "דוכנים › ניהול": only the stalls list (owner, 2026-12-10).
+  const data = await preload(["/api/staff/stalls"]);
   return (
-    <Preload data={{ ...data, ...withPay }}>
-      <StallsView me={employee} />
+    <Preload data={data}>
+      <StallsView me={employee} tabs={<PageTabs tabs={STALL_TABS} active="/staff/stalls" />} />
     </Preload>
   );
 }

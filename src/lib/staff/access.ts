@@ -139,7 +139,8 @@ export const SECTIONS: Section[] = [
   // Friday's closing API (donated, gaps, transfers): the ops manager does it inside "שישי בשטח".
   // No page of its own since the stalls lead role was removed (owner's decision 2026-12-09).
   { key: "closing", href: "/staff/stalls", label: "סגירת שישי", group: "stall", icon: "ClipboardCheck", allow: isOwnerOrOps, inMenu: () => false },
-  { key: "stalls", href: "/staff/stalls", label: "ניהול דוכנים ושיבוץ", group: "stall", icon: "Store", allow: isOwnerOrOps },
+  // Inside "דוכנים" as the "ניהול" tab (owner, 2026-12-10), not a menu item.
+  { key: "stalls", href: "/staff/stalls", label: "ניהול דוכנים ושיבוץ", group: "stall", icon: "Store", allow: isOwnerOrOps, inMenu: (w) => !isOwner(w) },
 
   { key: "orders", href: "/staff/orders", label: "הזמנות לקוחות", group: "orders", icon: "ClipboardList", allow: handlesOrders },
   { key: "deliveries", href: "/staff/deliveries", label: "משלוחים", group: "orders", icon: "Bike", allow: hasWork("courier") },
@@ -157,10 +158,10 @@ export const SECTIONS: Section[] = [
 
   { key: "money", href: "/staff/money", label: "כסף", group: "money", icon: "Wallet", allow: isOwner },
   { key: "expenses", href: "/staff/expenses", label: "הוצאות", group: "money", icon: "Receipt", allow: isOwner },
-  { key: "payroll", href: "/staff/payroll", label: "שכר", group: "money", icon: "HandCoins", allow: isOwner },
+  { key: "payroll", href: "/staff/payroll", label: "שכר", group: "money", icon: "HandCoins", allow: isOwner, inMenu: () => false },
 
   { key: "products", href: "/staff/products", label: "זרים ומחירים", group: "products", icon: "Flower2", allow: isOwner },
-  { key: "inventory", href: "/staff/inventory", label: "מלאי", group: "products", icon: "Package", allow: isOwnerOrOps },
+  { key: "inventory", href: "/staff/inventory", label: "מלאי", group: "products", icon: "Package", allow: isOwnerOrOps, inMenu: (w) => !isOwner(w) },
 
   { key: "customers", href: "/staff/customers", label: "לקוחות", group: "marketing", icon: "Users", allow: isOwner },
   { key: "marketing", href: "/staff/marketing", label: "נתוני שיווק", group: "marketing", icon: "TrendingUp", allow: isOwner },

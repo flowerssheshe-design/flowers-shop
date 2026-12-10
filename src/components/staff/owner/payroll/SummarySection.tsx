@@ -10,8 +10,8 @@ import { P } from "./labels";
 type Period = "month" | "three" | "all";
 
 /** Slice colors: the shop's own quiet tones; "others" is always grey. */
-const COLORS = ["#1E2934", "#2D5A3A", "#B5654A", "#C9A44C", "#7A8C9E"];
-const OTHERS = "#C9C4B8";
+export const COLORS = ["#1E2934", "#2D5A3A", "#B5654A", "#C9A44C", "#7A8C9E"];
+export const OTHERS = "#C9C4B8";
 
 function monthStart(iso: string, back: number): string {
   const [y, m] = iso.split("-").map(Number);
@@ -19,8 +19,22 @@ function monthStart(iso: string, back: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-/** A ring of slices (SVG), the total in the middle. */
-function Donut({ slices, total, count }: { slices: { amount: number; color: string }[]; total: number; count: number }) {
+/** A ring of slices (SVG), the total in the middle. Also used by the orders statistics. */
+export function Donut({
+  slices,
+  total,
+  count,
+  top = "שולם",
+  middle,
+  bottom,
+}: {
+  slices: { amount: number; color: string }[];
+  total: number;
+  count?: number;
+  top?: string;
+  middle?: string;
+  bottom?: string;
+}) {
   const r = 70;
   const c = 2 * Math.PI * r;
   let at = 0;
@@ -50,9 +64,9 @@ function Donut({ slices, total, count }: { slices: { amount: number; color: stri
           })}
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center">
-        <span className="text-xs text-muted-foreground">שולם</span>
-        <span className="text-2xl font-medium tabular-nums">{formatILS(total)}</span>
-        <span className="text-xs text-muted-foreground">{count} עובדים</span>
+        <span className="text-xs text-muted-foreground">{top}</span>
+        <span className="text-2xl font-medium tabular-nums">{middle ?? formatILS(total)}</span>
+        <span className="text-xs text-muted-foreground">{bottom ?? `${count ?? 0} עובדים`}</span>
       </div>
     </div>
   );

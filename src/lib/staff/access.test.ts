@@ -86,5 +86,7 @@ describe("menu vs. access", () => {
     expect(allowedSections(ops).map((s) => s.key)).toContain("schedule"); // API access stays
     expect(menuSections(ops).map((s) => s.key)).not.toContain("schedule");
     expect(menuSections({ role: "owner", work_types: [] }).map((s) => s.key)).toContain("schedule");
+    // Stall management is a tab of "דוכנים", pay a tab of "כסף", stock left to the ops manager (owner, 2026-12-10).
+    for (const k of ["stalls", "payroll", "inventory"]) expect(menuSections({ role: "owner", work_types: [] }).map((s) => s.key)).not.toContain(k);
   });
 });
