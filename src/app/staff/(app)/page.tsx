@@ -9,15 +9,21 @@ import { preload } from "@/lib/staff/preload-server";
 
 export const dynamic = "force-dynamic";
 
-/** The owner's "עכשיו". ?full=1 opens the full week dashboard (from "עוד"). */
-export default async function StaffHomePage({ searchParams }: { searchParams: Promise<{ full?: string }> }) {
+/**
+ * The owner's "עכשיו". ?full=1 opens the full week dashboard (from "עוד").
+ * ?friday=1 shows Friday's home on any day, to see what it looks like.
+ */
+export default async function StaffHomePage({ searchParams }: { searchParams: Promise<{ full?: string; friday?: string }> }) {
   const { employee } = await requireStaffPage();
   if (!canAccess(employee, "dashboard")) redirect(homeHref(employee));
-  if ((await searchParams).full) return <DashboardView />;
-  // Friday shows the stalls live, the other days the week's tasks: each brings its own data.
-  const day = israelWeekday();
+  const params = await searchParams;
+  if (params.full) return <DashboardView />;
+  // Friday: the home is "שישי חי", the stalls live (owner, 2026-12-10); other days the week's tasks.
+  // Each brings its own data.
+  const day = params.friday ? 5 : israelWeekday();
+  const friday = day === 5;
   const data = await preload(
-    day === 5
+    friday
       ? ["/api/staff/closing", "/api/staff/supply", "/api/staff/money?weeks=1", "/api/staff/schedule"]
       : ["/api/staff/supplier", "/api/staff/schedule", "/api/staff/schedule/pay", "/api/staff/orders"],
   );

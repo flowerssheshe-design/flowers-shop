@@ -408,14 +408,24 @@ export function Storefront({
 
   const needsStall = deliveryType === "pickup" && pickupPoints.length > 0;
 
-  const canSubmit =
-    !(deliveryType === "pickup" ? pickupClosed : deliveryClosed) &&
-    (!needsStall || pickupStallId !== "") &&
-    name.trim().length >= 2 &&
-    phone.trim().length >= 9 &&
-    cartItems.length > 0 &&
-    (deliveryType === "pickup" || address.trim().length >= 4) &&
-    paymentMethod !== "";
+  // Only one stall can take this cart: choose it for the customer.
+  useEffect(() => {
+    if (!needsStall || pickupStallId) return;
+    const usable = pickupPoints.filter((p) => !stallShort[p.id]);
+    if (usable.length === 1) setPickupStallId(usable[0].id);
+  }, [needsStall, pickupStallId, pickupPoints, stallShort]);
+
+  // What is still missing before the order can be sent, in the customer's words.
+  const missing: string[] = [];
+  if (deliveryType === "pickup" ? pickupClosed : deliveryClosed) missing.push(deliveryType === "pickup" ? "איסוף עצמי סגור כרגע" : "משלוחים סגורים כרגע");
+  if (cartItems.length === 0) missing.push("העגלה ריקה");
+  if (needsStall && pickupStallId === "") missing.push("לבחור דוכן לאיסוף");
+  if (name.trim().length < 2) missing.push("שם");
+  if (phone.trim().length < 9) missing.push("טלפון (לפחות 9 ספרות)");
+  if (deliveryType === "delivery" && address.trim().length < 4) missing.push("כתובת למשלוח");
+  if (paymentMethod === "") missing.push("אמצעי תשלום");
+
+  const canSubmit = missing.length === 0;
 
    async function submitOrder() {
     if (!canSubmit || submitting) return;
@@ -817,6 +827,7 @@ export function Storefront({
           greetingNote={greetingNote}
           setGreetingNote={setGreetingNote}
           canSubmit={canSubmit}
+          missing={missing}
           submitOrder={submitOrder}
           submitting={submitting}
           submitError={submitError}
@@ -1074,6 +1085,8 @@ type CheckoutDialogProps = {
   greetingNote: string;
   setGreetingNote: (v: string) => void;
   canSubmit: boolean;
+  /** What still has to be filled before sending, shown when the customer presses send. */
+  missing: string[];
   submitOrder: () => void;
   submitting: boolean;
   submitError: string | null;
@@ -1119,6 +1132,7 @@ function CheckoutDialog(props: CheckoutDialogProps) {
     greetingNote,
     setGreetingNote,
     canSubmit,
+    missing,
     submitOrder,
     submitting,
     submitError,
@@ -1142,6 +1156,8 @@ function CheckoutDialog(props: CheckoutDialogProps) {
   const deliveryFee =
     deliveryType === "delivery" ? Number(settings.delivery_fee ?? 0) || 0 : 0;
   const total = subtotal + deliveryFee;
+  // Set when the customer pressed send with something missing.
+  const [triedSend, setTriedSend] = useState(false);
 
   return (
     <DialogContent className="flex max-h-[92vh] max-w-lg flex-col gap-0 overflow-hidden p-0">
@@ -1410,10 +1426,11 @@ function CheckoutDialog(props: CheckoutDialogProps) {
 
       <div className="flex flex-col gap-2 border-t border-primary/10 bg-card p-4">
         <Button
-          className="w-full rounded-full"
+          className="w-full rounded-full aria-disabled:opacity-60"
           size="lg"
-          disabled={!canSubmit || submitting}
-          onClick={submitOrder}
+          disabled={submitting}
+          aria-disabled={!canSubmit}
+          onClick={() => (canSubmit ? submitOrder() : setTriedSend(true))}
         >
           {submitting ? (
             <>
@@ -1436,9 +1453,16 @@ function CheckoutDialog(props: CheckoutDialogProps) {
         >
           חזרה לעגלה
         </Button>
-        {!canSubmit && cartItems.length > 0 && (
-          <p className="text-center text-xs text-muted-foreground">
-            {deliveryType === "pickup" && pickupPoints.length > 0 && !pickupStallId ? "יש לבחור דוכן לאיסוף, ולמלא שם, טלפון ואמצעי תשלום." : "יש למלא שם, טלפון, כתובת (למשלוח) ואמצעי תשלום."}
+        {!canSubmit && missing.length > 0 && (
+          <p
+            role={triedSend ? "alert" : undefined}
+            className={
+              triedSend
+                ? "rounded-md border border-destructive/40 bg-destructive/10 p-2 text-center text-sm text-destructive"
+                : "text-center text-xs text-muted-foreground"
+            }
+          >
+            חסר: {missing.join(", ")}
           </p>
         )}
       </div>

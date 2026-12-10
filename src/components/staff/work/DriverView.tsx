@@ -6,9 +6,10 @@
 // 3. End of the day: collect the equipment and the seller, "אספתי".
 
 import { useEffect, useMemo, useState } from "react";
+import { Phone } from "lucide-react";
 import { useToast } from "@/components/ui/toaster";
 import { StaffPageHeader } from "@/components/staff/StaffShell";
-import { Box, Btn, CallLink, Line, Muted, Pill, Quiet, Stepper, Warn } from "@/components/staff/ui/kit";
+import { Box, Btn, Line, Muted, Pill, Quiet, Stepper, Warn } from "@/components/staff/ui/kit";
 import { cn } from "@/lib/utils";
 import { T } from "@/lib/staff/labels";
 import { api, formatTime } from "@/lib/staff/work/client";
@@ -351,8 +352,34 @@ function Arrivals({ data, busy, onDone }: { data: DriverData; busy: boolean; onD
   );
 }
 
-function sellerOf(data: DriverData, stallId: string) {
-  return (data.scheduled[stallId] ?? [])[0] ?? null;
+/** Who works at this stall today, each with a quick-call phone icon (owner, 2026-12-10). */
+function StallSellers({ data, stallId }: { data: DriverData; stallId: string }) {
+  const people = data.scheduled[stallId] ?? [];
+  if (people.length === 0) return <span className="shrink-0 text-xs text-muted-foreground">אין מוכר</span>;
+  return (
+    <span className="flex shrink-0 items-center">
+      {people.map((p, i) => {
+        const first = p.name.split(" ")[0];
+        const tel = p.phone?.replace(/[^\d+]/g, "");
+        return (
+          <span key={`${p.name}-${i}`} className="flex items-center text-sm">
+            <span className="max-w-[6rem] truncate">{first}</span>
+            {tel ? (
+              <a
+                href={`tel:${tel}`}
+                aria-label={`חייג ל${first}`}
+                className="inline-flex h-11 w-11 items-center justify-center rounded-full text-[#1E2934] active:bg-black/5"
+              >
+                <Phone className="h-[18px] w-[18px]" aria-hidden="true" />
+              </a>
+            ) : (
+              <span className="w-2" />
+            )}
+          </span>
+        );
+      })}
+    </span>
+  );
 }
 
 type Run = (id: string, fn: () => Promise<unknown>, done?: string) => Promise<void>;
@@ -374,7 +401,6 @@ function Drops({ data, busy, run }: { data: DriverData; busy: string | null; run
   return (
     <div className="flex flex-col gap-2">
       {data.stalls.map((s) => {
-        const seller = sellerOf(data, s.id);
         const items = itemsOf(s.id);
         const total = items.reduce((a, it) => a + it.n, 0);
         const done = drops[s.id];
@@ -396,6 +422,7 @@ function Drops({ data, busy, run }: { data: DriverData; busy: string | null; run
                   ⌄
                 </span>
               </button>
+              <StallSellers data={data} stallId={s.id} />
               {done ? (
                 <Btn
                   tone="outline"
@@ -437,11 +464,6 @@ function Drops({ data, busy, run }: { data: DriverData; busy: string | null; run
                     <b className="font-medium tabular-nums">{it.n}</b>
                   </Line>
                 ))}
-                {seller && (
-                  <div className="pt-1.5">
-                    <CallLink phone={seller.phone}>חייג ל{seller.name.split(" ")[0]}</CallLink>
-                  </div>
-                )}
               </div>
             )}
           </Box>
@@ -461,7 +483,6 @@ function Collect({ data, busy, run }: { data: DriverData; busy: string | null; r
     <div className="flex flex-col gap-2">
       <Muted>לאסוף מכל דוכן את הציוד ואת המוכר</Muted>
       {data.stalls.map((s) => {
-        const seller = sellerOf(data, s.id);
         const done = collected[s.id];
         const closed = closedAt[s.id] || s.is_open === false;
         const state = done ? "נאסף ✓" : closedAt[s.id] ? `נסגר ${formatTime(closedAt[s.id])}` : closed ? "סגור" : "עוד פתוח";
@@ -471,7 +492,7 @@ function Collect({ data, busy, run }: { data: DriverData; busy: string | null; r
               <b className="font-medium">{s.name}</b>
               <span className="truncate text-sm text-muted-foreground">{state}</span>
             </div>
-            {!done && !closed && seller && <CallLink phone={seller.phone}>חייג ל{seller.name.split(" ")[0]}</CallLink>}
+            <StallSellers data={data} stallId={s.id} />
             {done ? (
               <Btn tone="outline" small disabled={busy === `c-${s.id}`} onClick={() => void mark(s.id, true)}>
                 ביטול
