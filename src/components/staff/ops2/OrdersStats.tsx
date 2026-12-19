@@ -141,7 +141,8 @@ function OrdersStats() {
           <div className="flex flex-col gap-2.5 lg:grid lg:grid-cols-2 lg:gap-3">
             <Card className="lg:col-span-2">
               <Donut
-                slices={sources.map((x) => ({ amount: x.value, color: x.color }))}
+                slices={sources.map((x) => ({ amount: x.value, color: x.color, label: x.name }))}
+                format={(n) => (n === 1 ? "הזמנה אחת" : `${n} הזמנות`)}
                 total={data.orders}
                 top="הכנסה"
                 middle={ils(data.revenue)}

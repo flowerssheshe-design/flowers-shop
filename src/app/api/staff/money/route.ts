@@ -21,6 +21,7 @@ import {
   loadSupplierLines,
 } from "@/lib/staff/owner/data";
 import { notConfigured, serverError } from "@/lib/staff/owner/api";
+import { closePastWeeksQuietly } from "@/lib/staff/owner/week-close-store";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -48,7 +49,7 @@ export async function GET(req: Request) {
 
     // The business started with its first order. (Together with the budget carry: each trip is slow.)
     const [, firstRes] = await Promise.all([
-      carryBudgetForward(admin, current.weekStart),
+      Promise.all([closePastWeeksQuietly(now, "staff/money"), carryBudgetForward(admin, current.weekStart)]),
       admin.from("orders").select("created_at").order("created_at", { ascending: true }).limit(1),
     ]);
     if (firstRes.error) throw new Error(`orders: ${firstRes.error.message}`);

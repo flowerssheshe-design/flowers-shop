@@ -7,7 +7,10 @@ import type { PayType } from "@/lib/staff/payroll";
 import type { TeamMember, TeamMemberOwnerView } from "./types";
 
 export const STAFF_ROLES: StaffRole[] = ["owner", "ops_manager", "customer_manager", "worker"];
-export const WORK_TYPES: WorkType[] = ["stall_seller", "courier", "supply_runner"];
+export const WORK_TYPES: WorkType[] = ["stall_seller", "courier", "supply_runner", "folder"];
+
+/** Driver and folder are paid by their own rate (not the budget). */
+export const isRatePaidWork = (list: readonly string[] | null | undefined) => (list ?? []).some((w) => w === "supply_runner" || w === "folder");
 
 /** The employees columns read by the team API (never pin_hash), before migration 038. */
 export const EMPLOYEE_COLUMNS_LEGACY =
@@ -192,7 +195,7 @@ export function payFieldsError(input: { pay_type?: unknown; pay_rate?: unknown; 
  * Work types a shift manager may give. Stall sellers and couriers are paid
  * from the weekly budget; a supply runner gets a pay set when they are added.
  */
-export const OPS_WORK_TYPES: WorkType[] = ["stall_seller", "courier", "supply_runner"];
+export const OPS_WORK_TYPES: WorkType[] = ["stall_seller", "courier", "supply_runner", "folder"];
 
 export type CreationPay = { pay_type: "hourly" | "per_shift"; pay_rate: number };
 
@@ -210,7 +213,7 @@ export function creationPay(input: {
   const set = (v: unknown) => v !== undefined && v !== null && v !== "";
   if (set(input.responsibility_pay)) return { ok: false, error: PAY_PAGE_POINTER };
   if (!set(input.pay_type) && !set(input.pay_rate)) return { ok: true, pay: null };
-  if (!(input.work_types ?? []).includes("supply_runner")) return { ok: false, error: PAY_PAGE_POINTER };
+  if (!isRatePaidWork(input.work_types)) return { ok: false, error: PAY_PAGE_POINTER };
   if (input.pay_type !== "hourly" && input.pay_type !== "per_shift") return { ok: false, error: "בחרו לפי שעה או לפי משמרת." };
   const rate = Number(input.pay_rate);
   if (!Number.isFinite(rate) || rate < 0 || rate > 100000) return { ok: false, error: "כתבו תעריף במספרים." };
@@ -248,10 +251,10 @@ export function checkOpsEmployeeInput(input: {
   if (input.work_types !== undefined) {
     if (input.work_types.length === 0 && !orderManager) return "בחרו לפחות סוג עבודה אחד: מוכר בדוכן, שליח או איסוף מהספק.";
     if (!input.work_types.every((w) => (OPS_WORK_TYPES as string[]).includes(w))) {
-      return "מנהל תפעול יכול להוסיף רק מוכרי דוכן, שליחים ואיסוף מהספק.";
+      return "מנהל תפעול יכול להוסיף רק מוכרי דוכן, שליחים, נהגים ומקפלים.";
     }
   }
-  if (((input.pay_type ?? null) !== null || (input.pay_rate ?? null) !== null) && !(input.work_types ?? []).includes("supply_runner")) {
+  if (((input.pay_type ?? null) !== null || (input.pay_rate ?? null) !== null) && !isRatePaidWork(input.work_types)) {
     return "השכר של מוכרים ושליחים נקבע מהתקציב השבועי, לא כאן.";
   }
   if ((input.responsibility_pay ?? null) !== null) return "רק המנהלים הראשיים קובעים שכר על אחריות.";

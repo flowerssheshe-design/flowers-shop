@@ -13,6 +13,7 @@ import { W } from "@/lib/staff/work/labels";
 import { api, formatDate, useStaffData } from "@/lib/staff/work/client";
 import { checkPinChangeInput } from "@/lib/staff/work/pin-change";
 import { ErrorBlock, LoadingBlock } from "./common";
+import { SHIFT_TYPE_LABELS } from "@/lib/staff/ops/labels";
 import { Fold, Line, Muted } from "@/components/staff/ui/kit";
 
 type ShiftView = {
@@ -57,23 +58,40 @@ function hoursText(h: number) {
   return Number.isInteger(h) ? String(h) : h.toFixed(1);
 }
 
-/** One shift as a short line: "שישי 12.12 · 08:00–14:00 · דוכן 1". */
-function shiftLine(s: ShiftView): string {
-  return [formatDate(s.work_date), `${s.start_time}–${s.end_time}`, s.stall_name].filter(Boolean).join(" · ");
+/** "25.12" */
+const dayMonth = (iso: string) =>
+  new Date(iso.length === 10 ? `${iso}T12:00:00Z` : iso).toLocaleDateString("he-IL", { timeZone: "Asia/Jerusalem", day: "numeric", month: "numeric" });
+
+/** What the shift is: the stall's name, or the job. */
+function shiftJob(s: ShiftView): string {
+  return s.stall_name ?? SHIFT_TYPE_LABELS[s.shift_type] ?? "";
 }
 
-function ShiftLines({ label, shifts, today }: { label: string; shifts: ShiftView[]; today: string }) {
+/** Hours as one left-to-right piece, so "07:00–09:00" never flips in Hebrew text. */
+function Hours({ s }: { s: ShiftView }) {
   return (
-    <div className="py-1">
-      <Muted>{label}</Muted>
+    <bdi dir="ltr" className="tabular-nums">
+      {s.start_time.slice(0, 5)}–{s.end_time.slice(0, 5)}
+    </bdi>
+  );
+}
+
+function ShiftRows({ label, shifts, today }: { label: string; shifts: ShiftView[]; today: string }) {
+  return (
+    <div className="pt-1">
+      <div className="pb-0.5 text-xs text-muted-foreground">{label}</div>
       {shifts.length === 0 ? (
-        <div className="text-muted-foreground">אין משמרת</div>
+        <div className="pb-1 text-muted-foreground">אין משמרת</div>
       ) : (
         shifts.map((s) => (
-          <div key={s.id} className={s.work_date < today ? "text-muted-foreground" : undefined} dir="rtl">
-            {shiftLine(s)}
-            {s.work_date === today && <span className="ms-1 font-medium">· היום</span>}
-          </div>
+          <Line key={s.id} className={s.work_date < today ? "text-muted-foreground" : undefined}>
+            <span className="min-w-0">
+              {formatDate(s.work_date)}
+              {s.work_date === today && <span className="ms-1.5 text-xs font-medium">היום</span>}
+              <span className="block text-sm text-muted-foreground">{shiftJob(s)}</span>
+            </span>
+            <Hours s={s} />
+          </Line>
         ))
       )}
     </div>
@@ -81,8 +99,8 @@ function ShiftLines({ label, shifts, today }: { label: string; shifts: ShiftView
 }
 
 /**
- * The personal area, minimal (owner, 2026-12-09): one line per thing, opened
- * on tap. Pay (what was paid and the hours), my shifts, my link, the PIN.
+ * The personal area (owner, 2026-12-20): what matters at a glance on top (the
+ * next shift, paid this month, hours), the details folded under it.
  */
 export function MyAreaView() {
   const { data, error, loading, reload } = useStaffData<Summary>("/api/staff/me/summary");
@@ -94,52 +112,71 @@ export function MyAreaView() {
   const paid = data.paidThisMonth ?? null;
   const thisWeek = data.shifts.thisWeek;
   const nextWeek = data.shifts.nextWeek;
-  const upcoming = thisWeek.find((x) => x.work_date >= data.today) ?? null;
-  const shiftSummary = upcoming
-    ? `השבוע: ${formatDate(upcoming.work_date)}`
-    : nextWeek.length > 0
-      ? `הבא: ${formatDate(nextWeek[0].work_date)}`
-      : "אין משמרת";
+  // The next shifts: every shift of the next work day (a driver who also folds has two).
+  const coming = [...thisWeek, ...nextWeek].filter((x) => x.work_date >= data.today);
+  const nextDay = coming[0]?.work_date ?? null;
+  const nextShifts = coming.filter((x) => x.work_date === nextDay);
 
   return (
     <div className="flex flex-col gap-2.5">
-      <Fold
-        title="שכר"
-        summary={
-          data.isOwner
-            ? `${hoursText(data.hours.month)} שעות החודש`
-            : `${paid ? formatILS(paid.total) : "—"} · ${hoursText(data.hours.month)} שעות`
-        }
-      >
-        <Line>
-          <span>שעות השבוע</span>
-          <b className="font-medium tabular-nums">{hoursText(data.hours.week)}</b>
-        </Line>
-        <Line>
-          <span>שעות החודש</span>
-          <b className="font-medium tabular-nums">{hoursText(data.hours.month)}</b>
-        </Line>
-        {data.isOwner ? (
-          <Muted className="pt-1">{W.ownerNoPay}</Muted>
-        ) : paid === null ? (
-          <Muted className="pt-1">עוד אין נתוני תשלום.</Muted>
-        ) : paid.payments.length === 0 ? (
-          <Muted className="pt-1">עוד לא שולם לך החודש.</Muted>
+      <div className="rounded-xl border border-border bg-card px-3.5 py-3">
+        <div className="text-xs text-muted-foreground">המשמרת הבאה</div>
+        {nextDay ? (
+          <>
+            <div className="mt-0.5 text-lg font-medium">
+              {formatDate(nextDay)}
+              {nextDay === data.today && <span className="ms-2 text-sm font-normal text-muted-foreground">היום</span>}
+            </div>
+            {nextShifts.map((s) => (
+              <div key={s.id} className="flex items-center justify-between gap-2 text-[15px]">
+                <span className="min-w-0 truncate text-muted-foreground">{shiftJob(s)}</span>
+                <Hours s={s} />
+              </div>
+            ))}
+          </>
         ) : (
-          paid.payments.map((p) => (
-            <Line key={p.id}>
-              <span>
-                שולם {new Date(p.paid_at).toLocaleDateString("he-IL", { timeZone: "Asia/Jerusalem", day: "numeric", month: "numeric" })}
-              </span>
-              <b className="font-medium tabular-nums">{formatILS(p.amount)}</b>
-            </Line>
-          ))
+          <div className="mt-0.5 text-muted-foreground">אין משמרת בשבועיים הקרובים</div>
         )}
-      </Fold>
+      </div>
 
-      <Fold title="המשמרות שלי" summary={shiftSummary}>
-        <ShiftLines label="השבוע" shifts={thisWeek} today={data.today} />
-        <ShiftLines label="השבוע הבא" shifts={nextWeek} today={data.today} />
+      <div className="grid grid-cols-2 gap-2.5">
+        <div className="rounded-xl bg-[#F1EEE6] px-3.5 py-3">
+          <div className="text-xs text-muted-foreground">{data.isOwner ? "שעות השבוע" : "שולם החודש"}</div>
+          <div className="mt-0.5 text-xl font-medium tabular-nums">
+            {data.isOwner ? hoursText(data.hours.week) : paid ? formatILS(paid.total) : "—"}
+          </div>
+        </div>
+        <div className="rounded-xl bg-[#F1EEE6] px-3.5 py-3">
+          <div className="text-xs text-muted-foreground">שעות החודש</div>
+          <div className="mt-0.5 text-xl font-medium tabular-nums">{hoursText(data.hours.month)}</div>
+          {!data.isOwner && <div className="text-xs text-muted-foreground">השבוע {hoursText(data.hours.week)}</div>}
+        </div>
+      </div>
+
+      {!data.isOwner && (
+        <Fold title="תשלומים" summary={paid && paid.payments.length > 0 ? `${paid.payments.length} החודש` : undefined}>
+          {paid === null ? (
+            <Muted>עוד אין נתוני תשלום.</Muted>
+          ) : paid.payments.length === 0 ? (
+            <Muted>עוד לא שולם לך החודש.</Muted>
+          ) : (
+            paid.payments.map((p) => (
+              <Line key={p.id}>
+                <span className="min-w-0">
+                  על השבוע של {dayMonth(p.week_start)}
+                  <span className="block text-sm text-muted-foreground">שולם ב-{dayMonth(p.paid_at)}</span>
+                </span>
+                <b className="font-medium tabular-nums">{formatILS(p.amount)}</b>
+              </Line>
+            ))
+          )}
+        </Fold>
+      )}
+      {data.isOwner && <Muted className="px-1">{W.ownerNoPay}</Muted>}
+
+      <Fold title="כל המשמרות">
+        <ShiftRows label="השבוע" shifts={thisWeek} today={data.today} />
+        <ShiftRows label="השבוע הבא" shifts={nextWeek} today={data.today} />
       </Fold>
 
       {data.myLink && (

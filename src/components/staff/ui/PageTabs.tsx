@@ -38,6 +38,11 @@ export const STALL_TABS = [
   { href: "/staff/stalls", label: "ניהול" },
 ];
 
+export const BOUQUET_TABS = [
+  { href: "/staff/summary/bouquets", label: "סטטיסטיקה" },
+  { href: "/staff/products", label: "ניהול" },
+];
+
 export const MONEY_TABS = [
   { href: "/staff/money", label: "כסף" },
   { href: "/staff/payroll", label: "שכר" },

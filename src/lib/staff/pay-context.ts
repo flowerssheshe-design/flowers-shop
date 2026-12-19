@@ -17,6 +17,9 @@ export type PayRate = {
   responsibility_pay: number | null;
   /** Per completed website order that came through the employee's own link (migration 060). */
   order_pay?: number | null;
+  /** Folding's own rate (migration 062); empty = like the supplier pickup. */
+  fold_pay_type?: PayType | null;
+  fold_pay_rate?: number | null;
 };
 
 /** A one-off payment (bonus, or an old salary moved here from expenses). */
@@ -132,6 +135,8 @@ export function buildPayContext(
     pay_rate: number | string | null;
     responsibility_pay: number | string | null;
     order_pay?: number | string | null;
+    fold_pay_type?: string | null;
+    fold_pay_rate?: number | string | null;
   }[],
   entryRows: {
     id: string;
@@ -151,6 +156,10 @@ export function buildPayContext(
       pay_rate: num(r.pay_rate),
       responsibility_pay: num(r.responsibility_pay),
       order_pay: num(r.order_pay),
+      // Only when the row has them (migration 062).
+      ...(r.fold_pay_rate !== undefined
+        ? { fold_pay_type: r.fold_pay_type === "hourly" || r.fold_pay_type === "per_shift" ? r.fold_pay_type : null, fold_pay_rate: num(r.fold_pay_rate) }
+        : {}),
     });
     history.set(r.employee_id, list);
   }

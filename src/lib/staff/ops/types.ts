@@ -4,7 +4,7 @@
 import type { StaffRole, WorkType } from "@/lib/staff/access";
 import type { PayType } from "@/lib/staff/payroll";
 
-export type ShiftType = "stall" | "courier" | "supply";
+export type ShiftType = "stall" | "courier" | "supply" | "fold";
 export type OrderType = "preorder" | "live" | "stall" | "manual";
 export type OrderStatus = "pending_payment" | "approved" | "completed" | "cancelled" | "archived";
 

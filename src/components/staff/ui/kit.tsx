@@ -7,7 +7,7 @@
 // Sizes are the boards' (a 300px phone) scaled to a real 375px phone.
 
 import { useEffect, useRef, useState } from "react";
-import { X } from "lucide-react";
+import { ChevronDown, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export const INK = "#1E2934";
@@ -290,11 +290,14 @@ export function Sheet({
   onClose,
   title,
   children,
+  centered = false,
 }: {
   open: boolean;
   onClose: () => void;
   title: React.ReactNode;
   children: React.ReactNode;
+  /** A dialog in the middle of the screen on a phone too (charts, tables), not a sheet from the bottom. */
+  centered?: boolean;
 }) {
   const start = useRef<number | null>(null);
   const [drag, setDrag] = useState(0);
@@ -326,14 +329,21 @@ export function Sheet({
     },
   };
   return (
-    <div className="fixed inset-0 z-50 flex flex-col justify-end lg:items-center lg:justify-center lg:p-6" role="dialog" aria-modal="true">
+    <div
+      className={cn("fixed inset-0 z-50 flex flex-col", centered ? "items-center justify-center p-4" : "justify-end lg:items-center lg:justify-center lg:p-6")}
+      role="dialog"
+      aria-modal="true"
+    >
       <button type="button" aria-label="סגירה" className="absolute inset-0 bg-[#1E2934]/35" onClick={onClose} />
       <div
-        className="relative mx-auto max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-t-[18px] bg-background px-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-2 transition-transform lg:rounded-[18px] lg:pb-5 lg:pt-4"
-        style={drag ? { transform: `translateY(${drag}px)`, transition: "none" } : undefined}
+        className={cn(
+          "relative mx-auto max-h-[90vh] w-full max-w-lg overflow-y-auto bg-background px-4 transition-transform",
+          centered ? "rounded-[18px] pb-5 pt-4" : "rounded-t-[18px] pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-2 lg:rounded-[18px] lg:pb-5 lg:pt-4",
+        )}
+        style={drag && !centered ? { transform: `translateY(${drag}px)`, transition: "none" } : undefined}
       >
-        <div {...swipe} className="touch-none lg:touch-auto">
-          <div className="mx-auto mb-2 h-1.5 w-10 rounded-full bg-[#D9D4C7] lg:hidden" aria-hidden="true" />
+        <div {...(centered ? {} : swipe)} className={centered ? undefined : "touch-none lg:touch-auto"}>
+          {!centered && <div className="mx-auto mb-2 h-1.5 w-10 rounded-full bg-[#D9D4C7] lg:hidden" aria-hidden="true" />}
           <div className="mb-3 flex items-center justify-between gap-2">
             <p className="text-lg font-medium">{title}</p>
             <button type="button" onClick={onClose} aria-label="סגירה" className="-me-2 inline-flex h-11 w-11 items-center justify-center rounded-full text-muted-foreground hover:bg-accent">
@@ -393,9 +403,7 @@ export function Fold({
         <b className="min-w-0 truncate font-medium">{title}</b>
         <span className="flex shrink-0 items-center gap-2 text-sm text-muted-foreground">
           {summary}
-          <span aria-hidden="true" className={cn("inline-block text-base transition-transform", open && "rotate-180")}>
-            ⌄
-          </span>
+          <ChevronDown aria-hidden="true" className={cn("size-4 shrink-0 transition-transform", open && "rotate-180")} />
         </span>
       </button>
       {open && <div className="border-t border-[#ECE8DE] px-3.5 pb-3 pt-2.5">{children}</div>}

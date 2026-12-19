@@ -82,6 +82,7 @@ export async function loadExpenses(admin: Admin): Promise<ExpenseBucket[]> {
  * doesn't have them yet.
  */
 export const EMPLOYEE_PAY_SELECTS = [
+  "id, full_name, role, roles, pay_type, pay_rate, is_active, deleted_at, responsibility_pay, order_pay, fold_pay_type, fold_pay_rate",
   "id, full_name, role, roles, pay_type, pay_rate, is_active, deleted_at, responsibility_pay, order_pay",
   "id, full_name, role, roles, pay_type, pay_rate, is_active, deleted_at, responsibility_pay",
   "id, full_name, role, roles, pay_type, pay_rate, is_active, deleted_at",
@@ -280,12 +281,15 @@ export async function loadPayContext(
     return opts.employeeId ? q.eq("employee_id", opts.employeeId) : q;
   };
   let [history, entries, links, handled] = await Promise.all([
-    historyQuery("employee_id, effective_week, pay_type, pay_rate, responsibility_pay, order_pay"),
+    historyQuery("employee_id, effective_week, pay_type, pay_rate, responsibility_pay, order_pay, fold_pay_type, fold_pay_rate"),
     entriesQuery("id, week_start, employee_id, payee_name, description, amount"),
     linksQuery,
     handledQuery("tracking_link_id, created_at, for_friday"),
   ]);
-  // order_pay comes with migration 060, for_friday with 058.
+  // fold_pay_* come with migration 062, order_pay with 060, for_friday with 058.
+  if (history.error && /fold_pay/.test(history.error.message ?? "")) {
+    history = await historyQuery("employee_id, effective_week, pay_type, pay_rate, responsibility_pay, order_pay");
+  }
   if (history.error && /order_pay/.test(history.error.message ?? "")) {
     history = await historyQuery("employee_id, effective_week, pay_type, pay_rate, responsibility_pay");
   }

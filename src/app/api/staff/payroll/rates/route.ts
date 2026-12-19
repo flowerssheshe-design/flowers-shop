@@ -48,7 +48,12 @@ export async function PUT(req: Request) {
       responsibility_pay: paysResponsibility ? round(v.responsibility_pay) : null,
     };
     // order_pay (migration 060) only when the screen sent it; older screens leave it as it was.
-    const next = v.order_pay === undefined ? base : { ...base, order_pay: round(v.order_pay) };
+    const withOrders = v.order_pay === undefined ? base : { ...base, order_pay: round(v.order_pay) };
+    // Folding's own rate (migration 062) only when the screen sent it.
+    const next =
+      v.fold_pay_rate === undefined
+        ? withOrders
+        : { ...withOrders, fold_pay_type: v.fold_pay_rate === null ? null : v.fold_pay_type ?? "per_shift", fold_pay_rate: round(v.fold_pay_rate) };
 
     const res = await writePay(admin, target, next, guard.session.employee.id, (v.order_pay ?? 0) > 0);
     if (!res.ok) return res.status === 500 ? serverError(res.error, "payroll rates") : jsonError(res.error, res.status);

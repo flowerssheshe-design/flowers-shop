@@ -7,7 +7,9 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useToast } from "@/components/ui/toaster";
-import { StaffPageHeader } from "@/components/staff/StaffShell";
+import { StaffPageHeader, useFolderCall } from "@/components/staff/StaffShell";
+import { Phone } from "lucide-react";
+import { telHref } from "@/lib/staff/shell";
 import { Box, Btn, Line, Muted, Pill, Quiet, Segmented, Stepper, TopTabs, Warn, ils } from "@/components/staff/ui/kit";
 import { cn } from "@/lib/utils";
 import { T } from "@/lib/staff/labels";
@@ -276,6 +278,7 @@ export function StallView({ meId: _meId }: { meId: string }) {
     return (
       <>
         <Header title="סגירת דוכן" back={() => setView("main")} />
+        <FolderCall />
         <CloseStall
           products={products}
           dropped={dropped}
@@ -843,5 +846,20 @@ function TransferOut({
         {!friday ? "תצוגה: מעבירים בשישי" : busy ? "שומר…" : total > 0 ? `העברתי ${total}` : "העברתי"}
       </Btn>
     </div>
+  );
+}
+
+/** Closing: one tap to call the folder who picks up the seller and the equipment. */
+function FolderCall() {
+  const folder = useFolderCall();
+  if (!folder) return null;
+  return (
+    <a
+      href={telHref(folder.phone)}
+      className="mb-3 flex min-h-12 items-center justify-between gap-3 rounded-xl border border-border bg-card px-3.5 text-[15px]"
+    >
+      <span className="truncate">להתקשר ל{folder.name.replace(/ · .*$/, "")} (מקפל)</span>
+      <Phone className="h-4 w-4 shrink-0" aria-hidden="true" />
+    </a>
   );
 }

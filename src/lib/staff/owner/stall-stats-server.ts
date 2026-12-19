@@ -9,6 +9,7 @@ import { exclusionKey } from "@/lib/staff/owner/payments";
 import { buildMoneyReport, moneyWeekList } from "@/lib/staff/owner/money";
 import { weekWindow } from "@/lib/staff/owner/week-math";
 import { fridayOfWeek } from "@/lib/staff/order-week";
+import { addDays, businessWeekOf, currentBusinessWeek } from "@/lib/staff/week";
 import {
   isMissingTableError,
   loadBudgets,
@@ -28,9 +29,14 @@ import { buildStallStats, type StallStats, type StallStatsWeek } from "./stall-s
 
 type Admin = ReturnType<typeof createAdminClient>;
 
-export async function loadStallStats(admin: Admin, weeks: number, now: Date = new Date()): Promise<StallStats> {
+/**
+ * `back` (owner, 2026-12-20): one Friday picked by how far back it is, 0 = this
+ * week's. Without it, `weeks` Fridays up to the last one that happened.
+ */
+export async function loadStallStats(admin: Admin, weeks: number, now: Date = new Date(), back: number | null = null): Promise<StallStats> {
   const settings = await getServerSettings();
-  const latest = defaultSummaryWeek(settings, now);
+  const latest =
+    back === null ? defaultSummaryWeek(settings, now) : businessWeekOf(addDays(currentBusinessWeek(settings, now).weekStart, -7 * back), settings, now);
   const list = moneyWeekList(latest, settings, weeks, now);
   const oldest = list[list.length - 1];
   const starts = list.map((w) => w.weekStart);
@@ -49,9 +55,11 @@ export async function loadStallStats(admin: Admin, weeks: number, now: Date = ne
     loadPayContext(admin),
     loadStalls(admin),
   ]);
-  const [exRes, closingsRes] = await Promise.all([
+  const [exRes, closingsRes, dropsRes, transfersRes] = await Promise.all([
     admin.from("payroll_exclusions").select("week_start, employee_id, part").in("week_start", starts),
     admin.from("stall_closings").select("stall_id, work_date, lines").in("work_date", fridays),
+    admin.from("stall_distributions").select("stall_id, work_date, qty").in("work_date", fridays),
+    admin.from("stall_transfers").select("from_stall_id, to_stall_id, work_date, qty").in("work_date", fridays),
   ]);
   if (closingsRes.error && !isMissingTableError(closingsRes.error)) throw new Error(`stall_closings: ${closingsRes.error.message}`);
   const exclusions = new Set(
@@ -77,12 +85,28 @@ export async function loadStallStats(admin: Admin, weeks: number, now: Date = ne
     exclusions,
   });
 
-  // What each stall had on each Friday (from its saved closing).
+  // What each stall had on each Friday: what the driver dropped there plus transfers in, minus out
+  // (owner, 2026-12-20: it showed "—" when nobody saved the Friday closing). A saved closing fills in otherwise.
   const hadBy = new Map<string, Record<string, number>>();
+  const addHad = (day: string, stallId: string, n: number) => {
+    const m = hadBy.get(day) ?? {};
+    m[stallId] = (m[stallId] ?? 0) + n;
+    hadBy.set(day, m);
+  };
+  for (const r of (dropsRes.error ? [] : dropsRes.data ?? []) as { stall_id: string; work_date: string; qty: number }[]) {
+    addHad(String(r.work_date).slice(0, 10), String(r.stall_id), Number(r.qty) || 0);
+  }
+  const dropped = new Set(Array.from(hadBy.entries()).flatMap(([day, m]) => Object.keys(m).map((id) => `${day}|${id}`)));
+  for (const t of (transfersRes.error ? [] : transfersRes.data ?? []) as { from_stall_id: string; to_stall_id: string; work_date: string; qty: number }[]) {
+    const day = String(t.work_date).slice(0, 10);
+    addHad(day, String(t.to_stall_id), Number(t.qty) || 0);
+    addHad(day, String(t.from_stall_id), -(Number(t.qty) || 0));
+  }
   for (const c of (closingsRes.error ? [] : closingsRes.data ?? []) as { stall_id: string; work_date: string; lines: unknown }[]) {
     const lines = Array.isArray(c.lines) ? (c.lines as { dropped?: number; transfers_in?: number; transfers_out?: number }[]) : [];
     const had = lines.reduce((n, l) => n + (Number(l.dropped) || 0) + (Number(l.transfers_in) || 0) - (Number(l.transfers_out) || 0), 0);
     const day = String(c.work_date).slice(0, 10);
+    if (dropped.has(`${day}|${String(c.stall_id)}`)) continue;
     const m = hadBy.get(day) ?? {};
     m[String(c.stall_id)] = had;
     hadBy.set(day, m);
@@ -103,5 +127,5 @@ export async function loadStallStats(admin: Admin, weeks: number, now: Date = ne
     })
     .filter((w): w is StallStatsWeek => w !== null);
 
-  return { ...buildStallStats({ weeks: statWeeks, orders, products, stalls }), asked: weeks };
+  return { ...buildStallStats({ weeks: statWeeks, orders, products, stalls }), asked: back === null ? weeks : -1 - back };
 }

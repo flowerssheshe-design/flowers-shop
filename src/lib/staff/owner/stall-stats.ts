@@ -47,6 +47,8 @@ export type StallStat = {
   /** Fridays this stall sold the most of all stalls. */
   wins: number;
   topBouquet: { title: string; qty: number } | null;
+  /** Every bouquet the stall sold, most sold first (the table under "הזר המוביל"). */
+  bouquetList: { title: string; qty: number; revenue: number }[];
   /** "11:00", the hour with the most bouquets sold over the period. */
   peakHour: string | null;
   /** Revenue per Friday, oldest first (0 when it did not work). */
@@ -71,7 +73,7 @@ type Acc = {
   sold: number;
   had: number;
   fridays: Set<string>;
-  byBouquet: Map<string, { title: string; qty: number }>;
+  byBouquet: Map<string, { title: string; qty: number; revenue: number }>;
   byHour: Map<string, number>;
   byWeek: Map<string, number>;
 };
@@ -121,8 +123,9 @@ export function buildStallStats(input: StallStatsInput): StallStats {
       a.bouquets += it.qty;
       a.sold += it.qty;
       a.cost += it.qty * (costById.get(it.productId) ?? 0);
-      const b = a.byBouquet.get(it.productId) ?? { title: it.title, qty: 0 };
+      const b = a.byBouquet.get(it.productId) ?? { title: it.title, qty: 0, revenue: 0 };
       b.qty += it.qty;
+      b.revenue += it.qty * it.price;
       a.byBouquet.set(it.productId, b);
       a.byHour.set(hour, (a.byHour.get(hour) ?? 0) + it.qty);
     }
@@ -152,8 +155,7 @@ export function buildStallStats(input: StallStatsInput): StallStats {
     // Sold out of what the stall had, only for stalls with a closing that Friday.
     for (const [stallId, had] of Object.entries(w.had)) {
       if (had <= 0) continue;
-      const soldThere = acc.get(stallId);
-      const soldThisWeek = soldThere ? weekBouquets(input.orders, stallId, w, weekOf) : 0;
+      const soldThisWeek = weekBouquets(input.orders, stallId, w, weekOf);
       const s = soldPctWeeks.get(stallId) ?? { sold: 0, had: 0 };
       s.sold += soldThisWeek;
       s.had += had;
@@ -197,6 +199,9 @@ export function buildStallStats(input: StallStatsInput): StallStats {
         soldPct: pct && pct.had > 0 ? Math.min(100, Math.round((pct.sold / pct.had) * 100)) : null,
         wins: wins.get(id) ?? 0,
         topBouquet: top ? { title: top.title, qty: top.qty } : null,
+        bouquetList: Array.from(a.byBouquet.values())
+          .sort((x, y) => y.qty - x.qty || y.revenue - x.revenue)
+          .map((b) => ({ title: b.title, qty: b.qty, revenue: round2(b.revenue) })),
         peakHour: peak,
         trend: ordered.map((w) => round2(a.byWeek.get(w.weekStart) ?? 0)),
       };
@@ -215,10 +220,13 @@ export function buildStallStats(input: StallStatsInput): StallStats {
   };
 }
 
+/** Bouquets that left the stall that week: its own sales, and website orders picked up there (they were dropped there too). */
 function weekBouquets(orders: OrderRow[], stallId: string, w: StallStatsWeek, weekOf: (iso: string) => StallStatsWeek | null): number {
   let n = 0;
   for (const o of orders) {
-    if (o.stall_id !== stallId || orderChannel(o) !== "stall" || !isCounted(o)) continue;
+    const sale = o.stall_id === stallId && orderChannel(o) === "stall" && isCounted(o);
+    const pickup = o.pickup_stall_id === stallId && orderChannel(o) !== "stall" && o.status !== "cancelled";
+    if (!sale && !pickup) continue;
     if (weekOf(o.created_at)?.weekStart !== w.weekStart) continue;
     for (const it of orderItems(o)) n += it.qty;
   }
@@ -229,7 +237,6 @@ function weekBouquets(orders: OrderRow[], stallId: string, w: StallStatsWeek, we
 export const STALL_SORTS = {
   revenue: "כסף",
   profit: "רווח",
-  perHour: "לשעה",
   soldPct: "% נמכר",
   wins: "ניצחונות",
 } as const;

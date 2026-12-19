@@ -166,11 +166,28 @@ export async function GET() {
     };
     const closedAt = Object.fromEntries((closeRes.data ?? []).map((c) => [String(c.stall_id), String(c.created_at)])) as Record<string, string>;
 
+    // What is paid per bouquet (the manager's price, else the bouquet's cost price), before
+    // the prices are hidden: the driver sees only the totals to pay the supplier (owner, 2026-12-19).
+    const unitPay: Record<string, number> = Object.fromEntries(costs);
+    for (const l of lines) unitPay[l.product_id] = l.unit_cost ?? l.cost_price ?? 0;
+
     // Supplier prices are the owner's only (docs/stock-plan.md, section 9).
     const isOwner = hasRole(guard.session.employee, "owner");
     if (!isOwner) lines = lines.map(({ unit_cost: _u, cost_price: _c, ...l }) => l);
 
+    // Who does what this Friday: the driver brings, the folder takes the sellers back.
+    // Nobody set to fold = the driver folds too (owner, 2026-12-19). Managers see both.
+    const me = guard.session.employee;
+    const foldRes = await admin.from("shifts").select("employee_id").eq("work_date", friday).eq("shift_type", "fold");
+    const folders = foldRes.error ? [] : ((foldRes.data ?? []) as { employee_id: string | null }[]).map((r) => String(r.employee_id));
+    const manager = canDecideDistribution(me);
+    const drives = manager || me.work_types.includes("supply_runner");
+    const jobs = { drive: drives, fold: manager || (folders.length ? folders.includes(me.id) : drives) };
+
     return NextResponse.json({
+      jobs,
+      // Shown only as totals ("לשלם לספק"), never per bouquet.
+      unitPay: drives ? unitPay : undefined,
       isOwner,
       drops,
       reserved,

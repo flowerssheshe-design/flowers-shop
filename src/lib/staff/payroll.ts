@@ -31,6 +31,9 @@ export type PayEmployee = {
   responsibility_pay?: number | string | null;
   /** Per completed website order through the employee's own link (migration 060). */
   order_pay?: number | string | null;
+  /** Folding shifts' own rate (migration 062); empty = like the supplier pickup. */
+  fold_pay_type?: PayType | null;
+  fold_pay_rate?: number | string | null;
   is_active?: boolean | null;
   deleted_at?: string | null;
 };
@@ -144,6 +147,10 @@ export function computeEarnings(
   const hours = mine.reduce((sum, s) => sum + shiftHours(s), 0);
   const rateShifts = mine.filter((s) => !isBudgetShift(s.shift_type));
   const rate = Number(employee.pay_rate) || 0;
+  // Folding has its own rate when set; otherwise it is paid like the supplier pickup.
+  const ownFold = employee.fold_pay_rate !== null && employee.fold_pay_rate !== undefined && employee.fold_pay_rate !== "";
+  const foldShifts = ownFold ? rateShifts.filter((s) => s.shift_type === "fold") : [];
+  const pickupShifts = ownFold ? rateShifts.filter((s) => s.shift_type !== "fold") : rateShifts;
   let ratePay = 0;
   let fromBudget = 0;
   let fromResponsibility = 0;
@@ -151,8 +158,13 @@ export function computeEarnings(
   // Deliveries are courier work, paid from the budget (owners too, when they work it).
   fromBudget = Math.max(0, Number(allocation) || 0);
   if (!isOwnerEmployee(employee)) {
-    if (employee.pay_type === "hourly") ratePay = rateShifts.reduce((sum, s) => sum + shiftHours(s), 0) * rate;
-    else if (employee.pay_type === "per_shift") ratePay = rateShifts.length * rate;
+    if (employee.pay_type === "hourly") ratePay = pickupShifts.reduce((sum, s) => sum + shiftHours(s), 0) * rate;
+    else if (employee.pay_type === "per_shift") ratePay = pickupShifts.length * rate;
+    if (ownFold) {
+      const foldRate = Number(employee.fold_pay_rate) || 0;
+      ratePay +=
+        employee.fold_pay_type === "hourly" ? foldShifts.reduce((sum, s) => sum + shiftHours(s), 0) * foldRate : foldShifts.length * foldRate;
+    }
     fromResponsibility = weeklyResponsibilityPay(employee) * Math.max(0, Math.floor(Number(responsibilityWeeks) || 0));
     fromOrders = orderPayRate(employee) * Math.max(0, Math.floor(Number(handled) || 0));
   }
@@ -186,6 +198,8 @@ export function employeeForWeek<E extends PayEmployee>(employee: E, ctx: PayCont
     pay_rate: rate?.pay_rate ?? null,
     responsibility_pay: rate?.responsibility_pay ?? null,
     order_pay: rate?.order_pay ?? null,
+    fold_pay_type: rate?.fold_pay_type ?? null,
+    fold_pay_rate: rate?.fold_pay_rate ?? null,
   };
 }
 

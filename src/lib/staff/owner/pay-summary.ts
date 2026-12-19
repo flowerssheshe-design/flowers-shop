@@ -33,6 +33,9 @@ export type PayrollEmployeeView = {
     responsibility_pay: number | null;
     /** Per completed website order through their own link (migration 060). */
     order_pay: number | null;
+    /** Folding's own rate (migration 062); empty = like the pickup. */
+    fold_pay_type?: PayType | null;
+    fold_pay_rate?: number | null;
     /** The week this setting started; null when it comes from before the pay history. */
     since: string | null;
   };

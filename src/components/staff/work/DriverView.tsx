@@ -10,7 +10,7 @@ import { Navigation, Phone } from "lucide-react";
 import { wazeUrl } from "@/lib/stalls/nav";
 import { useToast } from "@/components/ui/toaster";
 import { StaffPageHeader } from "@/components/staff/StaffShell";
-import { Box, Btn, Line, Muted, Pill, Quiet, Stepper, Warn } from "@/components/staff/ui/kit";
+import { Box, Btn, Line, Muted, Pill, Quiet, Stepper, Warn, ils } from "@/components/staff/ui/kit";
 import { cn } from "@/lib/utils";
 import { T } from "@/lib/staff/labels";
 import { api, formatTime } from "@/lib/staff/work/client";
@@ -29,6 +29,10 @@ export type DriverData = {
   drops?: Record<string, { qty: Record<string, number>; at: string; by: string | null }>;
   marks?: { ready: boolean; supplierChecked: boolean; collected: Record<string, string> };
   closedAt?: Record<string, string>;
+  /** Paid per bouquet, for the totals to pay the supplier only (never shown per bouquet). */
+  unitPay?: Record<string, number>;
+  /** This person's jobs this Friday: bringing (steps 1–2) and folding (step 3). Missing = both. */
+  jobs?: { drive: boolean; fold: boolean };
 };
 
 type Step = 1 | 2 | 3;
@@ -49,7 +53,10 @@ export function DriverView({ data, reload }: { data: DriverData; reload: () => v
   const checked = data.marks?.supplierChecked || localChecked;
   const drops = data.drops ?? {};
   const allDropped = data.stalls.length > 0 && data.stalls.every((s) => drops[s.id]);
-  const auto: Step = !checked ? 1 : !allDropped ? 2 : 3;
+  const jobs = data.jobs ?? { drive: true, fold: true };
+  // A driver whose folding someone else does stops at step 2 (owner, 2026-12-19).
+  const last: Step = jobs.fold ? 3 : 2;
+  const auto: Step = !checked ? 1 : !allDropped || last === 2 ? 2 : 3;
   const [picked, setPicked] = useState<Step | null>(null);
   const step = picked ?? auto;
   const [busy, setBusy] = useState<string | null>(null);
@@ -71,8 +78,8 @@ export function DriverView({ data, reload }: { data: DriverData; reload: () => v
   const titles: Record<Step, string> = { 1: "מה הגיע מהספק", 2: "פיזור לדוכנים", 3: "החזרה" };
   const collectedCount = data.stalls.filter((s) => data.marks?.collected?.[s.id]).length;
   const subs: Record<Step, string> = {
-    1: "שלב 1 מתוך 3 · בודקים מה הגיע",
-    2: `שלב 2 מתוך 3 · הורדת ב-${droppedCount} מתוך ${data.stalls.length} דוכנים`,
+    1: `שלב 1 מתוך ${last} · בודקים מה הגיע`,
+    2: `שלב 2 מתוך ${last} · הורדת ב-${droppedCount} מתוך ${data.stalls.length} דוכנים`,
     3: `שלב 3 מתוך 3 · נאספו ${collectedCount} מתוך ${data.stalls.length} דוכנים`,
   };
 
@@ -104,6 +111,16 @@ export function DriverView({ data, reload }: { data: DriverData; reload: () => v
     );
   }
 
+  // Folding only: the end-of-day round, nothing else.
+  if (!jobs.drive) {
+    return (
+      <>
+        <StaffPageHeader title="פירוק דוכנים" sub={`נאספו ${collectedCount} מתוך ${data.stalls.length} דוכנים`} refresh />
+        {jobs.fold ? <Collect data={data} busy={busy} run={run} /> : <Quiet>השבוע לא שובצת לפירוק דוכנים</Quiet>}
+      </>
+    );
+  }
+
   return (
     <>
       <StaffPageHeader
@@ -116,7 +133,7 @@ export function DriverView({ data, reload }: { data: DriverData; reload: () => v
             <Btn tone="outline" small onClick={() => setPicked(null)}>
               לשלב הנוכחי
             </Btn>
-          ) : step < 3 && (step === 2 ? allDropped : checked) ? (
+          ) : step < last && (step === 2 ? allDropped : checked) ? (
             <Btn tone="outline" small onClick={() => setPicked((step + 1) as Step)}>
               לשלב הבא
             </Btn>
@@ -154,6 +171,7 @@ export function DriverView({ data, reload }: { data: DriverData; reload: () => v
         />
       )}
       {step === 2 && <Drops data={data} busy={busy} run={run} />}
+      {step === 2 && last === 2 && allDropped && <Muted className="mt-2">סיימת. בסוף היום המקפל אוסף את המוכרים ואת הציוד.</Muted>}
       {step === 3 && <Collect data={data} busy={busy} run={run} />}
       <div className="mt-4 flex items-center justify-between gap-3 text-sm">
         {step > 1 ? (
@@ -346,10 +364,35 @@ function Arrivals({ data, busy, onDone }: { data: DriverData; busy: boolean; onD
       )}
       {short.length > 0 && <Warn>חסרים {short.map((l) => `${l.qty - (got[l.product_id] ?? 0)} ${l.title}`).join(", ")}</Warn>}
       <div className="flex-1" />
+      {data.unitPay && <SupplierTotal data={data} got={got} />}
       <Btn disabled={busy} onClick={() => onDone(saves)}>
         {busy ? "שומר…" : "סיימתי לבדוק"}
       </Btn>
     </div>
+  );
+}
+
+/**
+ * "לשלם לספק": what the order costs, and what to pay for what really came
+ * (free bouquets not counted). Totals only; the price per bouquet stays hidden.
+ */
+function SupplierTotal({ data, got }: { data: DriverData; got: Record<string, number> }) {
+  const pay = data.unitPay ?? {};
+  const free = Object.fromEntries(data.lines.map((l) => [l.product_id, l.free_qty ?? 0]));
+  const ordered = data.lines.reduce((s, l) => s + l.qty * (pay[l.product_id] ?? 0), 0);
+  const arrived = Object.entries(got).reduce((s, [pid, n]) => s + Math.max(0, n - (free[pid] ?? 0)) * (pay[pid] ?? 0), 0);
+  if (ordered <= 0 && arrived <= 0) return null;
+  return (
+    <Box className="py-1">
+      <Line>
+        <span>לפי מה שהוזמן</span>
+        <span className="tabular-nums">{ils(ordered)}</span>
+      </Line>
+      <Line className="border-b-0 text-lg font-bold">
+        <span>לשלם לספק (לפי מה שהגיע)</span>
+        <span className="tabular-nums">{ils(arrived)}</span>
+      </Line>
+    </Box>
   );
 }
 
@@ -492,38 +535,46 @@ function Drops({ data, busy, run }: { data: DriverData; busy: string | null; run
   );
 }
 
-/** Same as the drops (owner, 2026-12-09): a short row per stall, "אספתי" that turns into "ביטול". */
+/**
+ * The end-of-day round (owner, 2026-12-20): two lines per stall (name and state;
+ * then the seller, the call and "אספתי"), the stalls waiting to be picked up first.
+ * No navigation here for now (owner's decision).
+ */
 function Collect({ data, busy, run }: { data: DriverData; busy: string | null; run: Run }) {
   const collected = data.marks?.collected ?? {};
   const closedAt = data.closedAt ?? {};
   const mark = (stallId: string, undo: boolean) =>
     run(`c-${stallId}`, () => api("/api/staff/supply/mark", { method: "POST", json: { kind: "collected", stall_id: stallId, undo } }));
+  const isClosed = (s: DriverData["stalls"][number]) => Boolean(closedAt[s.id]) || s.is_open === false;
+  // Waiting (closed, not picked up) first, then still open, then done; keeps the stalls' order inside each.
+  const rank = (s: DriverData["stalls"][number]) => (collected[s.id] ? 2 : isClosed(s) ? 0 : 1);
+  const stalls = data.stalls.map((s, i) => ({ s, i })).sort((a, b) => rank(a.s) - rank(b.s) || a.i - b.i).map((x) => x.s);
   return (
     <div className="flex flex-col gap-2">
-      <Muted>לאסוף מכל דוכן את הציוד ואת המוכר</Muted>
-      {data.stalls.map((s) => {
+      {stalls.map((s) => {
         const done = collected[s.id];
-        const closed = closedAt[s.id] || s.is_open === false;
-        const state = done ? "נאסף ✓" : closedAt[s.id] ? `נסגר ${formatTime(closedAt[s.id])}` : closed ? "סגור" : "עוד פתוח";
+        const closed = isClosed(s);
+        const state = done ? "נאסף ✓" : closedAt[s.id] ? `סגר ב-${formatTime(closedAt[s.id])} · מחכה לך` : closed ? "סגר · מחכה לך" : "עוד פתוח";
         return (
-          <Box key={s.id} className={cn("flex items-center gap-2 py-1.5", done && "border-[#B9D3BF] bg-[#E1EDE3]")}>
-            <div className="flex min-h-11 min-w-0 flex-1 items-center gap-2">
-              <b className="font-medium">{s.name}</b>
-              <span className="truncate text-sm text-muted-foreground">{state}</span>
+          <Box key={s.id} className={cn("py-2.5", done && "border-[#B9D3BF] bg-[#E1EDE3]")}>
+            <div className="flex items-baseline justify-between gap-2">
+              <b className="min-w-0 truncate font-medium">{s.name}</b>
+              <span className={cn("shrink-0 text-sm", !done && closed ? "font-medium text-[#7A3A2A]" : "text-muted-foreground")}>{state}</span>
             </div>
-            <NavTo stall={s} />
-            <StallSellers data={data} stallId={s.id} />
-            {done ? (
-              <Btn tone="outline" small disabled={busy === `c-${s.id}`} onClick={() => void mark(s.id, true)}>
-                ביטול
-              </Btn>
-            ) : (
-              closed && (
-                <Btn small disabled={busy === `c-${s.id}`} onClick={() => void mark(s.id, false)}>
-                  אספתי
+            <div className="mt-1 flex min-h-11 items-center justify-between gap-2">
+              <StallSellers data={data} stallId={s.id} />
+              {done ? (
+                <Btn tone="outline" small disabled={busy === `c-${s.id}`} onClick={() => void mark(s.id, true)}>
+                  ביטול
                 </Btn>
-              )
-            )}
+              ) : (
+                closed && (
+                  <Btn small disabled={busy === `c-${s.id}`} onClick={() => void mark(s.id, false)}>
+                    אספתי
+                  </Btn>
+                )
+              )}
+            </div>
           </Box>
         );
       })}

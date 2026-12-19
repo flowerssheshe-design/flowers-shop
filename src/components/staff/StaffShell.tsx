@@ -3,7 +3,7 @@
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { ArrowRight, Phone, RefreshCw, UserRound } from "lucide-react";
+import { ArrowRight, BookOpen, Phone, RefreshCw, UserRound } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { StaffRole } from "@/lib/staff/access";
 import { activeTab, isTabRoot, telHref, type CallTarget, type StaffTab } from "@/lib/staff/shell";
@@ -88,13 +88,15 @@ export function StaffShell({
 }
 
 /**
- * Phone icon next to the person icon (owner, 2026-12-09): tapped, a short list
- * of everyone this person may need to call opens under it; tapped again, or a
- * tap anywhere else, closes it. Also with one person: name and job, then the call.
+ * "צריך עזרה?" (owner, 2026-12-20): one button instead of the guide, help and
+ * call icons. It opens the guide and the numbers: the owners and the ops
+ * managers first, then the people this Friday needs. A tap outside closes it.
  */
-function CallButton({ calls }: { calls: CallTarget[] }) {
+function HelpButton({ calls }: { calls: CallTarget[] }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
+  const pathname = usePathname();
+  useEffect(() => setOpen(false), [pathname]);
   useEffect(() => {
     if (!open) return;
     const close = (e: MouseEvent) => {
@@ -103,15 +105,26 @@ function CallButton({ calls }: { calls: CallTarget[] }) {
     document.addEventListener("click", close);
     return () => document.removeEventListener("click", close);
   }, [open]);
-  if (calls.length === 0) return null;
-  const icon = "inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border bg-card text-foreground hover:bg-accent";
   return (
     <div ref={box} className="relative">
-      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-label="חיוג" className={cn(icon, open && "border-foreground")}>
-        <Phone className="h-5 w-5" aria-hidden="true" />
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        className={cn(
+          "inline-flex h-11 shrink-0 items-center rounded-full border bg-card px-3.5 text-sm text-foreground hover:bg-accent",
+          open && "border-foreground",
+        )}
+      >
+        צריך עזרה?
       </button>
       {open && (
-        <div className="absolute end-0 top-12 z-40 min-w-56 rounded-xl border bg-card p-1 shadow-lg">
+        <div className="absolute end-0 top-12 z-40 min-w-60 rounded-xl border bg-card p-1 shadow-lg">
+          <Link href="/staff/guide" className="flex min-h-11 items-center justify-between gap-3 rounded-lg px-3 text-[15px] hover:bg-accent">
+            <span>מדריך</span>
+            <BookOpen className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+          </Link>
+          {calls.length > 0 && <div className="mx-3 my-1 border-t" />}
           {calls.map((c) => (
             <a
               key={c.id}
@@ -126,6 +139,12 @@ function CallButton({ calls }: { calls: CallTarget[] }) {
       )}
     </div>
   );
+}
+
+/** The folder of this Friday from the call list (seller's close, owner 2026-12-19), or null. */
+export function useFolderCall(): CallTarget | null {
+  const info = useContext(ShellContext);
+  return info?.calls.find((c) => /מקפל$/.test(c.name)) ?? null;
 }
 
 /** Round person button: opens "my area" (instead of a "אני" tab). */
@@ -229,7 +248,7 @@ export function StaffPageHeader({
           <div className="flex shrink-0 items-center gap-2">
             {info.firstName && <span className="hidden text-sm text-muted-foreground min-[360px]:inline">{info.firstName}</span>}
             <PersonButton />
-            <CallButton calls={info.calls} />
+            <HelpButton calls={info.calls} />
           </div>
         )}
       </div>

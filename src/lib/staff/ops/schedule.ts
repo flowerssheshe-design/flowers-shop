@@ -4,13 +4,15 @@
 import type { StaffRole, WorkType } from "@/lib/staff/access";
 import type { ShiftType } from "./types";
 
-export const SHIFT_TYPES: ShiftType[] = ["stall", "courier", "supply"];
+export const SHIFT_TYPES: ShiftType[] = ["stall", "courier", "supply", "fold"];
 
 /** Which work type a worker needs for each shift type. */
 export const WORK_TYPE_FOR_SHIFT: Record<ShiftType, WorkType> = {
   stall: "stall_seller",
   courier: "courier",
   supply: "supply_runner",
+  // End of Friday: takes each seller and the equipment back (migration 062).
+  fold: "folder",
 };
 
 export function timeToMinutes(time: string): number {
@@ -75,6 +77,8 @@ export type PoolMember = {
 export function canWorkShift(member: PoolMember, type: ShiftType): boolean {
   if (!member.is_active) return false;
   if (member.role === "owner" || member.role === "ops_manager") return true;
+  // The driver folds by default, so a driver may take the folding shift too.
+  if (type === "fold" && member.work_types.includes("supply_runner")) return true;
   return member.work_types.includes(WORK_TYPE_FOR_SHIFT[type]);
 }
 

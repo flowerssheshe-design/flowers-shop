@@ -7,21 +7,30 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { StaffPageHeader } from "@/components/staff/StaffShell";
-import { Box, Muted, Quiet, ils } from "@/components/staff/ui/kit";
+import { ChevronDown } from "lucide-react";
+import { Box, Muted, Quiet, Sheet, ils } from "@/components/staff/ui/kit";
+import { COLORS, Donut, OTHERS } from "@/components/staff/owner/payroll/SummarySection";
 import { useJson } from "@/components/staff/ops2/OpsWeek";
 import { cn } from "@/lib/utils";
 import { STALL_SORTS, sortStalls, type StallSort, type StallStat, type StallStats } from "@/lib/staff/owner/stall-stats";
 
-/** How far back the slider goes, in Fridays. */
-const MAX_WEEKS = 26;
-
-function periodLabel(weeks: number): string {
-  if (weeks === 1) return "שישי אחרון";
-  if (weeks === 4) return "חודש אחרון";
-  if (weeks === 13) return "3 חודשים";
-  if (weeks === 26) return "חצי שנה";
-  return `${weeks} שישי אחרונים`;
-}
+/**
+ * The periods (owner, 2026-12-20): one Friday (this week's, last, two or three
+ * back), or a range up to the last Friday that happened.
+ */
+export type Period = { key: string; label: string; query: string; asked: number };
+export const PERIODS: Period[] = [
+  { key: "b0", label: "השבוע", query: "back=0", asked: -1 },
+  { key: "b1", label: "שישי שעבר", query: "back=1", asked: -2 },
+  { key: "b2", label: "לפני שבועיים", query: "back=2", asked: -3 },
+  { key: "b3", label: "לפני 3 שבועות", query: "back=3", asked: -4 },
+  { key: "w4", label: "חודש אחרון", query: "weeks=4", asked: 4 },
+  { key: "w6", label: "6 שבועות", query: "weeks=6", asked: 6 },
+  { key: "w8", label: "חודשיים", query: "weeks=8", asked: 8 },
+  { key: "w13", label: "3 חודשים", query: "weeks=13", asked: 13 },
+  { key: "w17", label: "4 חודשים", query: "weeks=17", asked: 17 },
+  { key: "w26", label: "חצי שנה", query: "weeks=26", asked: 26 },
+];
 
 /** The number a sort shows next to each stall. */
 function valueOf(s: StallStat, by: StallSort): string {
@@ -30,8 +39,6 @@ function valueOf(s: StallStat, by: StallSort): string {
       return ils(s.revenue);
     case "profit":
       return s.profit < 0 ? `−${ils(-s.profit)}` : ils(s.profit);
-    case "perHour":
-      return s.perHour === null ? "—" : `${ils(s.perHour)} לשעה`;
     case "soldPct":
       return s.soldPct === null ? "—" : `${s.soldPct}%`;
     case "wins":
@@ -40,32 +47,34 @@ function valueOf(s: StallStat, by: StallSort): string {
 }
 
 /**
- * The period as a slider (owner, 2026-12-10): drag from the last Friday back
- * to half a year. The page loads once the finger stops.
+ * The period as a slider (owner, 2026-12-10/20): from this week's Friday, one
+ * Friday back at a time, then longer and longer ranges up to half a year. The
+ * page loads once the finger stops.
  */
-function PeriodSlider({ value, onChange }: { value: number; onChange: (v: number) => void }) {
-  const [draft, setDraft] = React.useState(value);
-  React.useEffect(() => setDraft(value), [value]);
+export function PeriodSlider({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const index = Math.max(0, PERIODS.findIndex((p) => p.key === value));
+  const [draft, setDraft] = React.useState(index);
+  React.useEffect(() => setDraft(index), [index]);
   React.useEffect(() => {
-    if (draft === value) return;
-    const t = setTimeout(() => onChange(draft), 350);
+    if (draft === index) return;
+    const t = setTimeout(() => onChange(PERIODS[draft].key), 350);
     return () => clearTimeout(t);
-  }, [draft, value, onChange]);
+  }, [draft, index, onChange]);
   return (
     <div className="flex flex-col gap-1 px-1">
       <div className="flex items-baseline justify-between text-[13px]">
-        <span className="font-medium">{periodLabel(draft)}</span>
-        <span className="text-muted-foreground">חצי שנה</span>
+        <span className="font-medium">{PERIODS[draft].label}</span>
+        <span className="text-muted-foreground">{PERIODS[PERIODS.length - 1].label}</span>
       </div>
       <input
         type="range"
-        min={1}
-        max={MAX_WEEKS}
+        min={0}
+        max={PERIODS.length - 1}
         step={1}
         value={draft}
         onChange={(e) => setDraft(Number(e.target.value))}
         aria-label="תקופה"
-        aria-valuetext={periodLabel(draft)}
+        aria-valuetext={PERIODS[draft].label}
         className="h-9 w-full cursor-pointer accent-[#1E2934]"
       />
     </div>
@@ -88,20 +97,25 @@ function SortMenu({ value, onChange }: { value: StallSort; onChange: (v: StallSo
           </option>
         ))}
       </select>
-      <span aria-hidden="true" className="pointer-events-none absolute end-1">⌄</span>
+      <ChevronDown aria-hidden="true" className="pointer-events-none absolute end-0.5 size-3.5" />
     </label>
   );
 }
 
 export function StallStatsView({ tabs }: { tabs?: React.ReactNode }) {
   const router = useRouter();
-  const [weeks, setWeeks] = React.useState<number>(4);
+  const [periodKey, setPeriodKey] = React.useState("w4");
+  const period = PERIODS.find((p) => p.key === periodKey) ?? PERIODS[4];
+  // The slider's stops change the period; stable so the slider's timer is not reset on each render.
+  const pick = React.useCallback((k: string) => setPeriodKey(k), []);
   const [by, setBy] = React.useState<StallSort>("revenue");
   const [open, setOpen] = React.useState<string | null>(null);
-  const stats = useJson<StallStats>(`/api/staff/summary/stalls?weeks=${weeks}`);
+  const stats = useJson<StallStats>(`/api/staff/summary/stalls?${period.query}`);
   const d = stats.data;
   // Faded only while the newly picked period is loading.
-  const loadingOther = d !== null && d.asked !== weeks;
+  const loadingOther = d !== null && d.asked !== period.asked;
+  // One color per stall from the money summary's palette, kept when the sort changes.
+  const colorOf = (id: string) => COLORS[Math.max(0, d?.stalls.findIndex((x) => x.stall_id === id) ?? 0) % COLORS.length];
   const list = d ? sortStalls(d.stalls, by) : [];
   const max = Math.max(1, ...list.map((s) => Math.abs(Number(s[by] ?? 0))));
   const leader = d && d.stalls.length > 1 ? [...d.stalls].sort((a, b) => b.wins - a.wins)[0] : null;
@@ -111,7 +125,7 @@ export function StallStatsView({ tabs }: { tabs?: React.ReactNode }) {
       <StaffPageHeader title="דוכנים" onBack={() => router.push("/staff")} />
       {tabs}
       <div className="flex flex-col gap-2.5 lg:max-w-3xl">
-        <PeriodSlider value={weeks} onChange={setWeeks} />
+        <PeriodSlider value={periodKey} onChange={pick} />
 
         {stats.error && <Quiet>{stats.error}</Quiet>}
         {!d && !stats.error && <Quiet>טוען…</Quiet>}
@@ -135,10 +149,10 @@ export function StallStatsView({ tabs }: { tabs?: React.ReactNode }) {
               </Box>
             </div>
             <div className="flex items-center justify-between gap-2 px-1">
+              <SortMenu value={by} onChange={setBy} />
               <Muted className="min-w-0 truncate text-[13px]">
                 {leader && leader.wins > 0 && d.weeks > 1 ? `${leader.name} הוביל ${leader.wins} מתוך ${d.weeks} שישי` : ""}
               </Muted>
-              <SortMenu value={by} onChange={setBy} />
             </div>
 
             {list.length === 0 ? (
@@ -163,16 +177,14 @@ export function StallStatsView({ tabs }: { tabs?: React.ReactNode }) {
                           </span>
                           <span className="flex items-center gap-2 text-sm">
                             {valueOf(s, by)}
-                            <span aria-hidden="true" className={cn("text-muted-foreground transition-transform", isOpen && "rotate-180")}>
-                              ⌄
-                            </span>
+                            <ChevronDown aria-hidden="true" className={cn("size-4 text-muted-foreground transition-transform", isOpen && "rotate-180")} />
                           </span>
                         </span>
                         <span className="h-1.5 w-full rounded-full bg-black/5">
-                          <span className="block h-1.5 rounded-full bg-[#1D9E75]" style={{ width: `${width}%` }} />
+                          <span className="block h-1.5 rounded-full" style={{ width: `${width}%`, backgroundColor: colorOf(s.stall_id) }} />
                         </span>
                       </button>
-                      {isOpen && <StallMore s={s} fridays={d.fridays} />}
+                      {isOpen && <StallMore s={s} fridays={d.fridays} color={colorOf(s.stall_id)} />}
                     </div>
                   );
                 })}
@@ -185,21 +197,26 @@ export function StallStatsView({ tabs }: { tabs?: React.ReactNode }) {
   );
 }
 
-function StallMore({ s, fridays }: { s: StallStat; fridays: string[] }) {
+/** "שישי 12.12" → "12.12" */
+const dm = (iso: string) => `${Number(iso.slice(8, 10))}.${Number(iso.slice(5, 7))}`;
+
+function StallMore({ s, fridays, color }: { s: StallStat; fridays: string[]; color: string }) {
+  const [table, setTable] = React.useState(false);
+  const [picked, setPicked] = React.useState<number | null>(null);
   const peak = Math.max(1, ...s.trend);
   const facts: [string, string][] = [
     ["מכירות", ils(s.revenue)],
     ["זרים שנמכרו", String(s.bouquets)],
     ["ממוצע לשישי", s.perFriday === null ? "—" : ils(s.perFriday)],
-    ["לשעת עבודה", s.perHour === null ? "—" : ils(s.perHour)],
     ["% נמכר מהמלאי", s.soldPct === null ? "—" : `${s.soldPct}%`],
     ["עלות זרים", ils(s.cost)],
     ["שכר מוכרים", ils(s.pay)],
     ["רווח", s.profit < 0 ? `−${ils(-s.profit)}` : ils(s.profit)],
-    ["הזר המוביל", s.topBouquet ? `${s.topBouquet.title} (${s.topBouquet.qty})` : "—"],
     ["שעת השיא", s.peakHour ?? "—"],
     ["עבד", `${s.fridays} שישי`],
   ];
+  // Few Fridays: each bar shows its amount and date. Many: tap a bar to see them.
+  const labeled = s.trend.length <= 8;
   return (
     <div className="pb-3 text-sm">
       <div className="grid grid-cols-2 gap-x-4">
@@ -209,22 +226,113 @@ function StallMore({ s, fridays }: { s: StallStat; fridays: string[] }) {
             <b className="font-medium">{v}</b>
           </div>
         ))}
+        <button
+          type="button"
+          onClick={() => setTable(true)}
+          disabled={s.bouquetList.length === 0}
+          className="col-span-2 flex min-h-10 items-center justify-between gap-2 border-t border-black/5 py-1.5 text-start"
+        >
+          <span className="text-muted-foreground">הזר המוביל</span>
+          <span className="flex min-w-0 items-center gap-1.5">
+            <b className="truncate font-medium">{s.topBouquet ? `${s.topBouquet.title} (${s.topBouquet.qty})` : "—"}</b>
+            {s.bouquetList.length > 0 && <span className="shrink-0 text-xs text-muted-foreground underline underline-offset-2">כל הזרים</span>}
+          </span>
+        </button>
       </div>
       {s.trend.length > 1 && (
         <div className="mt-2">
-          <Muted className="mb-1 text-xs">מכירות לפי שישי</Muted>
-          <div className="flex h-12 items-end gap-0.5" dir="ltr">
+          <div className="mb-1 flex justify-between text-xs text-muted-foreground">
+            <span>מכירות לפי שישי</span>
+            {!labeled && picked !== null && (
+              <span className="font-medium text-foreground">
+                {dm(fridays[picked] ?? "")} · {ils(s.trend[picked])}
+              </span>
+            )}
+          </div>
+          <div className={cn("flex items-end gap-1", labeled ? "h-28" : "h-16")}>
             {s.trend.map((v, i) => (
-              <span
+              <button
                 key={fridays[i] ?? i}
-                title={`${fridays[i] ?? ""} · ${ils(v)}`}
-                className="flex-1 rounded-t-sm bg-[#1D9E75]/70"
-                style={{ height: `${Math.max(2, Math.round((v / peak) * 100))}%` }}
-              />
+                type="button"
+                onClick={() => setPicked(picked === i ? null : i)}
+                aria-label={`${dm(fridays[i] ?? "")}: ${ils(v)}`}
+                className="flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-0.5"
+              >
+                {labeled && <span className="text-[11px] font-medium tabular-nums">{v > 0 ? ils(v) : "—"}</span>}
+                <span
+                  className="w-full rounded-t-sm transition-opacity"
+                  style={{
+                    height: `${Math.max(3, Math.round((v / peak) * (labeled ? 70 : 100)))}%`,
+                    backgroundColor: color,
+                    opacity: picked === null || picked === i ? 0.85 : 0.35,
+                  }}
+                />
+                {labeled && <span className="text-[11px] tabular-nums text-muted-foreground">{dm(fridays[i] ?? "")}</span>}
+              </button>
             ))}
           </div>
         </div>
       )}
+      <Sheet open={table} onClose={() => setTable(false)} title={`זרים · ${s.name}`} centered>
+        <BouquetPie list={s.bouquetList} />
+      </Sheet>
+    </div>
+  );
+}
+
+/**
+ * Which bouquets a stall sold (owner, 2026-12-20): a ring like the pay summary,
+ * the 4 most sold and "אחרים", then every bouquet with its share and money.
+ */
+function BouquetPie({ list }: { list: StallStat["bouquetList"] }) {
+  const qty = list.reduce((n, b) => n + b.qty, 0);
+  const money = list.reduce((n, b) => n + b.revenue, 0);
+  const top = list.slice(0, 4);
+  const rest = list.slice(4);
+  const slices = [
+    ...top.map((b, i) => ({ key: b.title, name: b.title, qty: b.qty, revenue: b.revenue, color: COLORS[i % COLORS.length] })),
+    ...(rest.length
+      ? [{ key: "others", name: `אחרים (${rest.length})`, qty: rest.reduce((n, b) => n + b.qty, 0), revenue: rest.reduce((n, b) => n + b.revenue, 0), color: OTHERS }]
+      : []),
+  ];
+  // A picked slice (owner, 2026-12-20) shows only that bouquet; "אחרים" lists each of the rest.
+  const [pick, setPick] = React.useState<number | null>(null);
+  const rows =
+    pick === null
+      ? slices
+      : slices[pick]?.key === "others"
+        ? rest.map((b) => ({ key: b.title, name: b.title, qty: b.qty, revenue: b.revenue, color: OTHERS }))
+        : slices.filter((_, i) => i === pick);
+  return (
+    <div>
+      <Donut
+        slices={slices.map((x) => ({ amount: x.qty, color: x.color, label: x.name }))}
+        total={qty}
+        top="נמכרו"
+        middle={`${qty} זרים`}
+        bottom={ils(money)}
+        format={(n) => `${n} זרים`}
+        picked={pick}
+        onPick={setPick}
+      />
+      <div className="mt-3">
+        {pick !== null && (
+          <button type="button" onClick={() => setPick(null)} className="mb-1 min-h-9 text-[13px] underline underline-offset-2">
+            הצג את כל הזרים
+          </button>
+        )}
+        {rows.map((x) => (
+          <div key={x.key} className="flex min-h-10 items-center justify-between gap-2 border-t border-[#ECE8DE] text-[15px]">
+            <span className="flex min-w-0 items-center gap-2">
+              <span className="h-2.5 w-2.5 shrink-0 rounded-[3px]" style={{ background: x.color }} aria-hidden="true" />
+              <span className="truncate">{x.name}</span>
+            </span>
+            <span className="shrink-0 tabular-nums">
+              <span className="text-sm text-muted-foreground">{qty > 0 ? Math.round((x.qty / qty) * 100) : 0}% · {x.qty}</span> {ils(x.revenue)}
+            </span>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

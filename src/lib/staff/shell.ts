@@ -19,6 +19,8 @@ const MAX_TABS = 4;
 const WORK_TABS: { type: string; tab: StaffTab }[] = [
   { type: "stall_seller", tab: { key: "stall", label: "דוכן", href: "/staff/stall", match: ["/staff/stall"] } },
   { type: "supply_runner", tab: { key: "supply", label: "נהג", href: "/staff/supply", match: ["/staff/supply"] } },
+  // The folder works on the driver's page (its last step); a driver who folds has one tab.
+  { type: "folder", tab: { key: "supply", label: "פירוק דוכנים", href: "/staff/supply", match: ["/staff/supply"] } },
   { type: "courier", tab: { key: "deliveries", label: "משלוחים", href: "/staff/deliveries", match: ["/staff/deliveries"] } },
 ];
 
@@ -37,6 +39,8 @@ export function tabsFor(who: StaffIdentity): StaffTab[] {
     return [
       { key: "now", label: "עכשיו", href: "/staff", match: ["/staff", "/staff/summary", "/staff/stalls"] },
       { key: "money", label: "כסף", href: "/staff/money", match: ["/staff/money", "/staff/expenses", "/staff/payroll"] },
+      // "זרים": statistics and management (owner, 2026-12-20).
+      { key: "bouquets", label: "זרים", href: "/staff/summary/bouquets", match: ["/staff/summary/bouquets", "/staff/products"] },
       { key: "team", label: "צוות", href: "/staff/team", match: ["/staff/team"] },
       { key: "more", label: "עוד", href: "/staff/more", match: ["/staff/more"], rest: true },
     ];
@@ -56,7 +60,7 @@ export function tabsFor(who: StaffIdentity): StaffTab[] {
   // The order manager: one screen of their own, or an extra tab next to the ops manager's.
   if (!owner && hasRole(who, "customer_manager")) tabs.push(ORDERS_TAB);
   for (const { type, tab } of WORK_TABS) {
-    if (who.work_types.includes(type)) tabs.push(tab);
+    if (who.work_types.includes(type) && !tabs.some((t) => t.key === tab.key)) tabs.push(tab);
   }
   return tabs.slice(0, MAX_TABS);
 }
@@ -75,7 +79,7 @@ export function activeTab(tabs: StaffTab[], pathname: string): StaffTab | null {
     }
   }
   if (best) return best.tab;
-  if (pathname === "/staff/me") return null;
+  if (pathname === "/staff/me" || pathname === "/staff/guide") return null;
   return tabs.find((t) => t.rest) ?? null;
 }
 
@@ -96,12 +100,22 @@ export type CallCandidate = {
 };
 
 /** Who works this week's Friday, by job (employee ids). */
-export type WeekCrew = { drivers: string[]; couriers: string[]; sellers: string[] };
+export type WeekCrew = {
+  drivers: string[];
+  couriers: string[];
+  sellers: string[];
+  /** Who takes the sellers and equipment back at the end of Friday (the driver when nobody else is set). */
+  folders?: string[];
+};
+
+/** A seller (and nothing more) gets a help button with the numbers instead of a call button (owner, 2026-12-19). */
+export function isSellerOnly(who: StaffIdentity): boolean {
+  return who.work_types.includes("stall_seller") && !hasRole(who, "owner") && !hasRole(who, "ops_manager") && !hasRole(who, "customer_manager");
+}
 
 /**
- * Who the call button rings (owner's decisions, 2026-12-08/09): seller, driver
- * and courier ring every ops manager; the ops manager and the order manager
- * ring the owners (owner and partner alike). The owner rings no one.
+ * Who "צריך עזרה?" lists (owner, 2026-12-20): the owners and the ops managers
+ * first, for everyone (the owner sees the ops managers).
  * On top, the people this week's Friday needs (2026-12-09): the ops manager
  * gets the driver, the courier and the sellers; a seller gets the driver; the
  * driver gets the sellers. Each of those shows with their job.
@@ -111,32 +125,44 @@ export function callTargetsFor(
   people: CallCandidate[],
   crew: WeekCrew = { drivers: [], couriers: [], sellers: [] },
 ): CallTarget[] {
-  if (hasRole(me, "owner")) return [];
   const usable = people.filter((p) => p.is_active && p.id !== me.id && p.phone);
   const byId = new Map(usable.map((p) => [p.id, p]));
+  const isOwnerMe = hasRole(me, "owner");
   const ops = hasRole(me, "ops_manager");
-  const manager = ops || hasRole(me, "customer_manager");
-  const want = manager ? "owner" : "ops_manager";
-  const out: CallTarget[] = usable
-    .filter((p) => p.role === want || (p.roles ?? []).includes(want))
-    .sort((a, b) => a.full_name.localeCompare(b.full_name, "he"))
-    // Name and job, the same for everyone in the list (owner, 2026-12-09).
-    .map((p) => ({ id: p.id, name: `${p.full_name} · ${manager ? "בעלים" : "מנהל תפעול"}`, phone: p.phone as string }));
+  const has = (p: CallCandidate, r: string) => p.role === r || (p.roles ?? []).includes(r);
+  const byName = (a: CallCandidate, b: CallCandidate) => a.full_name.localeCompare(b.full_name, "he");
+  // Name and job, the same for everyone in the list (owner, 2026-12-09).
+  const owners = isOwnerMe ? [] : usable.filter((p) => has(p, "owner")).sort(byName);
+  const opsManagers = usable.filter((p) => has(p, "ops_manager") && !has(p, "owner")).sort(byName);
+  const out: CallTarget[] = [
+    ...owners.map((p) => ({ id: p.id, name: `${p.full_name} · בעלים`, phone: p.phone as string })),
+    ...opsManagers.map((p) => ({ id: p.id, name: `${p.full_name} · מנהל תפעול`, phone: p.phone as string })),
+  ];
+  if (isOwnerMe) return out;
 
+  const folders = crew.folders ?? crew.drivers;
+  const jobOf = (id: string, fallback: string) =>
+    crew.drivers.includes(id) && folders.includes(id) ? "נהג ומקפל" : folders.includes(id) ? "מקפל" : crew.drivers.includes(id) ? "נהג" : fallback;
   const extra: [string[], string][] = [];
-  if (ops) extra.push([crew.drivers, "נהג"], [crew.couriers, "שליח"], [crew.sellers, "מוכר"]);
+  if (ops) extra.push([crew.drivers, "נהג"], [folders, "מקפל"], [crew.couriers, "שליח"], [crew.sellers, "מוכר"]);
   else {
-    if (me.work_types.includes("stall_seller")) extra.push([crew.drivers, "נהג"]);
-    if (me.work_types.includes("supply_runner")) extra.push([crew.sellers, "מוכר"]);
+    if (me.work_types.includes("supply_runner") || me.work_types.includes("folder")) extra.push([crew.sellers, "מוכר"]);
   }
-  for (const [ids, job] of extra) {
+  const add = (list: CallTarget[], ids: string[], job: string) => {
     for (const id of ids) {
       const p = byId.get(id);
-      if (!p || out.some((t) => t.id === id)) continue;
-      out.push({ id, name: `${p.full_name} · ${job}`, phone: p.phone as string });
+      if (!p || list.some((t) => t.id === id) || out.some((t) => t.id === id)) continue;
+      list.push({ id, name: `${p.full_name} · ${jobOf(id, job)}`, phone: p.phone as string });
     }
+  };
+  // A seller: after the managers, the folder (asking to be picked up), then the driver.
+  const rest: CallTarget[] = [];
+  if (!ops && me.work_types.includes("stall_seller")) {
+    add(rest, folders, "מקפל");
+    add(rest, crew.drivers, "נהג");
   }
-  return out;
+  for (const [ids, job] of extra) add(rest, ids, job);
+  return [...out, ...rest];
 }
 
 /** A tel: link for an Israeli number as stored (digits, maybe +972). */

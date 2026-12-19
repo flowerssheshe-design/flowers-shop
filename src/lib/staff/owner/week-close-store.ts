@@ -169,6 +169,19 @@ export async function runWeekClose(now: Date = new Date()): Promise<WeekCloseRes
   return ensureWeekClosed(supabaseWeekCloseStore(admin), settings, now);
 }
 
+/**
+ * Closes past weeks before a page reads them, so a finished week's pay is
+ * saved and shows (pay and money pages). Never fails the page.
+ */
+export async function closePastWeeksQuietly(now: Date = new Date(), where = "staff"): Promise<void> {
+  try {
+    const r = await runWeekClose(now);
+    if (r.errors.length) console.error(`[${where}] week close errors:`, r.errors);
+  } catch (e) {
+    console.error(`[${where}] week close failed:`, e);
+  }
+}
+
 /** "סגור שוב": closes a week that was reopened for editing. */
 export async function runCloseWeekByHand(weekStart: string, now: Date = new Date()): Promise<void> {
   const admin = createAdminClient();

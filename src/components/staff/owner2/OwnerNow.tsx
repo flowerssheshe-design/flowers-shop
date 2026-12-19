@@ -15,6 +15,8 @@ import { T } from "@/lib/staff/labels";
 import { cn } from "@/lib/utils";
 import { compareClosings } from "@/lib/staff/owner/closing-compare";
 import { fridayTeam, useJson, type PayData } from "@/components/staff/ops2/OpsWeek";
+import { SplitTask } from "@/components/staff/ops2/SplitTask";
+import { splitDone, type SplitStatusInput } from "@/lib/staff/ops/task-status";
 
 type SupplierLite = { week: { weekStart: string; supplierOrderAt: string }; supplierOrderedAt: string | null; lines: { final_qty: number }[] };
 type ClosingLite = {
@@ -65,12 +67,88 @@ export function OwnerNow({ day }: { day?: number }) {
   return today === 5 ? <FridayNow /> : <MidWeek day={today} />;
 }
 
+type SplitView = Omit<SplitStatusInput, "products"> & {
+  stalls: { id: string; name: string }[];
+  products: { id: string; title: string; live: number; toSplit?: number; plan: Record<string, number>; stallFree?: Record<string, number>; pickups?: Record<string, number> }[];
+};
+
+/**
+ * What the ops manager split to each stall (owner, 2026-12-20): every stall
+ * with its bouquets, tap a stall for the list, "שינוי" opens the split itself.
+ */
+function SplitBox({ data, onChange }: { data: SplitView; onChange: () => void }) {
+  const [open, setOpen] = React.useState<string | null>(null);
+  const done = splitDone(data);
+  const rows = data.stalls.map((st) => {
+    const items = data.products
+      .map((p) => ({ title: p.title, free: (data.lockedAt ? p.stallFree ?? p.plan : p.plan)[st.id] ?? 0, orders: p.pickups?.[st.id] ?? 0 }))
+      .filter((x) => x.free + x.orders > 0);
+    return { st, items, free: items.reduce((n, x) => n + x.free, 0), orders: items.reduce((n, x) => n + x.orders, 0) };
+  });
+  const left = data.products.reduce((n, p) => n + Math.max(0, (p.toSplit ?? p.live) - Object.values(p.plan).reduce((a, b) => a + (b || 0), 0)), 0);
+  const any = rows.some((x) => x.free + x.orders > 0);
+  return (
+    <Box className="py-1">
+      <div className="flex min-h-11 items-center justify-between gap-2">
+        <span className="flex items-center gap-2">
+          <b className="font-medium">חלוקה לדוכנים</b>
+          {done ? <Pill tone="ok">בוצע</Pill> : <Muted>עד חמישי</Muted>}
+        </span>
+        <button type="button" onClick={onChange} className="min-h-11 text-sm underline underline-offset-2">
+          {any ? "שינוי" : "לחלק"}
+        </button>
+      </div>
+      {!any ? (
+        <Muted className="pb-2.5">מנהל התפעול עוד לא חילק</Muted>
+      ) : (
+        rows.map(({ st, items, free, orders }) => (
+          <div key={st.id} className="border-t border-[#ECE8DE]">
+            <button
+              type="button"
+              onClick={() => setOpen(open === st.id ? null : st.id)}
+              aria-expanded={open === st.id}
+              className="flex min-h-11 w-full items-center justify-between gap-2 text-start"
+            >
+              <span className="min-w-0 truncate">{st.name}</span>
+              <span className="shrink-0 text-sm tabular-nums">
+                {free + orders} זרים
+                {orders > 0 && <span className="text-muted-foreground"> · {orders} להזמנות</span>}
+              </span>
+            </button>
+            {open === st.id && (
+              <div className="pb-2 text-sm">
+                {items.length === 0 ? (
+                  <Muted>לא חולק לדוכן הזה</Muted>
+                ) : (
+                  items.map((x) => (
+                    <div key={x.title} className="flex justify-between gap-2 py-0.5 ps-3 text-muted-foreground">
+                      <span className="truncate">{x.title}</span>
+                      <span className="shrink-0 tabular-nums">
+                        {x.free + x.orders}
+                        {x.orders > 0 ? ` (${x.orders} להזמנות)` : ""}
+                      </span>
+                    </div>
+                  ))
+                )}
+              </div>
+            )}
+          </div>
+        ))
+      )}
+      {any && left > 0 && <Warn className="mb-2">נשארו {left} זרים שלא חולקו</Warn>}
+    </Box>
+  );
+}
+
 function MidWeek({ day }: { day: number }) {
   const { toast } = useToast();
   const sup = useJson<SupplierLite>("/api/staff/supplier");
   const sched = useJson<ScheduleData>("/api/staff/schedule");
   const pay = useJson<PayData>("/api/staff/schedule/pay");
   const orders = useJson<OrdersLite>("/api/staff/orders");
+  // The stall split, as the ops manager does it (owner, 2026-12-20): a tile, opened here.
+  const split = useJson<SplitView>("/api/staff/inventory/split");
+  const [splitOpen, setSplitOpen] = React.useState(false);
   const [edit, setEdit] = React.useState(false);
   const [amount, setAmount] = React.useState("");
   const [saving, setSaving] = React.useState(false);
@@ -97,6 +175,18 @@ function MidWeek({ day }: { day: number }) {
     }
   }
 
+  if (splitOpen) {
+    return (
+      <SplitTask
+        initial={split.data ?? undefined}
+        onBack={() => {
+          setSplitOpen(false);
+          void split.reload();
+        }}
+      />
+    );
+  }
+
   return (
     <>
       <StaffPageHeader title="עכשיו" sub={`${DAYS[day]}${friday ? ` · לשישי ${short(friday)}` : ""}`} />
@@ -110,14 +200,16 @@ function MidWeek({ day }: { day: number }) {
         {sup.error && <Quiet>{sup.error}</Quiet>}
         {sup.data && (
           <Go href="/staff/supplier">
-          <Box>
-            <div className="flex items-center justify-between gap-2">
-              <b className="font-medium">הזמנה לספק</b>
-              {sup.data.supplierOrderedAt ? <Pill tone="ok">נשלחה ✓</Pill> : <Muted>ננעלת ב{lockLabel(sup.data.week.supplierOrderAt)}</Muted>}
-            </div>
-            <Muted className="mt-1">{total} זרים</Muted>
-            <span className="mt-1.5 inline-block py-2 text-sm underline underline-offset-2">לראות או לשנות</span>
-          </Box>
+            <Box className="flex min-h-12 items-center justify-between gap-2 py-2">
+              <span className="min-w-0 truncate">
+                <b className="font-medium">הזמנה לספק</b>
+                <span className="ms-2 text-sm text-muted-foreground">{total} זרים</span>
+              </span>
+              <span className="flex shrink-0 items-center gap-2 text-sm text-muted-foreground">
+                {sup.data.supplierOrderedAt ? <Pill tone="ok">נשלחה ✓</Pill> : <>ננעלת ב{lockLabel(sup.data.week.supplierOrderAt)}</>}
+                <span aria-hidden="true">←</span>
+              </span>
+            </Box>
           </Go>
         )}
         {pay.data && (
@@ -158,6 +250,7 @@ function MidWeek({ day }: { day: number }) {
             </Box>
           </Go>
         </div>
+        {split.data && <SplitBox data={split.data} onChange={() => setSplitOpen(true)} />}
       </div>
       <Sheet open={edit} onClose={() => setEdit(false)} title="תקציב שכר לשישי">
         <div className="flex flex-col gap-3">

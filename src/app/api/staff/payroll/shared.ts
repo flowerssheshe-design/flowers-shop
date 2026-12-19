@@ -9,6 +9,7 @@ import { PAY_DEFAULTS_KEY, parsePayDefaults, type PayDefaults } from "@/lib/staf
 
 const NOT_READY = "טבלת היסטוריית השכר עוד לא קיימת. צריך להריץ את מיגרציה 039.";
 const NEED_060 = "צריך להריץ את מיגרציה 060 כדי לשמור תשלום לכל הזמנה.";
+export const NEED_062 = "צריך להריץ את מיגרציה 062 כדי לשמור שכר נפרד למקפל.";
 
 // Helpers shared by the pay page API routes (/api/staff/payroll/**).
 
@@ -26,10 +27,13 @@ export type PayrollEmployeeRow = {
   pay_rate: number | string | null;
   responsibility_pay?: number | string | null;
   order_pay?: number | string | null;
+  fold_pay_type?: string | null;
+  fold_pay_rate?: number | string | null;
 };
 
 /** Newer columns (037 roles/deleted_at, 038 responsibility_pay) are dropped when missing. */
 const SELECTS = [
+  "id, full_name, role, roles, work_types, is_active, deleted_at, pay_type, pay_rate, responsibility_pay, order_pay, fold_pay_type, fold_pay_rate",
   "id, full_name, role, roles, work_types, is_active, deleted_at, pay_type, pay_rate, responsibility_pay, order_pay",
   "id, full_name, role, roles, work_types, is_active, deleted_at, pay_type, pay_rate, responsibility_pay",
   "id, full_name, role, roles, work_types, is_active, deleted_at, pay_type, pay_rate",
@@ -59,6 +63,9 @@ export const RateSchema = z
     responsibility_pay: money("כתבו סכום במספרים").nullable(),
     /** Per website order (customer manager). Omitted by older screens. */
     order_pay: money("כתבו סכום במספרים").nullable().optional(),
+    /** Folding's own rate (migration 062). Omitted by older screens. */
+    fold_pay_type: z.enum(["hourly", "per_shift"]).nullable().optional(),
+    fold_pay_rate: money("כתבו תעריף במספרים").nullable().optional(),
   })
   .refine((v) => v.pay_type === null || v.pay_rate !== null, {
     message: "כתבו תעריף לאיסוף מהספק, או בחרו ״בלי תעריף״.",
@@ -88,10 +95,23 @@ export const EntrySchema = z
 export async function writePay(
   admin: Admin,
   target: PayrollEmployeeRow,
-  next: { pay_type: string | null; pay_rate: number | null; responsibility_pay: number | null; order_pay?: number | null },
+  next: {
+    pay_type: string | null;
+    pay_rate: number | null;
+    responsibility_pay: number | null;
+    order_pay?: number | null;
+    fold_pay_type?: string | null;
+    fold_pay_rate?: number | null;
+  },
   byId: string,
   needsOrderPay: boolean,
 ): Promise<{ ok: true; week: string } | { ok: false; status: number; error: string }> {
+  // Before migration 062 there are no fold columns: without a fold rate to save, they are left out.
+  if (!(await hasFoldColumns(admin))) {
+    if (next.fold_pay_rate !== null && next.fold_pay_rate !== undefined) return { ok: false, status: 409, error: NEED_062 };
+    const { fold_pay_type: _t, fold_pay_rate: _r, ...rest } = next;
+    next = rest;
+  }
   const base = { pay_type: next.pay_type, pay_rate: next.pay_rate, responsibility_pay: next.responsibility_pay };
     const settings = await getServerSettings();
     const week = currentBusinessWeek(settings).weekStart;
@@ -151,6 +171,11 @@ export async function writePay(
     if (upd.error) return { ok: false, status: 500, error: upd.error.message };
 
   return { ok: true, week };
+}
+
+export async function hasFoldColumns(admin: Admin): Promise<boolean> {
+  const { error } = await admin.from("employee_pay_history").select("fold_pay_rate").limit(1);
+  return !error;
 }
 
 /** The pay by job type (system_settings "pay_defaults"); empty when never set. */

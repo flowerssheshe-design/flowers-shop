@@ -4,7 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { requireStaff } from "@/lib/staff/guard";
 import { jsonError, notConfigured, parseBody, serverError } from "@/lib/staff/ops/http";
 import { PAY_DEFAULTS_KEY, followersToUpdate, parsePayDefaults, payValuesOf } from "@/lib/staff/pay-defaults";
-import { loadPayrollEmployees, readPayDefaults, writePay } from "../shared";
+import { NEED_062, hasFoldColumns, loadPayrollEmployees, readPayDefaults, writePay } from "../shared";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -25,6 +25,7 @@ export async function GET() {
 const money = z.number().min(0).max(100000).nullable();
 const Body = z.object({
   driver: z.object({ pay_type: z.enum(["hourly", "per_shift"]), pay_rate: z.number().min(0).max(100000) }).nullable(),
+  folder: z.object({ pay_type: z.enum(["hourly", "per_shift"]), pay_rate: z.number().min(0).max(100000) }).nullable().optional(),
   ops_manager: money,
   customer_manager: money,
   marketing: money,
@@ -46,6 +47,8 @@ export async function PUT(req: Request) {
     const admin = createAdminClient();
     const before = await readPayDefaults(admin);
     const after = parsePayDefaults(body.data);
+    // Check before saving anything, so a folding rate is never kept that the workers can't get.
+    if (after.folder && after.folder.pay_rate !== before.folder?.pay_rate && !(await hasFoldColumns(admin))) return jsonError(NEED_062, 409);
     const { error } = await admin
       .from("system_settings")
       .upsert({ key: PAY_DEFAULTS_KEY, value: after, updated_at: new Date().toISOString() }, { onConflict: "key" });

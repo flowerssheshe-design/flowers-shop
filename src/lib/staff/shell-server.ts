@@ -15,7 +15,7 @@ let memo: { at: number; value: Promise<Known | null> } | null = null;
 
 /** This week's Friday crew: driver (supply shift), courier (week assignment), sellers. */
 async function readCrew(): Promise<WeekCrew> {
-  const crew: WeekCrew = { drivers: [], couriers: [], sellers: [] };
+  const crew: Required<WeekCrew> = { drivers: [], couriers: [], sellers: [], folders: [] };
   try {
     const admin = createAdminClient();
     const week = currentBusinessWeek(await getServerSettings(), new Date());
@@ -29,7 +29,10 @@ async function readCrew(): Promise<WeekCrew> {
       if (r.shift_type === "supply") crew.drivers.push(String(r.employee_id));
       else if (r.shift_type === "stall") crew.sellers.push(String(r.employee_id));
       else if (r.shift_type === "courier") crew.couriers.push(String(r.employee_id));
+      else if (r.shift_type === "fold") crew.folders.push(String(r.employee_id));
     }
+    // No folder scheduled: the driver folds too (the default).
+    if (crew.folders.length === 0) crew.folders = [...crew.drivers];
     for (const r of (courier.data ?? []) as { employee_id: string | null }[]) {
       if (r.employee_id) crew.couriers.push(String(r.employee_id));
     }
@@ -66,7 +69,6 @@ async function readManagers(): Promise<CallCandidate[] | null> {
 
 /** Who the call button at the top of the staff app rings for this person. */
 export async function loadCallTargets(me: StaffIdentity & { id: string }): Promise<CallTarget[]> {
-  if (hasRole(me, "owner")) return [];
   const now = Date.now();
   if (process.env.NODE_ENV === "test" || !memo || now - memo.at > TTL_MS) {
     const entry = { at: now, value: readKnown() };

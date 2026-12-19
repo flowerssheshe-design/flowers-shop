@@ -5,6 +5,7 @@ export const SHIFT_TYPE_LABELS: Record<string, string> = {
   stall: "דוכן",
   courier: "משלוחים",
   supply: "איסוף מהספק",
+  fold: "פירוק דוכנים",
 };
 
 export const ORDER_TYPE_LABELS: Record<string, string> = {

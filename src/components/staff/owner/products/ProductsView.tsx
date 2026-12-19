@@ -1,5 +1,7 @@
 "use client";
 
+import * as React from "react";
+
 import Link from "next/link";
 import { ArrowDown, ArrowUp, Pencil, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -18,7 +20,7 @@ function margin(p: StaffProduct) {
   return `${Math.round(((p.price_standard - p.cost_price) / p.price_standard) * 100)}%`;
 }
 
-export function ProductsView() {
+export function ProductsView({ tabs }: { tabs?: React.ReactNode } = {}) {
   const { data, setData, error, loading, reload } = useStaffJson<{ products: StaffProduct[] }>("/api/admin/products");
   const memberPercent = Number(useSystemSettings().member_discount_percent) || 0;
   const { toast } = useToast();
@@ -87,7 +89,7 @@ export function ProductsView() {
   return (
     <div>
       <StaffPageHeader refresh={false}
-        title="מוצרים"
+        title="זרים"
         description="הזרים בחנות: מחיר, מחיר קנייה, כמות לספק וסדר התצוגה"
         actions={
           <>
@@ -101,6 +103,7 @@ export function ProductsView() {
           </>
         }
       />
+      {tabs}
 
       {error && !data && <ErrorState message={error} onRetry={() => void reload()} />}
       {loading && !data && <LoadingState />}

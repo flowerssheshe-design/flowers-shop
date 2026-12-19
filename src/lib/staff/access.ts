@@ -8,7 +8,7 @@
  * old name of customer_manager, still read until migration 057 converts it.
  */
 export type StaffRole = "owner" | "ops_manager" | "customer_manager" | "marketing" | "worker";
-export type WorkType = "stall_seller" | "courier" | "supply_runner";
+export type WorkType = "stall_seller" | "courier" | "supply_runner" | "folder";
 
 export type StaffIdentity = {
   /** The primary responsibility (owner > ops_manager > customer_manager > worker). */
@@ -56,6 +56,7 @@ export type SectionKey =
   | "marketing_whatsapp"
   | "marketing_push"
   | "me"
+  | "guide"
   | "more"
   | "stall"
   | "closing"
@@ -142,25 +143,28 @@ export const SECTIONS: Section[] = [
   // Inside "דוכנים" as the "ניהול" tab (owner, 2026-12-10), not a menu item.
   { key: "stalls", href: "/staff/stalls", label: "ניהול דוכנים ושיבוץ", group: "stall", icon: "Store", allow: isOwnerOrOps, inMenu: (w) => !isOwner(w) },
 
-  { key: "orders", href: "/staff/orders", label: "הזמנות לקוחות", group: "orders", icon: "ClipboardList", allow: handlesOrders },
+  // Off the owner's "עוד" (owner, 2026-12-20): orders, supplier order and the week board open from the home screen; bouquets is a tab.
+  { key: "orders", href: "/staff/orders", label: "הזמנות לקוחות", group: "orders", icon: "ClipboardList", allow: handlesOrders, inMenu: (w) => !isOwner(w) },
   { key: "deliveries", href: "/staff/deliveries", label: "משלוחים", group: "orders", icon: "Bike", allow: hasWork("courier") },
-  { key: "supply", href: "/staff/supply", label: "איסוף מהספק", group: "orders", icon: "PackageOpen", allow: hasWork("supply_runner") },
+  { key: "supply", href: "/staff/supply", label: "איסוף מהספק", group: "orders", icon: "PackageOpen", allow: (w) => hasWork("supply_runner")(w) || w.work_types.includes("folder") },
   // The owners' only (owner's decision 2026-12-08): the ops manager works with what was locked.
-  { key: "supplier", href: "/staff/supplier", label: "הזמנה מהספק", group: "orders", icon: "Truck", allow: isOwner },
+  { key: "supplier", href: "/staff/supplier", label: "הזמנה מהספק", group: "orders", icon: "Truck", allow: isOwner, inMenu: () => false },
 
   // Opened from the name at the bottom of the menu, not listed in it.
   { key: "me", href: "/staff/me", label: "האזור האישי", group: "team", icon: "UserRound", allow: () => true, inMenu: () => false },
+  // The "?" at the top of every page: how to use the app, by job (owner, 2026-12-19).
+  { key: "guide", href: "/staff/guide", label: "מדריך", group: "team", icon: "CircleHelp", allow: () => true, inMenu: () => false },
   // The owner's "עוד" tab: every other page, by topic.
   { key: "more", href: "/staff/more", label: "עוד", group: "overview", icon: "LayoutGrid", allow: isOwner, inMenu: () => false },
   // The shift manager staffs Friday from "ניהול דוכנים"; the full weekly grid is for owners.
-  { key: "schedule", href: "/staff/schedule", label: "לוח משמרות שבועי", group: "team", icon: "CalendarDays", allow: isOwnerOrOps, inMenu: isOwner },
+  { key: "schedule", href: "/staff/schedule", label: "לוח משמרות שבועי", group: "team", icon: "CalendarDays", allow: isOwnerOrOps, inMenu: () => false },
   { key: "team", href: "/staff/team", label: "עובדים", group: "team", icon: "UserCog", allow: isOwnerOrOps },
 
   { key: "money", href: "/staff/money", label: "כסף", group: "money", icon: "Wallet", allow: isOwner },
   { key: "expenses", href: "/staff/expenses", label: "הוצאות", group: "money", icon: "Receipt", allow: isOwner },
   { key: "payroll", href: "/staff/payroll", label: "שכר", group: "money", icon: "HandCoins", allow: isOwner, inMenu: () => false },
 
-  { key: "products", href: "/staff/products", label: "זרים ומחירים", group: "products", icon: "Flower2", allow: isOwner },
+  { key: "products", href: "/staff/products", label: "זרים", group: "products", icon: "Flower2", allow: isOwner, inMenu: () => false },
   { key: "inventory", href: "/staff/inventory", label: "מלאי", group: "products", icon: "Package", allow: isOwnerOrOps, inMenu: (w) => !isOwner(w) },
 
   { key: "customers", href: "/staff/customers", label: "לקוחות", group: "marketing", icon: "Users", allow: isOwner },
@@ -222,4 +226,5 @@ export const WORK_TYPE_LABELS: Record<WorkType, string> = {
   stall_seller: "מוכר בדוכן",
   courier: "שליח",
   supply_runner: "איסוף מהספק",
+  folder: "מקפל",
 };

@@ -109,3 +109,18 @@ describe("responsibility pay in computePayroll", () => {
     expect(snaps.map((s) => [s.employee_id, s.amount])).toEqual([["m", 500]]);
   });
 });
+
+describe("folding's own rate", () => {
+  const twoShifts: PayShift[] = [
+    { employee_id: "f", start_time: "07:00", end_time: "09:00", shift_type: "supply" },
+    { employee_id: "f", start_time: "14:00", end_time: "16:00", shift_type: "fold" },
+  ];
+  it("without its own rate, folding is paid like the pickup", () => {
+    const e = { id: "f", role: "worker", pay_type: "per_shift" as const, pay_rate: 300 };
+    expect(computeEarnings(e, twoShifts, 0).amount).toBe(600);
+  });
+  it("with its own rate, each shift gets its rate", () => {
+    const e = { id: "f", role: "worker", pay_type: "per_shift" as const, pay_rate: 300, fold_pay_type: "hourly" as const, fold_pay_rate: 50 };
+    expect(computeEarnings(e, twoShifts, 0).amount).toBe(400);
+  });
+});

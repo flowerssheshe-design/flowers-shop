@@ -14,10 +14,11 @@ import type { TeamMember } from "@/lib/staff/ops/types";
 import { T } from "@/lib/staff/labels";
 import { useJson } from "./OpsWeek";
 
-type Job = "stall_seller" | "supply_runner" | "courier" | "orders";
+type Job = "stall_seller" | "supply_runner" | "folder" | "courier" | "orders";
 const JOBS: { key: Job; label: string }[] = [
   { key: "stall_seller", label: "מוכר" },
   { key: "supply_runner", label: "נהג" },
+  { key: "folder", label: "מקפל" },
   { key: "courier", label: "שליח" },
   { key: "orders", label: "אחראי הזמנות" },
 ];
@@ -29,6 +30,7 @@ function jobLabel(e: TeamMember): string {
   if (e.roles.includes("customer_manager") || e.roles.includes("marketing")) parts.push("אחראי הזמנות");
   if (e.work_types.includes("stall_seller")) parts.push("מוכר");
   if (e.work_types.includes("supply_runner")) parts.push("נהג");
+  if (e.work_types.includes("folder")) parts.push("מקפל");
   if (e.work_types.includes("courier")) parts.push("שליח");
   return parts.join(", ") || "עובד";
 }
@@ -177,7 +179,11 @@ function NewEmployee({ onBack, onSaved }: { onBack: () => void; onSaved: () => v
                 setJobs((s) => {
                   const n = new Set(s);
                   if (n.has(j.key)) n.delete(j.key);
-                  else n.add(j.key);
+                  else {
+                    n.add(j.key);
+                    // A driver is also the folder by default (owner, 2026-12-19).
+                    if (j.key === "supply_runner") n.add("folder");
+                  }
                   return n;
                 })
               }

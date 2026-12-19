@@ -29,11 +29,12 @@ import {
 } from "./common";
 import { BudgetPanel } from "./BudgetPanel";
 
-const TYPE_ICON: Record<ShiftType, typeof Store> = { stall: Store, courier: Bike, supply: Truck };
+const TYPE_ICON: Record<ShiftType, typeof Store> = { stall: Store, courier: Bike, supply: Truck, fold: Truck };
 const TYPE_STYLE: Record<ShiftType, string> = {
   stall: "border-s-primary",
   courier: "border-s-amber-500",
   supply: "border-s-sky-500",
+  fold: "border-s-sky-300",
 };
 
 type Draft = Omit<Shift, "id"> & { id?: string };

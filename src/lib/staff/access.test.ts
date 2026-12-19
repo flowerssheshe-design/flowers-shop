@@ -11,9 +11,9 @@ describe("staff menu topics", () => {
     for (const s of SECTIONS) expect(GROUP_ORDER).toContain(s.group);
   });
 
-  it("owners see every topic and land on this week", () => {
+  it("owners see every topic but bouquets (a tab of its own) and land on this week", () => {
     const owner: StaffIdentity = { role: "owner", work_types: [] };
-    expect(topicsOf(owner)).toEqual(GROUP_ORDER);
+    expect(topicsOf(owner)).toEqual(GROUP_ORDER.filter((g) => g !== "products"));
     expect(homeHref(owner)).toBe("/staff");
   });
 
@@ -25,7 +25,7 @@ describe("staff menu topics", () => {
 
   it("a stall seller sees only selling and their own area, and lands on the stall", () => {
     const seller: StaffIdentity = { role: "worker", work_types: ["stall_seller"] };
-    expect(allowedSections(seller).map((s) => s.key)).toEqual(["stall", "me"]);
+    expect(allowedSections(seller).map((s) => s.key)).toEqual(["stall", "me", "guide"]);
     expect(homeHref(seller)).toBe("/staff/stall");
   });
 
@@ -81,11 +81,12 @@ describe("menu vs. access", () => {
     expect(menuSections(seller).map((s) => s.key)).toEqual(["stall"]);
   });
 
-  it("the shift manager staffs Friday from stalls; the weekly grid is owners-only in the menu", () => {
+  it("the shift manager staffs Friday from stalls; the weekly grid is in no menu", () => {
     const ops: StaffIdentity = { role: "ops_manager", work_types: [] };
     expect(allowedSections(ops).map((s) => s.key)).toContain("schedule"); // API access stays
     expect(menuSections(ops).map((s) => s.key)).not.toContain("schedule");
-    expect(menuSections({ role: "owner", work_types: [] }).map((s) => s.key)).toContain("schedule");
+    // Off the owner's "עוד" too (owner, 2026-12-20), with orders, the supplier order and bouquets.
+    for (const k of ["schedule", "orders", "supplier", "products"]) expect(menuSections({ role: "owner", work_types: [] }).map((s) => s.key)).not.toContain(k);
     // Stall management is a tab of "דוכנים", pay a tab of "כסף", stock left to the ops manager (owner, 2026-12-10).
     for (const k of ["stalls", "payroll", "inventory"]) expect(menuSections({ role: "owner", work_types: [] }).map((s) => s.key)).not.toContain(k);
   });

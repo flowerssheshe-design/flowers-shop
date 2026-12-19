@@ -19,7 +19,7 @@ import { scheduleDone, splitDone, type SplitStatusInput } from "@/lib/staff/ops/
 export type PayPerson = { id: string; full_name: string; assigned: boolean; amount: number };
 export type PayData = { week: string; budget: number | null; allocated: number; closed: boolean; people: PayPerson[] };
 
-const HOURS = { stall: { start: "09:00", end: "14:00" }, supply: { start: "07:00", end: "09:00" } };
+const HOURS = { stall: { start: "09:00", end: "14:00" }, supply: { start: "07:00", end: "09:00" }, fold: { start: "14:00", end: "16:00" } };
 
 export function useJson<R>(url: string) {
   // Starts from the data the page sent along, if any (no fetch at first).
@@ -58,10 +58,13 @@ export function fridayTeam(d: ScheduleData) {
       return { stall: s, shifts: sh, people: sh.map((x) => ({ id: x.employee_id, name: name.get(x.employee_id) ?? "" })) };
     });
   const supply = shifts.filter((x) => x.shift_type === "supply");
+  const fold = shifts.filter((x) => x.shift_type === "fold");
   return {
     day,
     stalls,
     driver: supply[0] ? { id: supply[0].employee_id, name: name.get(supply[0].employee_id) ?? "", shifts: supply } : null,
+    /** End of Friday: takes the sellers and equipment back (no one set = the driver does it). */
+    folder: fold[0] ? { id: fold[0].employee_id, name: name.get(fold[0].employee_id) ?? "", shifts: fold } : null,
     courier: d.courierId ? { id: d.courierId, name: name.get(d.courierId) ?? "" } : null,
   };
 }
@@ -119,7 +122,12 @@ export function OpsWeek() {
     if (s.people.length === 0) lines.push({ label: s.stall.name, amount: "חסר מוכר", warn: true });
     for (const p of s.people) lines.push({ label: `${p.name} · ${s.stall.name}`, amount: ils(amountOf.get(p.id) ?? 0) });
   }
-  if (team.driver) lines.push({ label: `${team.driver.name} · נהג`, amount: "קבוע" });
+  const folder = team.folder ?? team.driver;
+  if (team.driver && folder?.id === team.driver.id) lines.push({ label: `${team.driver.name} · איסוף ופירוק`, amount: "קבוע" });
+  else {
+    if (team.driver) lines.push({ label: `${team.driver.name} · איסוף מהספק`, amount: "קבוע" });
+    if (folder) lines.push({ label: `${folder.name} · פירוק דוכנים`, amount: "קבוע" });
+  }
   if (team.courier) lines.push({ label: `${team.courier.name} · שליח`, amount: ils(amountOf.get(team.courier.id) ?? 0) });
   const scheduleIsDone = scheduleDone(team);
   const budget = pay.data?.budget ?? null;
@@ -168,7 +176,7 @@ export function fmtDay(iso: string) {
   return `${Number(d)}.${Number(m)}`;
 }
 
-type Slot = { key: string; label: string; kind: "stall" | "supply" | "courier"; stallId: string | null; current: string | null; shifts: Shift[] };
+type Slot = { key: string; label: string; kind: "stall" | "supply" | "fold" | "courier"; stallId: string | null; current: string | null; shifts: Shift[] };
 
 /** "שיבוץ לשישי": a person and pay per slot, inside the owner's budget. The driver's pay is set by the owner ("קבוע"). */
 /**
@@ -201,6 +209,9 @@ export function FridaySchedule({ footer }: { footer?: React.ReactNode }) {
   );
 }
 
+/** Driver and folder have the owner's fixed rate, not an amount from the budget. */
+const fixedPay = (kind: Slot["kind"]) => kind === "supply" || kind === "fold";
+
 function ScheduleTask({
   data,
   pay,
@@ -225,13 +236,17 @@ function ScheduleTask({
       current: s.people[0]?.id ?? null,
       shifts: s.shifts,
     })),
-    { key: "supply", label: "נהג", kind: "supply", stallId: null, current: team.driver?.id ?? null, shifts: team.driver?.shifts ?? [] },
+    { key: "supply", label: "איסוף מהספק", kind: "supply", stallId: null, current: team.driver?.id ?? null, shifts: team.driver?.shifts ?? [] },
+    { key: "fold", label: "פירוק דוכנים", kind: "fold", stallId: null, current: team.folder?.id ?? null, shifts: team.folder?.shifts ?? [] },
     { key: "courier", label: "שליח", kind: "courier", stallId: null, current: team.courier?.id ?? null, shifts: [] },
   ];
-  const [who, setWho] = React.useState<Record<string, string>>(() => Object.fromEntries(slots.map((s) => [s.key, s.current ?? ""])));
+  // No folder set yet: the driver folds too (shown, and saved with the schedule).
+  const [who, setWho] = React.useState<Record<string, string>>(() =>
+    Object.fromEntries(slots.map((s) => [s.key, s.current ?? (s.kind === "fold" ? team.driver?.id ?? "" : "")])),
+  );
   const amountOf = new Map((pay?.people ?? []).map((p) => [p.id, p.amount]));
   const [amounts, setAmounts] = React.useState<Record<string, string>>(() =>
-    Object.fromEntries(slots.filter((s) => s.current && s.kind !== "supply").map((s) => [s.key, String(amountOf.get(s.current!) ?? "")])),
+    Object.fromEntries(slots.filter((s) => s.current && !fixedPay(s.kind)).map((s) => [s.key, String(amountOf.get(s.current!) ?? "")])),
   );
   const [saving, setSaving] = React.useState(false);
   // Which stalls take website pickups / send out deliveries this week (decision 13; stays as last week until changed).
@@ -247,6 +262,8 @@ function ScheduleTask({
         ? e.work_types.includes("stall_seller") || e.roles.includes("ops_manager")
         : kind === "supply"
           ? e.work_types.includes("supply_runner")
+          : kind === "fold"
+            ? e.work_types.includes("folder") || e.work_types.includes("supply_runner")
           : e.work_types.includes("courier"),
     );
   const picked = new Set(Object.values(who).filter(Boolean));
@@ -254,7 +271,7 @@ function ScheduleTask({
   const budget = pay?.budget ?? null;
   // Pay outside this screen (people with money but no slot here) still counts.
   const elsewhere = (pay?.people ?? []).filter((p) => !picked.has(p.id)).reduce((a, p) => a + p.amount, 0);
-  const total = elsewhere + slots.filter((s) => s.kind !== "supply" && who[s.key]).reduce((a, s) => a + (Number(amounts[s.key]) || 0), 0);
+  const total = elsewhere + slots.filter((s) => !fixedPay(s.kind) && who[s.key]).reduce((a, s) => a + (Number(amounts[s.key]) || 0), 0);
 
   async function save() {
     setSaving(true);
@@ -269,36 +286,53 @@ function ScheduleTask({
         if (now.delivery !== was.delivery) body.is_delivery_point = now.delivery;
         if (Object.keys(body).length) extra.push(opsFetch(`/api/staff/stalls/${st.id}`, { method: "PATCH", body }));
       }
+      async function saveSlot(s: Slot) {
+      const next = who[s.key] || null;
+      if (next === s.current) return;
+      if (s.kind === "courier") {
+        await opsFetch("/api/staff/schedule/courier", { method: "PUT", body: { week: data.weekStart, employee_id: next } });
+        return;
+      }
+      const hours = s.shifts[0] ? { start: s.shifts[0].start_time.slice(0, 5), end: s.shifts[0].end_time.slice(0, 5) } : HOURS[s.kind];
+      await Promise.all(s.shifts.map((sh) => opsFetch(`/api/staff/schedule/${sh.id}`, { method: "DELETE" })));
+      if (next) {
+        await opsFetch("/api/staff/schedule", {
+          method: "POST",
+          body: { work_date: team.day, start_time: hours.start, end_time: hours.end, shift_type: s.kind, stall_id: s.stallId, employee_id: next },
+        });
+      }
+      }
+      let foldFailed = false;
       await Promise.all([
         ...extra,
         ...slots.map(async (s) => {
-          const next = who[s.key] || null;
-          if (next === s.current) return;
-          if (s.kind === "courier") {
-            await opsFetch("/api/staff/schedule/courier", { method: "PUT", body: { week: data.weekStart, employee_id: next } });
+          if (s.kind === "fold") {
+            // Folding needs migration 062: without it the rest still saves.
+            try {
+              await saveSlot(s);
+            } catch {
+              foldFailed = true;
+            }
             return;
           }
-          const hours = s.shifts[0] ? { start: s.shifts[0].start_time.slice(0, 5), end: s.shifts[0].end_time.slice(0, 5) } : HOURS[s.kind];
-          await Promise.all(s.shifts.map((sh) => opsFetch(`/api/staff/schedule/${sh.id}`, { method: "DELETE" })));
-          if (next) {
-            await opsFetch("/api/staff/schedule", {
-              method: "POST",
-              body: { work_date: team.day, start_time: hours.start, end_time: hours.end, shift_type: s.kind, stall_id: s.stallId, employee_id: next },
-            });
-          }
+          await saveSlot(s);
         }),
       ]);
       // Pay: re-read who can get money now, keep everyone else's amount.
       const fresh = await opsFetch<PayData>(`/api/staff/schedule/pay?week=${data.weekStart}`);
       if (fresh.budget !== null) {
         const mine = new Map<string, number>();
-        for (const s of slots) if (s.kind !== "supply" && who[s.key]) mine.set(who[s.key], (mine.get(who[s.key]) ?? 0) + (Number(amounts[s.key]) || 0));
+        for (const s of slots) if (!fixedPay(s.kind) && who[s.key]) mine.set(who[s.key], (mine.get(who[s.key]) ?? 0) + (Number(amounts[s.key]) || 0));
         await opsFetch("/api/staff/schedule/pay", {
           method: "POST",
           body: { week: data.weekStart, allocations: fresh.people.map((p) => ({ employee_id: p.id, amount: mine.has(p.id) ? mine.get(p.id)! : p.amount })) },
         });
       }
-      toast({ title: "השיבוץ נשמר", variant: "success" });
+      toast(
+        foldFailed
+          ? { title: "השיבוץ נשמר, בלי פירוק הדוכנים: צריך להריץ את מיגרציה 062", variant: "error" }
+          : { title: "השיבוץ נשמר", variant: "success" },
+      );
       (onSaved ?? onBack)?.();
     } catch (e) {
       toast({ title: e instanceof Error ? e.message : T.saveError, variant: "error" });
@@ -326,7 +360,11 @@ function ScheduleTask({
                   <div>{s.label}</div>
                   <select
                     value={who[s.key]}
-                    onChange={(e) => setWho((w) => ({ ...w, [s.key]: e.target.value }))}
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      // By default the driver also folds: the folder follows the driver unless set apart.
+                      setWho((w) => (s.kind === "supply" && (!w.fold || w.fold === w.supply) ? { ...w, supply: v, fold: v } : { ...w, [s.key]: v }));
+                    }}
                     aria-label={`מי ב${s.label}`}
                     className={`-ms-1 max-w-[11rem] bg-transparent text-sm ${who[s.key] ? "text-muted-foreground" : "text-[#7A3A2A]"}`}
                   >
@@ -356,7 +394,7 @@ function ScheduleTask({
                     </div>
                   )}
                 </div>
-                {s.kind === "supply" ? (
+                {fixedPay(s.kind) ? (
                   <Muted>קבוע</Muted>
                 ) : who[s.key] ? (
                   <span className="flex items-center gap-1 font-medium">

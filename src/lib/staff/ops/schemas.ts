@@ -5,7 +5,7 @@ import { z } from "zod";
 const roleEnum = z.enum(["owner", "ops_manager", "customer_manager", "worker"], {
   errorMap: () => ({ message: "בחרו תפקיד" }),
 });
-const workTypeEnum = z.enum(["stall_seller", "courier", "supply_runner"]);
+const workTypeEnum = z.enum(["stall_seller", "courier", "supply_runner", "folder"]);
 // Responsibilities, separate from work types. An empty list = a regular worker.
 const responsibilities = z.array(z.enum(["owner", "ops_manager", "customer_manager"])).max(3);
 // Pay is set on the pay page (/staff/payroll), never when creating or editing
@@ -89,7 +89,7 @@ export const ShiftSchema = z
     work_date: isoDate,
     start_time: time,
     end_time: time,
-    shift_type: z.enum(["stall", "courier", "supply"], { errorMap: () => ({ message: "בחרו סוג משמרת" }) }),
+    shift_type: z.enum(["stall", "courier", "supply", "fold"], { errorMap: () => ({ message: "בחרו סוג משמרת" }) }),
     stall_id: z.string().uuid().nullable().optional(),
     employee_id: z.string().uuid({ message: "בחרו עובד" }),
     notes: z.string().trim().max(300).nullable().optional(),

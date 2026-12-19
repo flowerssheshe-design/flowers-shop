@@ -26,6 +26,7 @@ import {
 } from "@/lib/staff/owner/data";
 import { notConfigured, serverError } from "@/lib/staff/owner/api";
 import { loadPayrollEmployees } from "./shared";
+import { closePastWeeksQuietly } from "@/lib/staff/owner/week-close-store";
 import { buildPaymentsView, exclusionKey, type PaymentRow } from "@/lib/staff/owner/payments";
 
 export const runtime = "nodejs";
@@ -48,7 +49,8 @@ export async function GET() {
     const admin = createAdminClient();
     const settings = await getServerSettings();
     const week = currentBusinessWeek(settings, now);
-    await carryBudgetForward(admin, week.weekStart);
+    // A week that just ended gets its pay saved first, so it can be paid.
+    await Promise.all([closePastWeeksQuietly(now, "staff/payroll"), carryBudgetForward(admin, week.weekStart)]);
     // payee_name comes with migration 052; without it the rows are read as before.
     const loadEntryRows = async () => {
       const run = (cols: string) =>
@@ -110,6 +112,8 @@ export async function GET() {
                 pay_rate: rate?.pay_rate ?? null,
                 responsibility_pay: rate?.responsibility_pay ?? null,
                 order_pay: rate?.order_pay ?? null,
+                fold_pay_type: rate?.fold_pay_type ?? null,
+                fold_pay_rate: rate?.fold_pay_rate ?? null,
                 since: rate?.effective_week ?? null,
               }
             : {
@@ -117,6 +121,8 @@ export async function GET() {
                 pay_rate: n(p.pay_rate),
                 responsibility_pay: n(p.responsibility_pay),
                 order_pay: n(p.order_pay),
+                fold_pay_type: p.fold_pay_type === "hourly" ? ("hourly" as const) : p.fold_pay_type === "per_shift" ? ("per_shift" as const) : null,
+                fold_pay_rate: n(p.fold_pay_rate),
                 since: null,
               },
           history: [...history].reverse(),
