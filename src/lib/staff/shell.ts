@@ -16,8 +16,10 @@ export type StaffTab = {
 
 const MAX_TABS = 4;
 
+const STALL_TAB: StaffTab = { key: "stall", label: "דוכן", href: "/staff/stall", match: ["/staff/stall"] };
+
 const WORK_TABS: { type: string; tab: StaffTab }[] = [
-  { type: "stall_seller", tab: { key: "stall", label: "דוכן", href: "/staff/stall", match: ["/staff/stall"] } },
+  { type: "stall_seller", tab: STALL_TAB },
   { type: "supply_runner", tab: { key: "supply", label: "נהג", href: "/staff/supply", match: ["/staff/supply"] } },
   // The folder works on the driver's page (its last step); a driver who folds has one tab.
   { type: "folder", tab: { key: "supply", label: "פירוק דוכנים", href: "/staff/supply", match: ["/staff/supply"] } },
@@ -29,8 +31,17 @@ const ORDERS_TAB: StaffTab = { key: "orders", label: "הזמנות", href: "/sta
 /**
  * The tabs of the main role first, then one tab per extra job, at most 4.
  * One tab means a single screen: the shell then shows no tab bar.
+ * `atStall`: scheduled at a stall this week. An owner or ops manager then gets
+ * "דוכן" first, on top of their own tabs, and only then (owner, 2026-12-25).
  */
-export function tabsFor(who: StaffIdentity): StaffTab[] {
+export function tabsFor(who: StaffIdentity, atStall = false): StaffTab[] {
+  const manager = hasRole(who, "owner") || hasRole(who, "ops_manager");
+  if (!manager) return roleTabs(who);
+  const own = roleTabs({ ...who, work_types: who.work_types.filter((w) => w !== "stall_seller") });
+  return atStall ? [STALL_TAB, ...own] : own;
+}
+
+function roleTabs(who: StaffIdentity): StaffTab[] {
   const tabs: StaffTab[] = [];
   const owner = hasRole(who, "owner");
   const ops = hasRole(who, "ops_manager");

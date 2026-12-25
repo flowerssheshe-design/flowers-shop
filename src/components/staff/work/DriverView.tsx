@@ -1,9 +1,11 @@
 "use client";
 
-// The driver on Friday (demo board "נהג"): three steps in order.
-// 1. What arrived from the supplier against what was ordered, "סיימתי לבדוק".
-// 2. Unloading at the stalls in any order: a card per stall, "הורדתי".
-// 3. End of the day: collect the equipment and the seller, "אספתי".
+// The driver on Friday (demo board "נהג"). Two jobs, each on its own:
+// "איסוף מהספק": 1. what arrived against what was ordered, "סיימתי לבדוק";
+//                2. unloading at the stalls in any order, "הורדתי".
+// "פירוק דוכנים": the end of the day, collecting the sellers and equipment, "אספתי".
+// Who does both switches between them at the top at any time (owner, 2026-12-25:
+// folding was step 3 and stayed hidden until every "הורדתי" was pressed).
 
 import { useEffect, useMemo, useState } from "react";
 import { Navigation, Phone } from "lucide-react";
@@ -35,7 +37,8 @@ export type DriverData = {
   jobs?: { drive: boolean; fold: boolean };
 };
 
-type Step = 1 | 2 | 3;
+type Step = 1 | 2;
+type Job = "drive" | "fold";
 const CHECKED_KEY = (friday: string) => `staff.driver.checked.${friday}`;
 
 export function DriverView({ data, reload }: { data: DriverData; reload: () => void }) {
@@ -54,11 +57,13 @@ export function DriverView({ data, reload }: { data: DriverData; reload: () => v
   const drops = data.drops ?? {};
   const allDropped = data.stalls.length > 0 && data.stalls.every((s) => drops[s.id]);
   const jobs = data.jobs ?? { drive: true, fold: true };
-  // A driver whose folding someone else does stops at step 2 (owner, 2026-12-19).
-  const last: Step = jobs.fold ? 3 : 2;
-  const auto: Step = !checked ? 1 : !allDropped || last === 2 ? 2 : 3;
+  const both = jobs.drive && jobs.fold;
+  const auto: Step = checked ? 2 : 1;
   const [picked, setPicked] = useState<Step | null>(null);
   const step = picked ?? auto;
+  // Opens on the job of the moment: bringing until everything is dropped, then folding.
+  const [pickedJob, setPickedJob] = useState<Job | null>(null);
+  const job: Job = !jobs.drive ? "fold" : !jobs.fold ? "drive" : pickedJob ?? (checked && allDropped ? "fold" : "drive");
   const [busy, setBusy] = useState<string | null>(null);
 
   async function run(id: string, fn: () => Promise<unknown>, done?: string) {
@@ -75,12 +80,11 @@ export function DriverView({ data, reload }: { data: DriverData; reload: () => v
   }
 
   const droppedCount = data.stalls.filter((s) => drops[s.id]).length;
-  const titles: Record<Step, string> = { 1: "מה הגיע מהספק", 2: "פיזור לדוכנים", 3: "החזרה" };
+  const titles: Record<Step, string> = { 1: "מה הגיע מהספק", 2: "פיזור לדוכנים" };
   const collectedCount = data.stalls.filter((s) => data.marks?.collected?.[s.id]).length;
   const subs: Record<Step, string> = {
-    1: `שלב 1 מתוך ${last} · בודקים מה הגיע`,
-    2: `שלב 2 מתוך ${last} · הורדת ב-${droppedCount} מתוך ${data.stalls.length} דוכנים`,
-    3: `שלב 3 מתוך 3 · נאספו ${collectedCount} מתוך ${data.stalls.length} דוכנים`,
+    1: "שלב 1 מתוך 2 · בודקים מה הגיע",
+    2: `שלב 2 מתוך 2 · הורדת ב-${droppedCount} מתוך ${data.stalls.length} דוכנים`,
   };
 
   /** "להתחיל מחדש": every drop and pickup is cancelled, and step 1 opens again. */
@@ -106,16 +110,20 @@ export function DriverView({ data, reload }: { data: DriverData; reload: () => v
         }
         setLocalChecked(false);
         setPicked(null);
+        setPickedJob(null);
       },
       "התחלנו מחדש",
     );
   }
 
-  // Folding only: the end-of-day round, nothing else.
-  if (!jobs.drive) {
+  const switcher = both ? <JobSwitch job={job} onChange={setPickedJob} /> : null;
+
+  // The end-of-day round, nothing else.
+  if (job === "fold") {
     return (
       <>
         <StaffPageHeader title="פירוק דוכנים" sub={`נאספו ${collectedCount} מתוך ${data.stalls.length} דוכנים`} refresh />
+        {switcher}
         {jobs.fold ? <Collect data={data} busy={busy} run={run} /> : <Quiet>השבוע לא שובצת לפירוק דוכנים</Quiet>}
       </>
     );
@@ -129,17 +137,14 @@ export function DriverView({ data, reload }: { data: DriverData; reload: () => v
         refresh
         onBack={step > 1 ? () => setPicked((step - 1) as Step) : undefined}
         actions={
-          step < 3 && step < auto ? (
+          step < auto ? (
             <Btn tone="outline" small onClick={() => setPicked(null)}>
               לשלב הנוכחי
-            </Btn>
-          ) : step < last && (step === 2 ? allDropped : checked) ? (
-            <Btn tone="outline" small onClick={() => setPicked((step + 1) as Step)}>
-              לשלב הבא
             </Btn>
           ) : undefined
         }
       />
+      {switcher}
       {step === 1 && (
         <Arrivals
           data={data}
@@ -171,8 +176,7 @@ export function DriverView({ data, reload }: { data: DriverData; reload: () => v
         />
       )}
       {step === 2 && <Drops data={data} busy={busy} run={run} />}
-      {step === 2 && last === 2 && allDropped && <Muted className="mt-2">סיימת. בסוף היום המקפל אוסף את המוכרים ואת הציוד.</Muted>}
-      {step === 3 && <Collect data={data} busy={busy} run={run} />}
+      {step === 2 && !jobs.fold && allDropped && <Muted className="mt-2">סיימת. בסוף היום המקפל אוסף את המוכרים ואת הציוד.</Muted>}
       <div className="mt-4 flex items-center justify-between gap-3 text-sm">
         {step > 1 ? (
           <button type="button" className="min-h-11 underline underline-offset-2" onClick={() => setPicked((step - 1) as Step)}>
@@ -188,6 +192,33 @@ export function DriverView({ data, reload }: { data: DriverData; reload: () => v
         )}
       </div>
     </>
+  );
+}
+
+/** "איסוף מהספק | פירוק דוכנים", for whoever does both; looks like the pages' tabs. */
+function JobSwitch({ job, onChange }: { job: Job; onChange: (j: Job) => void }) {
+  return (
+    <div className="mb-3 flex w-fit items-center gap-1 rounded-full bg-black/5 p-1 text-sm" role="group" aria-label="איזו עבודה">
+      {(
+        [
+          ["drive", "איסוף מהספק"],
+          ["fold", "פירוק דוכנים"],
+        ] as const
+      ).map(([key, label]) => (
+        <button
+          key={key}
+          type="button"
+          aria-pressed={job === key}
+          onClick={() => onChange(key)}
+          className={cn(
+            "inline-flex min-h-11 items-center rounded-full px-4 transition",
+            job === key ? "bg-white font-medium shadow-sm" : "text-muted-foreground active:opacity-70",
+          )}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
   );
 }
 

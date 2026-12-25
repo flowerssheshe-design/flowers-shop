@@ -11,9 +11,9 @@ describe("staff menu topics", () => {
     for (const s of SECTIONS) expect(GROUP_ORDER).toContain(s.group);
   });
 
-  it("owners see every topic but bouquets (a tab of its own) and land on this week", () => {
+  it("owners see every topic but bouquets and stalls (not under עוד) and land on this week", () => {
     const owner: StaffIdentity = { role: "owner", work_types: [] };
-    expect(topicsOf(owner)).toEqual(GROUP_ORDER.filter((g) => g !== "products"));
+    expect(topicsOf(owner)).toEqual(GROUP_ORDER.filter((g) => g !== "products" && g !== "stall"));
     expect(homeHref(owner)).toBe("/staff");
   });
 

@@ -21,14 +21,22 @@ describe("tabsFor", () => {
   });
 
   it("extra jobs add a tab each, at most 4", () => {
-    expect(labels({ role: "ops_manager", roles: ["ops_manager"], work_types: ["stall_seller"] })).toEqual([
-      "השבוע",
-      "שישי בשטח",
-      "צוות",
-      "דוכן",
-    ]);
     expect(tabsFor({ role: "ops_manager", roles: ["ops_manager", "customer_manager"], work_types: ["courier"] })).toHaveLength(4);
     expect(labels({ role: "customer_manager", roles: ["customer_manager"], work_types: ["courier"] })).toEqual(["הזמנות", "משלוחים"]);
+  });
+
+  it("a manager scheduled at a stall gets it first and loses no tab; otherwise no stall tab", () => {
+    const both: StaffIdentity = { role: "ops_manager", roles: ["ops_manager", "customer_manager"], work_types: ["stall_seller"] };
+    expect(tabsFor(both, true).map((t) => t.label)).toEqual(["דוכן", "השבוע", "שישי בשטח", "צוות", "הזמנות"]);
+    expect(labels(both)).toEqual(["השבוע", "שישי בשטח", "צוות", "הזמנות"]);
+    const owner: StaffIdentity = { role: "owner", roles: ["owner"], work_types: [] };
+    expect(tabsFor(owner, true).map((t) => t.label)).toEqual(["דוכן", "עכשיו", "כסף", "זרים", "צוות", "עוד"]);
+    expect(activeTab(tabsFor(owner, true), "/staff/stall")?.key).toBe("stall");
+    expect(activeTab(tabsFor(owner, true), "/staff/stalls")?.key).toBe("now");
+  });
+
+  it("a seller's own stall tab does not depend on the schedule", () => {
+    expect(labels({ role: "worker", work_types: ["stall_seller", "courier"] })).toEqual(["דוכן", "משלוחים"]);
   });
 });
 

@@ -136,7 +136,7 @@ export const SECTIONS: Section[] = [
   { key: "summary", href: "/staff/summary", label: "סיכום שבוע", group: "overview", icon: "Newspaper", allow: isOwner },
   { key: "tasks", href: "/staff/tasks", label: "משימות", group: "overview", icon: "ListChecks", allow: isOwnerOrOps },
 
-  { key: "stall", href: "/staff/stall", label: "מכירה בדוכן", group: "stall", icon: "ShoppingBasket", allow: hasWork("stall_seller") },
+  { key: "stall", href: "/staff/stall", label: "מכירה בדוכן", group: "stall", icon: "ShoppingBasket", allow: hasWork("stall_seller"), inMenu: (w) => !isOwner(w) },
   // Friday's closing API (donated, gaps, transfers): the ops manager does it inside "שישי בשטח".
   // No page of its own since the stalls lead role was removed (owner's decision 2026-12-09).
   { key: "closing", href: "/staff/stalls", label: "סגירת שישי", group: "stall", icon: "ClipboardCheck", allow: isOwnerOrOps, inMenu: () => false },

@@ -67,8 +67,7 @@ async function readManagers(): Promise<CallCandidate[] | null> {
   }
 }
 
-/** Who the call button at the top of the staff app rings for this person. */
-export async function loadCallTargets(me: StaffIdentity & { id: string }): Promise<CallTarget[]> {
+async function loadKnown(): Promise<Known | null> {
   const now = Date.now();
   if (process.env.NODE_ENV === "test" || !memo || now - memo.at > TTL_MS) {
     const entry = { at: now, value: readKnown() };
@@ -77,8 +76,18 @@ export async function loadCallTargets(me: StaffIdentity & { id: string }): Promi
       if (!v && memo === entry) memo = null;
     });
   }
-  const known = await memo.value;
+  return memo.value;
+}
+
+/** Who the call button at the top of the staff app rings for this person. */
+export async function loadCallTargets(me: StaffIdentity & { id: string }): Promise<CallTarget[]> {
+  const known = await loadKnown();
   return known ? callTargetsFor(me, known.people, known.crew) : [];
+}
+
+/** Is this person scheduled at a stall this Friday? (A manager then gets the "דוכן" tab.) */
+export async function isAtStall(id: string): Promise<boolean> {
+  return (await loadKnown())?.crew.sellers.includes(id) ?? false;
 }
 
 /** Call after changing the team, so a new phone or manager shows at once. */
