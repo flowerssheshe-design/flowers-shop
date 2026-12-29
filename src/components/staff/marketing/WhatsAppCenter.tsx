@@ -16,6 +16,9 @@ import { AUTOMATION_LABELS, ML, SEGMENT_LABELS, SEGMENT_NEEDS_WEEKS } from "@/li
 import { SEGMENT_KINDS, type SegmentKind } from "@/lib/staff/marketing/segments";
 import { PLACEHOLDERS, renderTemplate } from "@/lib/staff/marketing/templates";
 import type { AutomationKind } from "@/lib/staff/marketing/automations";
+import { wrapAdText } from "@/lib/staff/marketing/consent";
+import { formatPhone } from "@/lib/shop";
+import { useSystemSettings } from "@/lib/useSystemSettings";
 import { WhatsAppInbox } from "./WhatsAppInbox";
 import { Card, EmptyState, ErrorState, Loading, Notice, api, fieldClass, formatDateTime } from "./ui";
 
@@ -156,7 +159,7 @@ function Templates({ templates, onChange }: { templates: Template[]; onChange: (
                   <Button variant="outline" className="min-h-11" onClick={() => setEditing(t)}>
                     <Pencil className="h-4 w-4" aria-hidden="true" /> {T.edit}
                   </Button>
-                  <Button variant="ghost" className="min-h-11 text-red-700" onClick={() => setDeleting(t)}>
+                  <Button variant="ghost" className="min-h-11 text-attention-ink" onClick={() => setDeleting(t)}>
                     <Trash2 className="h-4 w-4" aria-hidden="true" /> {T.delete}
                   </Button>
                 </div>
@@ -301,7 +304,7 @@ function TemplateDialog({
             </div>
           )}
           {error && (
-            <p role="alert" className="text-sm text-red-700">
+            <p role="alert" className="text-sm text-attention-ink">
               {error}
             </p>
           )}
@@ -331,6 +334,7 @@ function Broadcast({
   goToTemplates: () => void;
 }) {
   const { toast } = useToast();
+  const settings = useSystemSettings();
   const [kind, setKind] = useState<SegmentKind>("all");
   const [weeks, setWeeks] = useState(4);
   const [templateId, setTemplateId] = useState<string>(templates[0]?.id ?? "");
@@ -434,10 +438,21 @@ function Broadcast({
           ))}
         </select>
         {template && (
-          <p className="mt-2 whitespace-pre-wrap rounded-lg bg-[#dcf8c6] p-3 text-sm">{renderTemplate(template.body, SAMPLE)}</p>
+          <>
+            <p className="mt-2 whitespace-pre-wrap break-words rounded-lg bg-[#dcf8c6] p-3 text-sm">
+              {template.meta_template_name
+                ? renderTemplate(template.body, SAMPLE)
+                : wrapAdText(renderTemplate(template.body, SAMPLE), {
+                    address: settings.pickup_address ?? "",
+                    phone: formatPhone(settings.business_phone),
+                    site: window.location.origin,
+                  })}
+            </p>
+            <p className="text-xs text-muted-foreground">{template.meta_template_name ? ML.adFormatMeta : ML.adFormat}</p>
+          </>
         )}
         {template && !template.meta_template_name && (
-          <p className="text-xs text-amber-800">
+          <p className="text-xs text-warning-ink">
             זו תבנית בלי אישור Meta: היא תגיע רק ללקוחות שכתבו לעסק ב-24 השעות האחרונות.
           </p>
         )}
@@ -445,7 +460,7 @@ function Broadcast({
 
       <div className="rounded-lg bg-muted p-3 text-sm" aria-live="polite">
         {previewError ? (
-          <span className="text-red-700">{previewError}</span>
+          <span className="text-attention-ink">{previewError}</span>
         ) : !preview ? (
           T.loading
         ) : (
@@ -453,9 +468,10 @@ function Broadcast({
             <span className="text-lg font-bold tabular-nums">{preview.count}</span> לקוחות יקבלו את ההודעה
             {preview.segmentTotal > preview.count && (
               <span className="block text-xs text-muted-foreground">
-                (מתוך {preview.segmentTotal} בקבוצה. השאר בלי טלפון או ביקשו לא לקבל הודעות)
+                (מתוך {preview.segmentTotal} בקבוצה. השאר בלי טלפון או לא אישרו פרסומות)
               </span>
             )}
+            <span className="mt-1 block text-xs text-muted-foreground">{ML.whoGetsAds}</span>
           </>
         )}
       </div>
@@ -681,6 +697,7 @@ function AutomationCard({
         נשלחו ב-30 הימים האחרונים: {sent}
         {!configured && " · וואטסאפ עוד לא מחובר, לכן שום הודעה לא תצא."}
       </p>
+      {state.kind !== "order_thanks" && <p className="text-xs text-muted-foreground">{ML.adFormatMeta}</p>}
 
       <div className="flex justify-end">
         <Button className="min-h-11" disabled={!dirty || saving || (state.is_enabled && !state.template_id)} onClick={save}>

@@ -1,253 +1,240 @@
 "use client";
 
+// "נתוני שיווק": orders first, then through whom they came, then the visits
+// week by week. A row opens for the rest (owner, 2026-12-28: minimal, nothing missing).
+
+import * as React from "react";
+import Link from "next/link";
+import { Link2, UserRound } from "lucide-react";
 import { useStaffRefresh } from "@/lib/staff/refresh";
-import { useCallback, useEffect, useState } from "react";
-import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
-import type { AnalyticsResult } from "@/lib/staff/marketing/analytics";
-import { Card, EmptyState, ErrorState, Loading, StatCard, api, fieldClass, formatDate } from "./ui";
+import type { AnalyticsResult, SourcePoint } from "@/lib/staff/marketing/analytics";
+import { FoldRow, Head, Lead, PartLine, SOFT_FIELD, Swatch, shekels } from "@/components/staff/owner/payroll/FlowParts";
+import { Segmented } from "@/components/staff/ui/kit";
+import { cn } from "@/lib/utils";
+import { ErrorState, Loading, api } from "./ui";
 
 type Period = "week" | "4weeks" | "custom";
-
 const PERIODS: { key: Period; label: string }[] = [
   { key: "week", label: "השבוע" },
-  { key: "4weeks", label: "4 שבועות אחרונים" },
-  { key: "custom", label: "טווח אחר" },
+  { key: "4weeks", label: "4 שבועות" },
+  { key: "custom", label: "תאריכים" },
 ];
+/** Rows shown before "עוד". */
+const FEW = 6;
 
-function Bar({ value, max, className }: { value: number; max: number; className?: string }) {
-  const pct = max > 0 ? Math.max(2, Math.round((value / max) * 100)) : 0;
+const SURFACE = "rounded-xl bg-card px-3.5";
+const day = (iso: string) => `${Number(iso.slice(8, 10))}.${Number(iso.slice(5, 7))}`;
+const count = (n: number, one: string, many: string) => (n === 1 ? one : `${n} ${many}`);
+const orders = (n: number) => count(n, "הזמנה אחת", "הזמנות");
+const visits = (n: number) => count(n, "כניסה אחת", "כניסות");
+const signups = (n: number) => count(n, "נרשם אחד", "נרשמו");
+const rate = (o: number, v: number) => (v > 0 && o <= v ? `${Math.round((o / v) * 1000) / 10}%` : "—");
+
+export function MarketingAnalytics() {
+  const [period, setPeriod] = React.useState<Period>("4weeks");
+  const [range, setRange] = React.useState({ from: "", to: "" });
+  const [data, setData] = React.useState<AnalyticsResult | null>(null);
+  const [error, setError] = React.useState<string | null>(null);
+  const [loading, setLoading] = React.useState(true);
+  const [open, setOpen] = React.useState<string | null>(null);
+  const [all, setAll] = React.useState(false);
+  const asked = React.useRef(0);
+
+  const { from, to } = range;
+  const ready = period !== "custom" || (from !== "" && to !== "" && from <= to);
+  const load = React.useCallback(async () => {
+    if (!ready) return;
+    const mine = ++asked.current;
+    setLoading(true);
+    setError(null);
+    try {
+      const qs = new URLSearchParams(period === "custom" ? { period, from, to } : { period });
+      const next = await api<AnalyticsResult>(`/api/staff/marketing/analytics?${qs}`);
+      // A slower answer of an earlier choice never replaces the newer one.
+      if (mine === asked.current) setData(next);
+    } catch (e) {
+      if (mine === asked.current) setError((e as Error).message);
+    } finally {
+      if (mine === asked.current) setLoading(false);
+    }
+  }, [ready, period, from, to]);
+
+  React.useEffect(() => void load(), [load]);
+  useStaffRefresh(load);
+
+  const toggle = (key: string) => setOpen((o) => (o === key ? null : key));
+
   return (
-    <div className="h-2 w-full rounded-full bg-muted" aria-hidden="true">
-      <div className={`h-2 rounded-full ${className ?? "bg-primary"}`} style={{ width: `${value > 0 ? pct : 0}%` }} />
+    <div className="space-y-5">
+      <div className="space-y-2">
+        <Segmented value={period} onChange={setPeriod} options={PERIODS} label="תקופה" />
+        {period === "custom" && (
+          <div className="flex items-center gap-2 text-sm text-muted-foreground">
+            <input type="date" aria-label="מתאריך" className={cn(SOFT_FIELD, "flex-1")} value={from} max={to || undefined} onChange={(e) => setRange((r) => ({ ...r, from: e.target.value }))} />
+            עד
+            <input type="date" aria-label="עד תאריך" className={cn(SOFT_FIELD, "flex-1")} value={to} min={from || undefined} onChange={(e) => setRange((r) => ({ ...r, to: e.target.value }))} />
+          </div>
+        )}
+      </div>
+
+      {error ? (
+        <ErrorState message={error} onRetry={load} />
+      ) : !data ? (
+        <Loading />
+      ) : (
+        <div className={cn("space-y-6 transition-opacity", loading && "opacity-60")} aria-busy={loading}>
+          <Lead label={`הזמנות באתר, ${day(data.from)} עד ${day(data.to)}`} value={String(data.totals.orders)}>
+            <p className="text-[15px] tabular-nums">
+              <bdi>{shekels(data.totals.amount)}</bdi>
+              <span className="text-muted-foreground">
+                {" "}
+                · {visits(data.totals.visits)} · {rate(data.totals.orders, data.totals.visits)} הזמינו
+              </span>
+            </p>
+          </Lead>
+
+          <Sources rows={data.sources} open={open} toggle={toggle} all={all} showAll={() => setAll(true)} />
+          {data.weeks.length > 1 && <Weeks data={data} open={open} toggle={toggle} />}
+          <More data={data} open={open} toggle={toggle} />
+        </div>
+      )}
     </div>
   );
 }
 
-export function MarketingAnalytics() {
-  const [period, setPeriod] = useState<Period>("4weeks");
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
-  const [data, setData] = useState<AnalyticsResult | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+type FoldProps = { open: string | null; toggle: (key: string) => void };
 
-  const load = useCallback(async () => {
-    if (period === "custom" && (!from || !to)) return;
-    setLoading(true);
-    setError(null);
-    try {
-      const qs = new URLSearchParams({ period });
-      if (period === "custom") {
-        qs.set("from", from);
-        qs.set("to", to);
-      }
-      setData(await api<AnalyticsResult>(`/api/staff/marketing/analytics?${qs}`));
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setLoading(false);
-    }
-  }, [period, from, to]);
-
-  useEffect(() => {
-    if (period !== "custom") void load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [period]);
-  useStaffRefresh(load);
-
-  const maxWeek = data ? Math.max(1, ...data.weeks.map((w) => w.visits)) : 1;
-  const maxSource = data ? Math.max(1, ...data.sources.map((s) => s.visits)) : 1;
-  const maxProduct = data?.topProducts[0]?.qty ?? 1;
-  const customersTotal = data ? data.customers.new + data.customers.returning : 0;
-
+/** Through whom the orders came: workers and campaign links, the rest at the end. */
+function Sources({ rows, open, toggle, all, showAll }: FoldProps & { rows: SourcePoint[]; all: boolean; showAll: () => void }) {
+  const links = rows.filter((r) => r.linkId);
+  const direct = rows.find((r) => !r.linkId);
+  const shown = all ? links : links.slice(0, FEW);
   return (
-    <div className="space-y-6">
-      <Card>
-        <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="תקופה">
-          {PERIODS.map((p) => (
-            <Button
-              key={p.key}
-              role="radio"
-              aria-checked={period === p.key}
-              variant={period === p.key ? "default" : "outline"}
-              className="min-h-11"
-              onClick={() => setPeriod(p.key)}
-            >
-              {p.label}
-            </Button>
-          ))}
-        </div>
-        {period === "custom" && (
-          <form
-            className="mt-4 grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void load();
-            }}
-          >
-            <div>
-              <Label htmlFor="from">מתאריך</Label>
-              <input id="from" type="date" className={fieldClass} value={from} onChange={(e) => setFrom(e.target.value)} required />
-            </div>
-            <div>
-              <Label htmlFor="to">עד תאריך</Label>
-              <input id="to" type="date" className={fieldClass} value={to} onChange={(e) => setTo(e.target.value)} required />
-            </div>
-            <Button type="submit" className="min-h-11">
-              הצגה
-            </Button>
-          </form>
+    <section className="space-y-1.5">
+      <Head
+        end={
+          <Link href="/staff/marketing/links" className="inline-flex min-h-6 items-center text-primary underline-offset-4 hover:underline">
+            לכל הקישורים
+          </Link>
+        }
+      >
+        דרך מי הגיעו
+      </Head>
+      <div className={SURFACE}>
+        {links.length === 0 && <p className="py-4 text-sm text-muted-foreground">עוד לא נכנסו או הזמינו דרך קישור בתקופה הזו.</p>}
+        {shown.map((s) => (
+          <SourceRow key={s.linkId} s={s} open={open} toggle={toggle} />
+        ))}
+        {links.length > shown.length && (
+          <button type="button" onClick={showAll} className="min-h-11 w-full border-t border-line text-start text-sm text-primary">
+            עוד {links.length - shown.length}
+          </button>
         )}
-      </Card>
+        {direct && <SourceRow s={direct} open={open} toggle={toggle} />}
+      </div>
+    </section>
+  );
+}
 
-      {loading && period !== "custom" && !data ? (
-        <Loading />
-      ) : error ? (
-        <ErrorState message={error} onRetry={load} />
-      ) : !data ? (
-        period === "custom" ? <EmptyState title="בחרו טווח תאריכים ולחצו על הצגה" /> : <Loading />
-      ) : (
-        <div className={loading ? "space-y-6 opacity-60" : "space-y-6"}>
-          <p className="text-sm text-muted-foreground">
-            {formatDate(data.from)} – {formatDate(data.to)}
-          </p>
+function SourceRow({ s, open, toggle }: FoldProps & { s: SourcePoint }) {
+  const key = `s:${s.linkId ?? "direct"}`;
+  const Icon = s.worker ? UserRound : Link2;
+  return (
+    <FoldRow
+      title={
+        <span className={cn("flex items-center gap-2", !s.linkId && "text-muted-foreground")}>
+          {s.linkId && <Icon className="size-4 shrink-0 text-muted-foreground" aria-label={s.worker ? "עובד" : "קישור פרסום"} />}
+          <span className="min-w-0 truncate">{s.name}</span>
+        </span>
+      }
+      end={orders(s.orders)}
+      endSub={visits(s.visits)}
+      open={open === key}
+      onToggle={() => toggle(key)}
+    >
+      <PartLine name="סכום ההזמנות" amount={shekels(s.amount)} />
+      <PartLine name="הזמינו מתוך מי שנכנס" amount={rate(s.orders, s.visits)} />
+      <PartLine name="נרשמו לאתר" amount={String(s.signups)} />
+    </FoldRow>
+  );
+}
 
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <StatCard label="ביקורים באתר" value={data.totals.visits} hint="כניסות שונות (לא כולל צוות)" />
-            <StatCard label="משתמשים חדשים" value={data.totals.newUsers} hint="נרשמו לאתר" />
-            <StatCard label="הזמנות באתר" value={data.totals.orders} hint="לא כולל דוכן ומבוטלות" />
-            <StatCard
-              label="המרה להזמנה"
-              value={data.totals.conversionPct === null ? "—" : `${data.totals.conversionPct}%`}
-              hint="הזמנות מתוך ביקורים"
-            />
-          </div>
-
-          <Card>
-            <h2 className="mb-3 text-lg font-bold">לפי שבוע</h2>
-            {data.weeks.length === 0 ? (
-              <EmptyState title="אין נתונים בטווח הזה" />
-            ) : (
-              <>
-                <ul className="space-y-4 md:hidden">
-                  {data.weeks.map((w) => (
-                    <li key={w.weekStart} className="space-y-1">
-                      <p className="text-sm font-medium">שבוע מ-{formatDate(w.weekStart)}</p>
-                      <Bar value={w.visits} max={maxWeek} />
-                      <p className="text-xs text-muted-foreground">
-                        {w.visits} ביקורים · {w.newUsers} נרשמו · {w.orders} הזמנות
-                      </p>
-                    </li>
-                  ))}
-                </ul>
-                <table className="hidden w-full text-sm md:table">
-                  <thead className="text-right text-muted-foreground">
-                    <tr>
-                      <th className="py-2 font-medium">שבוע מ-</th>
-                      <th className="py-2 font-medium">ביקורים</th>
-                      <th className="w-1/3 py-2" aria-hidden="true" />
-                      <th className="py-2 font-medium">נרשמו</th>
-                      <th className="py-2 font-medium">הזמנות</th>
-                      <th className="py-2 font-medium">המרה</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {data.weeks.map((w) => (
-                      <tr key={w.weekStart} className="border-t">
-                        <td className="py-2">{formatDate(w.weekStart)}</td>
-                        <td className="py-2 tabular-nums">{w.visits}</td>
-                        <td className="py-2">
-                          <Bar value={w.visits} max={maxWeek} />
-                        </td>
-                        <td className="py-2 tabular-nums">{w.newUsers}</td>
-                        <td className="py-2 tabular-nums">{w.orders}</td>
-                        <td className="py-2 tabular-nums">
-                          {w.visits > 0 ? `${Math.round((w.orders / w.visits) * 1000) / 10}%` : "—"}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </>
-            )}
-          </Card>
-
-          <div className="grid gap-6 lg:grid-cols-2">
-            <Card>
-              <h2 className="mb-1 text-lg font-bold">מאיפה הגיעו</h2>
-              <p className="mb-3 text-xs text-muted-foreground">לפי קישורי מעקב. &quot;ישיר&quot; = בלי קישור.</p>
-              {data.sources.length === 0 ? (
-                <EmptyState title="אין עדיין ביקורים או הזמנות בטווח" />
-              ) : (
-                <ul className="space-y-3">
-                  {data.sources.map((s) => (
-                    <li key={s.linkId ?? "direct"} className="space-y-1">
-                      <div className="flex items-baseline justify-between gap-2">
-                        <span className="truncate font-medium">{s.name}</span>
-                        <span className="shrink-0 text-sm tabular-nums">{s.orders} הזמנות</span>
-                      </div>
-                      <Bar value={s.visits} max={maxSource} className="bg-gold" />
-                      <p className="text-xs text-muted-foreground">
-                        {s.visits} ביקורים · {s.signups} נרשמו
-                      </p>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </Card>
-
-            <Card>
-              <h2 className="mb-3 text-lg font-bold">לקוחות חדשים מול חוזרים</h2>
-              {customersTotal === 0 ? (
-                <EmptyState title="אין הזמנות בטווח" />
-              ) : (
-                <>
-                  <div className="flex h-4 w-full overflow-hidden rounded-full bg-muted" aria-hidden="true">
-                    <div className="bg-primary" style={{ width: `${(data.customers.new / customersTotal) * 100}%` }} />
-                    <div className="bg-gold" style={{ width: `${(data.customers.returning / customersTotal) * 100}%` }} />
-                  </div>
-                  <dl className="mt-3 grid grid-cols-2 gap-3 text-sm">
-                    <div>
-                      <dt className="flex items-center gap-2 text-muted-foreground">
-                        <span className="inline-block h-3 w-3 rounded-full bg-primary" /> הזמנה ראשונה
-                      </dt>
-                      <dd className="text-xl font-bold tabular-nums">{data.customers.new}</dd>
-                    </div>
-                    <div>
-                      <dt className="flex items-center gap-2 text-muted-foreground">
-                        <span className="inline-block h-3 w-3 rounded-full bg-gold" /> חוזרים
-                      </dt>
-                      <dd className="text-xl font-bold tabular-nums">{data.customers.returning}</dd>
-                    </div>
-                  </dl>
-                </>
-              )}
-            </Card>
-          </div>
-
-          <Card>
-            <h2 className="mb-3 text-lg font-bold">הזרים שהוזמנו הכי הרבה באתר</h2>
-            {data.topProducts.length === 0 ? (
-              <EmptyState title="אין הזמנות בטווח" />
-            ) : (
-              <ol className="space-y-3">
-                {data.topProducts.map((p, i) => (
-                  <li key={p.title} className="space-y-1">
-                    <div className="flex items-baseline justify-between gap-2">
-                      <span className="truncate">
-                        {i + 1}. {p.title}
-                      </span>
-                      <span className="shrink-0 text-sm tabular-nums">{p.qty}</span>
-                    </div>
-                    <Bar value={p.qty} max={maxProduct} />
-                  </li>
-                ))}
-              </ol>
-            )}
-          </Card>
+/** Visits as columns, the orders of each week under them. A tap shows the week. */
+function Weeks({ data, open, toggle }: FoldProps & { data: AnalyticsResult }) {
+  const max = Math.max(1, ...data.weeks.map((w) => w.visits));
+  const picked = data.weeks.find((w) => open === `w:${w.weekStart}`);
+  return (
+    <section className="space-y-1.5">
+      <Head
+        end={
+          <span className="inline-flex items-center gap-1.5">
+            <Swatch color="hsl(var(--primary))" /> כניסות
+          </span>
+        }
+      >
+        שבוע אחר שבוע
+      </Head>
+      <div className={cn(SURFACE, "py-3")}>
+        <div className="flex gap-1 overflow-x-auto">
+          {data.weeks.map((w) => {
+            const on = picked === w;
+            return (
+              <button
+                key={w.weekStart}
+                type="button"
+                aria-expanded={on}
+                aria-label={`שבוע ${day(w.weekStart)}: ${visits(w.visits)}, ${orders(w.orders)}`}
+                onClick={() => toggle(`w:${w.weekStart}`)}
+                className={cn("flex min-w-[52px] flex-1 flex-col items-center rounded-lg px-1 pb-1.5 pt-1 text-[13px] leading-[18px] tabular-nums", on && "bg-line")}
+              >
+                <span className="flex h-24 w-full flex-col items-center justify-end gap-1">
+                  {w.visits}
+                  <span className={cn("w-7 rounded-t-[4px] bg-primary", !on && picked && "opacity-50")} style={{ height: `${Math.max(2, Math.round((w.visits / max) * 68))}px` }} />
+                </span>
+                <span className="mt-1.5 text-muted-foreground">{day(w.weekStart)}</span>
+                <span className="whitespace-nowrap font-medium">{w.orders === 1 ? "הזמנה" : `${w.orders} הזמנות`}</span>
+              </button>
+            );
+          })}
         </div>
+        {picked && (
+          <p className="mt-2 border-t border-line pt-2.5 text-sm" role="status">
+            שבוע {day(picked.weekStart)}: {orders(picked.orders)} ב-<bdi>{shekels(picked.amount)}</bdi> · {rate(picked.orders, picked.visits)} הזמינו · {signups(picked.newUsers)}
+          </p>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function More({ data, open, toggle }: FoldProps & { data: AnalyticsResult }) {
+  const { customers, topProducts, totals } = data;
+  return (
+    <section className={SURFACE}>
+      <FoldRow
+        title="לקוחות"
+        end={customers.returning === 1 ? "אחד חזר" : `${customers.returning} חזרו`}
+        endSub={customers.new === 1 ? "חדש אחד" : `${customers.new} חדשים`}
+        open={open === "customers"}
+        onToggle={() => toggle("customers")}
+      >
+        <PartLine name="הזמנה ראשונה" amount={String(customers.new)} />
+        <PartLine name="הזמנות של לקוחות חוזרים" amount={String(customers.returning)} />
+        <PartLine name="נרשמו לאתר" amount={String(totals.newUsers)} />
+      </FoldRow>
+      {topProducts.length > 0 && (
+        <FoldRow
+          title="הזר הכי מוזמן"
+          sub={<span className="truncate">{topProducts[0].title}</span>}
+          end={topProducts[0].qty}
+          open={open === "products"}
+          onToggle={() => toggle("products")}
+        >
+          {topProducts.map((p) => (
+            <PartLine key={p.title} name={p.title} amount={String(p.qty)} />
+          ))}
+        </FoldRow>
       )}
-    </div>
+    </section>
   );
 }

@@ -1,33 +1,36 @@
 import { redirect } from "next/navigation";
 import { requireStaffPage } from "@/lib/staff/page-guard";
 import { canAccess, homeHref } from "@/lib/staff/access";
-import { israelWeekday } from "@/lib/staff/week";
-import { OwnerNow } from "@/components/staff/owner2/OwnerNow";
+import { addDays, currentBusinessWeek, israelDate } from "@/lib/staff/week";
+import { getServerSettings } from "@/lib/settings-server";
+import { weekPhase } from "@/lib/staff/owner/week-now";
+import { OwnerWeek } from "@/components/staff/owner2/week/OwnerWeek";
 import { Preload } from "@/components/staff/Preload";
 import { preload } from "@/lib/staff/preload-server";
 
 export const dynamic = "force-dynamic";
 
-/**
- * The owner's "עכשיו" (the old full week dashboard was removed, owner 2026-12-10).
- * ?friday=1 shows Friday's home on any day, to see what it looks like.
- */
+/** The owner's "השבוע". ?friday=1 shows it as on Friday on any day. */
 export default async function StaffHomePage({ searchParams }: { searchParams: Promise<{ friday?: string }> }) {
   const { employee } = await requireStaffPage();
   if (!canAccess(employee, "dashboard")) redirect(homeHref(employee));
-  const params = await searchParams;
-  // Friday: the home is "שישי חי", the stalls live (owner, 2026-12-10); other days the week's tasks.
-  // Each brings its own data.
-  const day = params.friday ? 5 : israelWeekday();
-  const friday = day === 5;
-  const data = await preload(
-    friday
-      ? ["/api/staff/closing", "/api/staff/supply", "/api/staff/money?weeks=1", "/api/staff/schedule"]
-      : ["/api/staff/supplier", "/api/staff/schedule", "/api/staff/schedule/pay", "/api/staff/orders"],
-  );
+  const [params, settings] = await Promise.all([searchParams, getServerSettings()]);
+  const week = currentBusinessWeek(settings).weekStart;
+  const today = params.friday ? addDays(week, 5) : israelDate();
+  const phase = weekPhase(week, today);
+  const data = await preload([
+    "/api/staff/orders",
+    `/api/staff/payroll/week?week=${week}`,
+    `/api/staff/work-requests?friday=${addDays(week, 5)}`,
+    ...(phase === "before"
+      ? ["/api/staff/supplier", "/api/staff/inventory/split"]
+      : phase === "friday"
+        ? ["/api/staff/closing", "/api/staff/supply", "/api/staff/money?weeks=1"]
+        : []),
+  ]);
   return (
     <Preload data={data}>
-      <OwnerNow day={day} />
+      <OwnerWeek week={week} today={today} />
     </Preload>
   );
 }

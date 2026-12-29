@@ -89,7 +89,7 @@ function FieldInput({ f, value, onChange }: { f: Field; value: string | boolean;
       {f.kind === "textarea" ? (
         <Textarea id={id} rows={3} value={String(value)} onChange={(e) => onChange(e.target.value)} placeholder={f.placeholder} />
       ) : f.kind === "day" ? (
-        <select id={id} className="h-11 w-full rounded-md border bg-background px-2 text-sm" value={String(value)} onChange={(e) => onChange(e.target.value)}>
+        <select id={id} className="h-11 w-full rounded-md border bg-card px-2 text-sm" value={String(value)} onChange={(e) => onChange(e.target.value)}>
           {DAY_NAMES.map((d, i) => (
             <option key={d} value={String(i)}>
               {d}

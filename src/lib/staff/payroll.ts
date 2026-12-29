@@ -15,6 +15,7 @@
 // never rewrites earlier weeks. One-off payments (payroll_entries) add to the
 // employee's pay in their week.
 
+import { LINK_PAY_START_WEEK } from "@/lib/staff/marketing/link-pay";
 import { entriesTotal, handledOrders, hasPayHistory, rateForWeek, sundayOf, type PayContext } from "@/lib/staff/pay-context";
 
 export type PayType = "hourly" | "per_shift" | "per_delivery";
@@ -65,12 +66,11 @@ export type Earnings = {
 
 /**
  * The pay per website order (through the employee's own link) that really
- * applies: the order manager only; 0 for anyone else, owners, inactive or deleted.
+ * applies: any active worker (owner, 2026-12-28); 0 for owners, inactive or
+ * deleted. Earlier weeks: see employeeForWeek.
  */
 export function orderPayRate(employee: PayEmployee): number {
   if (isOwnerEmployee(employee)) return 0;
-  // Only the order manager is paid per order (owner, 2026-12-09).
-  if (!rolesOf(employee).includes("customer_manager")) return 0;
   if (employee.is_active === false || employee.deleted_at) return 0;
   const amount = Number(employee.order_pay);
   return Number.isFinite(amount) && amount > 0 ? Math.round(amount * 100) / 100 : 0;
@@ -187,17 +187,20 @@ export function computeEarnings(
  * - no context, or no history for the employee: the employee's own columns (as before);
  * - history exists: the latest row with effective_week <= weekStart; a week
  *   before the first row has no pay setting (never the newer columns, so a
- *   first change never rewrites earlier weeks).
+ *   first change never rewrites earlier weeks);
+ * - pay per order before LINK_PAY_START_WEEK was the order manager's only, and
+ *   stays so for those weeks.
  */
 export function employeeForWeek<E extends PayEmployee>(employee: E, ctx: PayContext | undefined, weekStart: string): E {
-  if (!ctx || !hasPayHistory(ctx, employee.id)) return employee;
+  const noOrderPay = weekStart < LINK_PAY_START_WEEK && !rolesOf(employee).includes("customer_manager");
+  if (!ctx || !hasPayHistory(ctx, employee.id)) return noOrderPay ? { ...employee, order_pay: null } : employee;
   const rate = rateForWeek(ctx, employee.id, weekStart);
   return {
     ...employee,
     pay_type: rate?.pay_type ?? null,
     pay_rate: rate?.pay_rate ?? null,
     responsibility_pay: rate?.responsibility_pay ?? null,
-    order_pay: rate?.order_pay ?? null,
+    order_pay: noOrderPay ? null : rate?.order_pay ?? null,
     fold_pay_type: rate?.fold_pay_type ?? null,
     fold_pay_rate: rate?.fold_pay_rate ?? null,
   };

@@ -5,6 +5,7 @@ import { SUPABASE_CONFIGURED } from "@/lib/constants";
 import { requireAdmin } from "@/lib/admin-auth";
 import { getStoreMode } from "@/lib/storeMode";
 import { autoMarkSupplierOrderIfDue } from "@/lib/staff/owner/supplier-server";
+import { isOpenNow, type OpenRow } from "@/lib/stalls/open-now";
 import { z } from "zod";
 
 export const runtime = "nodejs";
@@ -34,9 +35,10 @@ export async function GET() {
       getStoreMode(),
       admin.from("system_settings").select("value").eq("key", "is_stall_open").single(),
       // "The stall is open" only when a stall customers can pick up from is open.
+      // "*": opened_at exists only after migration 049.
       admin
         .from("stalls")
-        .select("id", { count: "exact", head: true })
+        .select("*")
         .eq("is_open", true)
         .eq("is_active", true)
         .eq("is_pickup_point", true),
@@ -45,7 +47,8 @@ export async function GET() {
     // The stall sellers open and close their stalls from the staff stall
     // screen; the old global flag is only a fallback before migration 031.
     if (!openStallsRes.error) {
-      return NextResponse.json({ mode, stall_open: (openStallsRes.count ?? 0) > 0 });
+      // Opened today: a stall nobody closed last Friday is not "open".
+      return NextResponse.json({ mode, stall_open: ((openStallsRes.data ?? []) as OpenRow[]).some((s) => isOpenNow(s)) });
     }
 
     let stall_open = false;

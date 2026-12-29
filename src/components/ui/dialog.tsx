@@ -41,7 +41,7 @@ const DialogContent = React.forwardRef<
     >
       {children}
       {showDefaultClose && (
-        <DialogPrimitive.Close className="absolute left-4 right-auto top-4 z-20 rounded-sm opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:outline:none focus:ring-2 focus:ring-ring focus:ring-offset-2">
+        <DialogPrimitive.Close className="absolute left-2 right-auto top-2 z-20 inline-flex h-11 w-11 items-center justify-center rounded-full opacity-70 hover:bg-accent ring-offset-background transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2">
           <X className="h-5 w-5" />
           <span className="sr-only">סגור</span>
         </DialogPrimitive.Close>
@@ -56,7 +56,7 @@ const DialogHeader = ({
   ...props
 }: React.HTMLAttributes<HTMLDivElement>) => (
   <div
-    className={cn("flex flex-col gap-1.5 p-4 border-b", className)}
+    className={cn("flex flex-col gap-1.5 border-b p-4 pe-14", className)}
     {...props}
   />
 );

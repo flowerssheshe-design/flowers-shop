@@ -46,7 +46,9 @@ export function ProductGrid({
   }
 
   return (
-    <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+    <>
+    {/* Flex, not grid: a last row that isn't full (five bouquets) sits in the middle. */}
+    <div className="flex flex-wrap justify-center gap-6 [&>*]:w-full sm:[&>*]:w-[calc((100%-1.5rem)/2)] lg:[&>*]:w-[calc((100%-3rem)/3)]">
       {products.map((p, i) => (
         <ProductCard
           key={p.id}
@@ -60,11 +62,14 @@ export function ProductGrid({
           orderingClosed={orderingClosed}
           state={site && cartFriday ? cardState(site, cartFriday, stockById[p.id] ?? 0) : undefined}
           onAdd={onAdd ? (moves) => onAdd(p.id, moves) : undefined}
-          onRequest={onRequest && site && (site.phase === "live" || site.phase === "friday") ? () => onRequest(p) : undefined}
-          requestLabel={site?.phase === "friday" ? "לבקש בכל זאת" : "רשימת המתנה לשישי הזה"}
+          onRequest={onRequest && site?.phase === "friday" ? () => onRequest(p) : undefined}
+          requestLabel="לבקש בכל זאת"
           availableNow={availableNow[p.id]}
         />
       ))}
     </div>
+    {/* Once for the whole shop, not on every card. */}
+    <p className="mx-auto mt-6 max-w-2xl text-center text-sm text-muted-foreground">התמונות להמחשה בלבד.</p>
+    </>
   );
 }

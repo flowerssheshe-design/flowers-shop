@@ -1,20 +1,23 @@
 "use client";
 
 import { useState } from "react";
-import { Copy, Share2 } from "lucide-react";
+import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { formatILS } from "@/lib/utils";
-import { SITE_URL } from "@/lib/constants";
-import { copyText } from "@/lib/copy-text";
 import { T } from "@/lib/staff/labels";
 import { W } from "@/lib/staff/work/labels";
 import { api, formatDate, useStaffData } from "@/lib/staff/work/client";
 import { checkPinChangeInput } from "@/lib/staff/work/pin-change";
 import { ErrorBlock, LoadingBlock } from "./common";
+import { FridayRequest } from "./FridayRequest";
+import { DEMO_LINK, MyLinkCard, linkMoney } from "./MyLinkCard";
+import { MyPayCard, type FridayPay } from "./MyPayCard";
+import type { Payout } from "@/lib/staff/payout";
+import type { MyLinkResponse } from "@/lib/staff/marketing/link-stats";
 import { SHIFT_TYPE_LABELS } from "@/lib/staff/ops/labels";
-import { Fold, Line, Muted } from "@/components/staff/ui/kit";
+import { FoldRow, PartLine } from "@/components/staff/owner/payroll/FlowParts";
+import { Box, Line, Muted, ils } from "@/components/staff/ui/kit";
 
 type ShiftView = {
   id: string;
@@ -45,11 +48,13 @@ type Summary = {
   today: string;
   week: { start: string; end: string };
   pay: { pay_type: string | null; pay_rate: number | null; responsibility_pay?: number | null; order_pay?: number | null } | null;
-  /** My own link to share (migration 060), or null. */
-  myLink?: { slug: string } | null;
   earnings: { week: EarningsView; month: EarningsView } | null;
   /** Money really paid to me this calendar month. Null before migration 046. */
   paidThisMonth?: { total: number; payments: { id: string; week_start: string; amount: number; paid_at: string }[] } | null;
+  /** What this Friday is worth. */
+  friday?: FridayPay | null;
+  /** How I want to be paid. Null before migration 066. */
+  payout?: Payout | null;
   hours: { week: number; month: number };
   shifts: { thisWeek: ShiftView[]; nextWeek: ShiftView[] };
 };
@@ -64,11 +69,12 @@ const dayMonth = (iso: string) =>
 
 /** What the shift is: the stall's name, or the job. */
 function shiftJob(s: ShiftView): string {
-  return s.stall_name ?? SHIFT_TYPE_LABELS[s.shift_type] ?? "";
+  return s.stall_name ?? SHIFT_TYPE_LABELS[s.shift_type] ?? (s.shift_type === "courier" ? "משלוחים" : "");
 }
 
 /** Hours as one left-to-right piece, so "07:00–09:00" never flips in Hebrew text. */
 function Hours({ s }: { s: ShiftView }) {
+  if (!s.start_time) return null; // the courier
   return (
     <bdi dir="ltr" className="tabular-nums">
       {s.start_time.slice(0, 5)}–{s.end_time.slice(0, 5)}
@@ -98,16 +104,28 @@ function ShiftRows({ label, shifts, today }: { label: string; shifts: ShiftView[
   );
 }
 
-/**
- * The personal area (owner, 2026-12-20): what matters at a glance on top (the
- * next shift, paid this month, hours), the details folded under it.
- */
-export function MyAreaView() {
-  const { data, error, loading, reload } = useStaffData<Summary>("/api/staff/me/summary");
+/** Where the work of a shift is done in the app. */
+const TOOL: Record<string, { href: string; label: string }> = {
+  stall: { href: "/staff/stall", label: "לדוכן שלי" },
+  supply: { href: "/staff/supply", label: "לאיסוף" },
+  fold: { href: "/staff/supply", label: "לפירוק הדוכנים" },
+  courier: { href: "/staff/deliveries", label: "למשלוחים" },
+};
 
-  if (loading && !data) return <LoadingBlock />;
-  if (error && !data) return <ErrorBlock text={error} onRetry={() => void reload()} />;
-  if (!data) return null;
+/**
+ * "אזור אישי", every worker's first screen (owner, 2026-12-28), also in a week off:
+ * the next shift (on the day itself, with a button to it), asking to work on a
+ * Friday, then one surface with the money, the hours and the link; each line opens in place.
+ * `demo`: the owner looking at it as a worker, with made-up data and no requests.
+ */
+export function MyAreaView({ demo = false }: { demo?: boolean }) {
+  const { data: mine, error, loading, reload } = useStaffData<Summary>(demo ? null : "/api/staff/me/summary");
+  const { data: myLink } = useStaffData<MyLinkResponse>(demo ? null : "/api/staff/me/link");
+  const link = demo ? DEMO_LINK : myLink;
+  const [open, setOpen] = useState<string | null>(null);
+  const data = demo ? DEMO_SUMMARY : mine;
+
+  if (!data) return loading || !error ? <LoadingBlock /> : <ErrorBlock text={error} onRetry={() => void reload()} />;
 
   const paid = data.paidThisMonth ?? null;
   const thisWeek = data.shifts.thisWeek;
@@ -116,81 +134,82 @@ export function MyAreaView() {
   const coming = [...thisWeek, ...nextWeek].filter((x) => x.work_date >= data.today);
   const nextDay = coming[0]?.work_date ?? null;
   const nextShifts = coming.filter((x) => x.work_date === nextDay);
+  const tools = nextDay === data.today ? Array.from(new Set(nextShifts.map((s) => TOOL[s.shift_type]).filter(Boolean))) : [];
+  const row = (key: string) => ({ open: open === key, onToggle: () => setOpen(open === key ? null : key) });
 
   return (
-    <div className="flex flex-col gap-2.5">
-      <div className="rounded-xl border border-border bg-card px-3.5 py-3">
-        <div className="text-xs text-muted-foreground">המשמרת הבאה</div>
+    <div className="flex flex-col gap-5 lg:max-w-2xl">
+      <section aria-label="המשמרת הבאה" className="px-1">
         {nextDay ? (
           <>
-            <div className="mt-0.5 text-lg font-medium">
-              {formatDate(nextDay)}
-              {nextDay === data.today && <span className="ms-2 text-sm font-normal text-muted-foreground">היום</span>}
-            </div>
+            <Muted>{nextDay === data.today ? "עובדים היום" : "המשמרת הבאה"}</Muted>
+            <div className="text-2xl font-medium leading-8">{formatDate(nextDay)}</div>
             {nextShifts.map((s) => (
               <div key={s.id} className="flex items-center justify-between gap-2 text-[15px]">
                 <span className="min-w-0 truncate text-muted-foreground">{shiftJob(s)}</span>
                 <Hours s={s} />
               </div>
             ))}
+            {tools.map((t) => (
+              <Link key={t.label} href={t.href} className="mt-3 flex min-h-14 items-center justify-center rounded-xl bg-primary text-lg font-medium text-white">
+                {t.label}
+              </Link>
+            ))}
           </>
         ) : (
-          <div className="mt-0.5 text-muted-foreground">אין משמרת בשבועיים הקרובים</div>
+          <div className="text-muted-foreground">אין לך משמרת בשבועיים הקרובים</div>
         )}
-      </div>
+      </section>
 
-      <div className="grid grid-cols-2 gap-2.5">
-        <div className="rounded-xl bg-[#F1EEE6] px-3.5 py-3">
-          <div className="text-xs text-muted-foreground">{data.isOwner ? "שעות השבוע" : "שולם החודש"}</div>
-          <div className="mt-0.5 text-xl font-medium tabular-nums">
-            {data.isOwner ? hoursText(data.hours.week) : paid ? formatILS(paid.total) : "—"}
-          </div>
-        </div>
-        <div className="rounded-xl bg-[#F1EEE6] px-3.5 py-3">
-          <div className="text-xs text-muted-foreground">שעות החודש</div>
-          <div className="mt-0.5 text-xl font-medium tabular-nums">{hoursText(data.hours.month)}</div>
-          {!data.isOwner && <div className="text-xs text-muted-foreground">השבוע {hoursText(data.hours.week)}</div>}
-        </div>
-      </div>
+      {data.friday && <MyPayCard pay={data.friday} link={linkMoney(link)} payout={data.payout ?? null} demo={demo} onSaved={() => void reload(true)} />}
 
-      {!data.isOwner && (
-        <Fold title="תשלומים" summary={paid && paid.payments.length > 0 ? `${paid.payments.length} החודש` : undefined}>
-          {paid === null ? (
-            <Muted>עוד אין נתוני תשלום.</Muted>
-          ) : paid.payments.length === 0 ? (
-            <Muted>עוד לא שולם לך החודש.</Muted>
-          ) : (
-            paid.payments.map((p) => (
-              <Line key={p.id}>
-                <span className="min-w-0">
-                  על השבוע של {dayMonth(p.week_start)}
-                  <span className="block text-sm text-muted-foreground">שולם ב-{dayMonth(p.paid_at)}</span>
-                </span>
-                <b className="font-medium tabular-nums">{formatILS(p.amount)}</b>
-              </Line>
-            ))
-          )}
-        </Fold>
-      )}
+      <FridayRequest demo={demo} />
+
+      <Box className="py-0.5">
+        {!data.isOwner && (
+          <FoldRow title="שולם לי החודש" end={paid ? ils(paid.total) : "—"} {...(paid && paid.payments.length > 0 ? row("paid") : {})}>
+            {paid?.payments.map((p) => (
+              <PartLine key={p.id} name={`על השבוע של ${dayMonth(p.week_start)}`} amount={ils(p.amount)} />
+            ))}
+          </FoldRow>
+        )}
+        <FoldRow title="השעות שלי החודש" sub={`השבוע ${hoursText(data.hours.week)}`} end={hoursText(data.hours.month)} {...row("shifts")}>
+          <ShiftRows label="השבוע" shifts={thisWeek} today={data.today} />
+          <ShiftRows label="השבוע הבא" shifts={nextWeek} today={data.today} />
+        </FoldRow>
+        <MyLinkCard data={link} demo={demo} />
+        {!demo && (
+          <FoldRow title="הקוד שלי לכניסה" {...row("pin")}>
+            <PinChange />
+          </FoldRow>
+        )}
+      </Box>
       {data.isOwner && <Muted className="px-1">{W.ownerNoPay}</Muted>}
-
-      <Fold title="כל המשמרות">
-        <ShiftRows label="השבוע" shifts={thisWeek} today={data.today} />
-        <ShiftRows label="השבוע הבא" shifts={nextWeek} today={data.today} />
-      </Fold>
-
-      {data.myLink && (
-        <Fold title="הקישור שלי" summary={`${data.earnings?.week.orders ?? 0} הזמנות השבוע`}>
-          <MyLink slug={data.myLink.slug} orderPay={data.pay?.order_pay ?? null} />
-        </Fold>
-      )}
-
-      <Fold title="שינוי קוד אישי">
-        <PinChange />
-      </Fold>
     </div>
   );
 }
+
+const DEMO_SUMMARY: Summary = {
+  isOwner: false,
+  today: "2027-01-01",
+  week: { start: "2026-12-27", end: "2027-01-02" },
+  pay: null,
+  earnings: null,
+  friday: { weekStart: "2026-12-27", work: 175, responsibility: 0, extras: 0, hasShift: true, paid: 0 },
+  payout: { method: "bit", note: null },
+  paidThisMonth: {
+    total: 340,
+    payments: [
+      { id: "1", week_start: "2026-12-13", amount: 170, paid_at: "2026-12-20T10:00:00Z" },
+      { id: "2", week_start: "2026-12-20", amount: 170, paid_at: "2026-12-27T10:00:00Z" },
+    ],
+  },
+  hours: { week: 5, month: 15 },
+  shifts: {
+    thisWeek: [{ id: "s", work_date: "2027-01-01", start_time: "09:00", end_time: "14:00", shift_type: "stall", stall_name: "דוכן לדוגמה", notes: null, hours: 5 }],
+    nextWeek: [],
+  },
+};
 
 /** The employee changes their own login PIN. */
 function PinChange() {
@@ -264,52 +283,5 @@ function PinChange() {
           {busy ? T.saving : "שמירת קוד חדש"}
         </Button>
       </form>
-  );
-}
-
-/** "הקישור שלי": the employee shares it, and orders through it are paid to them. */
-function MyLink({ slug, orderPay }: { slug: string; orderPay: number | null }) {
-  const url = `${SITE_URL.replace(/\/$/, "")}/go/${slug}`;
-  const [copied, setCopied] = useState(false);
-
-  async function share() {
-    if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
-      try {
-        await navigator.share({ url });
-        return;
-      } catch {
-        // Closed the share sheet: nothing to do.
-        return;
-      }
-    }
-    window.open(`https://wa.me/?text=${encodeURIComponent(url)}`, "_blank", "noopener");
-  }
-
-  async function copy() {
-    if (await copyText(url)) {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    }
-  }
-
-  return (
-    <>
-      <p className="text-sm text-muted-foreground">
-        מי שמזמין דרכו נספר לכם{orderPay ? `, ${formatILS(orderPay)} לכל הזמנה שהושלמה` : ""}.
-      </p>
-      <p dir="ltr" className="mt-3 break-all rounded-md bg-muted px-3 py-2 text-center font-medium">
-        {url.replace(/^https?:\/\//, "")}
-      </p>
-      <div className="mt-3 grid grid-cols-2 gap-2">
-        <Button className="h-11" onClick={() => void share()}>
-          <Share2 className="h-4 w-4" aria-hidden="true" />
-          שיתוף
-        </Button>
-        <Button variant="outline" className="h-11" onClick={() => void copy()}>
-          <Copy className="h-4 w-4" aria-hidden="true" />
-          {copied ? "הועתק" : "העתקה"}
-        </Button>
-      </div>
-    </>
   );
 }

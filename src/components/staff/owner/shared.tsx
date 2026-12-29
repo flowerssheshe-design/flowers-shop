@@ -167,8 +167,8 @@ export function Kpi({
       <div
         className={cn(
           "text-2xl font-bold tabular-nums",
-          tone === "good" && "text-emerald-700",
-          tone === "bad" && "text-rose-700",
+          tone === "good" && "text-success",
+          tone === "bad" && "text-attention-ink",
         )}
       >
         {value}
@@ -192,7 +192,7 @@ export function Line({ label, value, strong, negative }: { label: React.ReactNod
   return (
     <div className={cn("flex items-center justify-between gap-3 py-1.5 text-sm", strong && "border-t pt-2 font-bold")}>
       <span className={cn(!strong && "text-muted-foreground")}>{label}</span>
-      <span className={cn("tabular-nums", negative && "text-rose-700")}>{value}</span>
+      <span className={cn("tabular-nums", negative && "text-attention-ink")}>{value}</span>
     </div>
   );
 }
@@ -210,7 +210,7 @@ export function Tabs<K extends string>({ tabs, value, onChange }: { tabs: { key:
             onClick={() => onChange(t.key)}
             className={cn(
               "flex-1 whitespace-nowrap rounded-md px-3 py-2 text-sm font-medium transition-colors sm:flex-none",
-              value === t.key ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground",
+              value === t.key ? "bg-card shadow-sm" : "text-muted-foreground hover:text-foreground",
             )}
           >
             {t.label}

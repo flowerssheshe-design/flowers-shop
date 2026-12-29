@@ -11,10 +11,11 @@ import { Box, Line, Muted, Pill } from "@/components/staff/ui/kit";
 export type MoreItem = { key: string; href: string; label: string; group: string };
 
 const ROLES = [
+  { label: "עובד", href: "/staff/me?as=worker" },
   { label: "מוכר", href: "/staff/stall" },
   { label: "נהג", href: "/staff/supply" },
   { label: "שליח", href: "/staff/deliveries" },
-  { label: "מנהל תפעול", href: "/staff/tasks?as=ops" },
+  { label: "מנהל תפעול", href: "/staff/stalls?as=ops" },
   { label: "אחראי הזמנות", href: "/staff/orders?as=orders" },
 ];
 
@@ -34,7 +35,7 @@ export function MoreView({ items, groups }: { items: MoreItem[]; groups: { key: 
           onChange={(e) => setQ(e.target.value)}
           placeholder="חיפוש: הזמנות, לקוחות, עובדים, זרים…"
           aria-label="חיפוש"
-          className="min-h-12 w-full rounded-xl border border-border bg-card px-3.5 text-[15px] outline-none focus:border-[#1E2934]"
+          className="min-h-12 w-full rounded-xl border border-border bg-card px-3.5 text-[15px] outline-none focus:border-primary"
         />
         {s ? (
           <Box className="py-1">
@@ -59,12 +60,12 @@ export function MoreView({ items, groups }: { items: MoreItem[]; groups: { key: 
                   </Line>
                 </button>
                 {open === g.key && (
-                  <div className="mb-1 rounded-[10px] bg-[#F2F1EB] px-3">
+                  <div className="mb-1 rounded-[10px] bg-muted/60 px-3">
                     {items
                       .filter((i) => i.group === g.key)
                       .map((i) => (
                         <Link key={i.key} href={i.href} className="block">
-                          <Line className="border-[#E2DED3] text-[15px]">
+                          <Line className="border-secondary text-[15px]">
                             <span>{i.label}</span>
                             <b>›</b>
                           </Line>

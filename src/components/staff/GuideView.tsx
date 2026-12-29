@@ -37,14 +37,14 @@ export function GuideView({ jobs }: { jobs: GuideJob[] }) {
         {job.topics.map((t, i) => {
           const isOpen = open === i;
           return (
-            <div key={t.title} className={cn(i > 0 && "border-t border-[#ECE8DE]")}>
+            <div key={t.title} className={cn(i > 0 && "border-t border-line")}>
               <button
                 type="button"
                 onClick={() => setOpen(isOpen ? null : i)}
                 aria-expanded={isOpen}
                 className="flex min-h-12 w-full items-center gap-3 text-start"
               >
-                <span className="grid size-6 shrink-0 place-items-center rounded-full bg-[#F1EEE6] text-xs tabular-nums text-muted-foreground">{i + 1}</span>
+                <span className="grid size-6 shrink-0 place-items-center rounded-full bg-muted/60 text-xs tabular-nums text-muted-foreground">{i + 1}</span>
                 <span className={cn("flex-1", isOpen && "font-medium")}>{t.title}</span>
                 <ChevronDown aria-hidden="true" className={cn("size-4 shrink-0 text-muted-foreground transition-transform", isOpen && "rotate-180")} />
               </button>
@@ -58,7 +58,7 @@ export function GuideView({ jobs }: { jobs: GuideJob[] }) {
                       </li>
                     ))}
                   </ol>
-                  {t.tip && <p className="mt-2.5 rounded-lg bg-[#F7F5F0] px-3 py-2 text-sm text-muted-foreground">{t.tip}</p>}
+                  {t.tip && <p className="mt-2.5 rounded-lg bg-muted/60 px-3 py-2 text-sm text-muted-foreground">{t.tip}</p>}
                 </div>
               )}
             </div>

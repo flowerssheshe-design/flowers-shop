@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
 export default async function MoneyPage({ searchParams }: { searchParams: Promise<{ full?: string }> }) {
   await requireStaffPage("money");
   if ((await searchParams).full) return <MoneyView />;
-  const data = await preload(["/api/staff/money?weeks=12"]);
+  const data = await preload(["/api/staff/money?weeks=26"]);
   return (
     <Preload data={data}>
       <OwnerMoney tabs={<PageTabs tabs={MONEY_TABS} active="/staff/money" />} />

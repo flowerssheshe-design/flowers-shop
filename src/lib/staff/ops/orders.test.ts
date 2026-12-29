@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { actionsFor, canApplyAction, filterOrders, normalizeOrder, orderHoldsStock, planStockChange, refundDueFor, summarizeOrders, swapItems } from "./orders";
+import { actionsFor, canApplyAction, filterOrders, normalizeOrder, orderHoldsStock, planStockChange, refundDueFor, refundsOwed, summarizeOrders, swapItems, waitingOrders } from "./orders";
 import { resolveWeek } from "./week-range";
 
 describe("order actions", () => {
@@ -11,6 +11,33 @@ describe("order actions", () => {
     expect(actionsFor("cancelled")).toEqual([]);
     expect(actionsFor("archived")).toEqual([]);
     expect(canApplyAction("approve", "approved")).toBe(false);
+  });
+
+  it("without the right to approve: no approve, no undo, and no completing an unpaid order", () => {
+    expect(actionsFor("pending_payment", false)).toEqual(["cancel"]);
+    expect(actionsFor("approved", false)).toEqual(["complete", "cancel"]);
+  });
+});
+
+describe("what the owner's home shows", () => {
+  const o = (row: Record<string, unknown>) => normalizeOrder(row, new Map());
+
+  it("waiting orders of this week and later Fridays, the longest wait first, each once", () => {
+    const late = o({ id: "late", status: "pending_payment", created_at: "2026-12-27T08:00:00Z" });
+    const early = o({ id: "early", status: "pending_payment", created_at: "2026-12-26T08:00:00Z" });
+    const ok = o({ id: "ok", status: "approved", created_at: "2026-12-25T08:00:00Z" });
+    expect(waitingOrders({ orders: [late, ok], upcoming: [early, late] }).map((x) => x.id)).toEqual(["early", "late"]);
+  });
+
+  it("refunds: only what was not sent back yet", () => {
+    const orders = [
+      o({ id: "a", status: "cancelled", refund_due: 120 }),
+      o({ id: "b", status: "cancelled", refund_due: "80.5" }),
+      o({ id: "c", status: "cancelled", refund_due: 50, refunded_at: "2026-12-27T08:00:00Z" }),
+      o({ id: "d", status: "cancelled" }),
+    ];
+    expect(refundsOwed({ orders }).map((x) => [x.id, x.refund_due])).toEqual([["a", 120], ["b", 80.5]]);
+    expect(refundsOwed({ orders: [] })).toEqual([]);
   });
 });
 

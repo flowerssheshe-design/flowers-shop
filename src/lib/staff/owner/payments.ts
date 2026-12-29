@@ -18,7 +18,7 @@ export type EntryRow = { id: string; week_start: string; employee_id: string | n
 export type DuePart = {
   label: string;
   amount: number;
-  /** "base", "responsibility" or "entry:<id>": what ✓/✗ refers to. */
+  /** "base", "responsibility", "orders" or "entry:<id>": what ✓/✗ refers to. */
   key: string;
   /** ✗: not paid this week, so not counted in `due`. */
   excluded: boolean;
@@ -40,6 +40,8 @@ export type DuePerson = {
   left: number;
   parts: DuePart[];
   payments: PaymentRow[];
+  /** Orders through their link that are still on their way to the customer: not due yet. */
+  coming?: { orders: number; amount: number };
 };
 
 export type DueWeek = { weekStart: string; isCurrent: boolean; total: number; left: number; people: DuePerson[] };
@@ -63,10 +65,12 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 function baseLabel(l: PayrollLine): string {
   const bits: string[] = [];
-  if (l.shifts > 0) bits.push(`${l.shifts} משמרות`);
+  if (l.shifts > 0) bits.push(l.shifts === 1 ? "משמרת אחת" : `${l.shifts} משמרות`);
   if (l.hours > 0) bits.push(`${l.hours} שעות`);
   return bits.length ? `שכר השבוע (${bits.join(", ")})` : "שכר השבוע";
 }
+
+export const ordersPartLabel = (n: number) => (n === 1 ? "הזמנה אחת דרך הקישור" : `${n} הזמנות דרך הקישור`);
 
 /**
  * Builds the payments screen: per week (newest first, only weeks with pay or
@@ -81,6 +85,8 @@ export function buildPaymentsView(input: {
   names: Map<string, string>;
   /** Skipped parts (exclusionKey). */
   exclusions?: Set<string>;
+  /** This week, employee → orders through their link that are not earned yet. */
+  coming?: Map<string, { orders: number; amount: number }>;
   now: Date;
   /** Weeks before this Sunday are not counted ("סופרים כסף מתאריך"). */
   startWeek?: string | null;
@@ -115,7 +121,8 @@ export function buildPaymentsView(input: {
         const p = get(l.employee_id, l.full_name);
         const entries = Number(l.fromEntries) || 0;
         const resp = Number(l.fromResponsibility) || 0;
-        const base = round2((Number(l.amount) || 0) - entries - resp);
+        const orders = Number(l.fromOrders) || 0;
+        const base = round2((Number(l.amount) || 0) - entries - resp - orders);
         const add = (key: string, label: string, amount: number) => {
           const excluded = skipped.has(exclusionKey(w, l.employee_id, key));
           p.parts.push({ label, amount, key, excluded });
@@ -123,6 +130,7 @@ export function buildPaymentsView(input: {
         };
         if (base > 0) add("base", baseLabel(l), base);
         if (resp > 0) add("responsibility", "תוספת אחריות", round2(resp));
+        if (orders > 0) add("orders", ordersPartLabel(l.orders ?? 0), round2(orders));
       }
       // One-off items are listed one by one (they may be added to closed weeks too).
       for (const e of input.entries) {
@@ -139,8 +147,9 @@ export function buildPaymentsView(input: {
         p.payments.push(pay);
         p.paid = round2(p.paid + pay.amount);
       }
+      if (w === input.currentWeekStart) input.coming?.forEach((c, id) => c.amount > 0 && (get(id).coming = c));
       const list = Array.from(people.values())
-        .filter((p) => p.parts.length > 0 || p.paid > 0)
+        .filter((p) => p.parts.length > 0 || p.paid > 0 || p.coming)
         .map((p) => ({ ...p, left: Math.max(0, round2(p.due - p.paid)) }))
         .sort((a, b) => b.left - a.left || a.full_name.localeCompare(b.full_name, "he"));
       for (const p of list) dueAll.set(p.employee_id, round2((dueAll.get(p.employee_id) ?? 0) + p.due));
@@ -207,11 +216,14 @@ export function applyPayExclusions(
     const skip = (part: string) => exclusions.has(exclusionKey(weekStart, l.employee_id, part));
     const fromEntries = Number(l.fromEntries) || 0;
     const resp = Number(l.fromResponsibility) || 0;
-    const base = Math.max(0, (Number(l.amount) || 0) - fromEntries - resp);
+    const orders = Number(l.fromOrders) || 0;
+    const base = Math.max(0, (Number(l.amount) || 0) - fromEntries - resp - orders);
     let minus = 0;
     let respLeft = resp;
     let entriesLeft = fromEntries;
     if (skip("base")) minus += base;
+    const noOrders = orders > 0 && skip("orders");
+    if (noOrders) minus += orders;
     if (skip("responsibility")) {
       minus += resp;
       respLeft = 0;
@@ -229,6 +241,7 @@ export function applyPayExclusions(
       amount: Math.max(0, round2((Number(l.amount) || 0) - minus)),
       fromResponsibility: round2(respLeft),
       fromEntries: Math.max(0, round2(entriesLeft)),
+      ...(noOrders ? { orders: 0, fromOrders: 0 } : {}),
     };
   });
 }

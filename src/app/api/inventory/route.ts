@@ -25,6 +25,15 @@ export async function GET() {
     since.setDate(since.getDate() - day);
     since.setHours(0, 0, 0, 0);
 
+    // The database is far away, so everything is asked for together.
+    const splitP = loadStallSplit(supabase).catch((e) => {
+      console.error("inventory GET stall split:", e);
+      return null;
+    });
+    const weekP = Promise.all([getStoreMode(), getServerSettings(), ordersHaveFriday(supabase)]).catch((e) => {
+      console.error("inventory GET site week:", e);
+      return null;
+    });
     const [{ data, error }, { data: orders }] = await Promise.all([
       supabase
         .from("inventory")
@@ -62,24 +71,22 @@ export async function GET() {
     // Friday: a stall that opened and then closed takes no more orders; when all of them did, nothing can be ordered.
     let pickupClosed = false;
     let orderingClosed = false;
-    let split: Awaited<ReturnType<typeof loadStallSplit>> | null = null;
-    try {
-      split = await loadStallSplit(supabase);
-      orderingClosed = split.noOrders;
-    } catch (e) {
-      console.error("inventory GET stall split:", e);
-    }
+    const split = await splitP;
+    if (split) orderingClosed = split.noOrders;
 
     // The part of the week (docs/stock-plan.md §5.1) and the Fridays a customer can order for.
     let site: SiteWeek | null = null;
     try {
-      const [mode, settings, hasFriday] = await Promise.all([getStoreMode(), getServerSettings(), ordersHaveFriday(supabase)]);
-      const w = siteWeek(
-        currentBusinessWeek(settings).weekStart,
-        sitePhase({ mode, weekday: israelWeekday(), stallsDone: orderingClosed }),
-      );
-      // Before migration 058 an order can't be for a later Friday.
-      site = hasFriday ? w : { ...w, fridays: w.fridays.filter((f) => f === w.thisFriday) };
+      const known = await weekP;
+      if (known) {
+        const [mode, settings, hasFriday] = known;
+        const w = siteWeek(
+          currentBusinessWeek(settings).weekStart,
+          sitePhase({ mode, weekday: israelWeekday(), stallsDone: orderingClosed }),
+        );
+        // Before migration 058 an order can't be for a later Friday.
+        site = hasFriday ? w : { ...w, fridays: w.fridays.filter((f) => f === w.thisFriday) };
+      }
     } catch (e) {
       console.error("inventory GET site week:", e);
     }

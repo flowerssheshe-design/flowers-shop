@@ -2,7 +2,7 @@ import "server-only";
 import { defaultSummaryWeek } from "@/lib/staff/owner/week-summary-server";
 import type { createAdminClient } from "@/lib/supabase/admin";
 import { getServerSettings } from "@/lib/settings-server";
-import { canManageTeam, hasRole, type StaffIdentity } from "@/lib/staff/access";
+import { approvesOrders, canManageTeam, hasRole, type StaffIdentity } from "@/lib/staff/access";
 import { addDays, currentBusinessWeek, israelWeekday } from "@/lib/staff/week";
 import { formatILS } from "@/lib/utils";
 import { loadPaymentsView } from "@/lib/staff/owner/payments-server";
@@ -18,7 +18,8 @@ type Admin = ReturnType<typeof createAdminClient>;
  * once a thing is done, its task disappears by itself. Only the current
  * business week counts: when the week closes, last week's tasks are gone and
  * the new week's tasks start.
- * Owners get the owner tasks; owners and shift managers get the shift and order tasks.
+ * Owners get the owner tasks; owners and shift managers get the shift tasks;
+ * whoever approves orders gets the order task.
  */
 export async function loadTasks(admin: Admin, who: StaffIdentity, now: Date = new Date()): Promise<Task[]> {
   const settings = await getServerSettings();
@@ -187,7 +188,7 @@ export async function loadTasks(admin: Admin, who: StaffIdentity, now: Date = ne
   }
 
   // ---------- Orders ----------
-  if (ops && (pendingRes.count ?? 0) > 0) {
+  if (approvesOrders(who) && (pendingRes.count ?? 0) > 0) {
     tasks.push({
       id: "approve-payments",
       group: "orders",

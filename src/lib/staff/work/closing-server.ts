@@ -3,7 +3,7 @@ import { inOrderWeek } from "@/lib/staff/order-week";
 import { addDays, type BusinessWeek } from "@/lib/staff/week";
 import type { ServerSettings } from "@/lib/settings-server";
 import { dayRange, weekOrdersRange } from "@/lib/staff/work/ranges";
-import { loadStallSplit, lockStalls } from "@/lib/staff/ops/stall-split-server";
+import { loadStallSplit, lockStalls, type StallSplitState } from "@/lib/staff/ops/stall-split-server";
 import {
   addItems,
   closingLines,
@@ -54,8 +54,12 @@ export async function loadDrops(admin: Admin, friday: string): Promise<Record<st
 }
 
 /** What the split gives each stall (free + customer orders), when nothing was dropped yet. */
-export async function plannedByStall(admin: Admin): Promise<{ planned: Record<string, Qty>; reserved: Record<string, Qty> }> {
-  const split = await loadStallSplit(admin);
+export async function plannedByStall(
+  admin: Admin,
+  /** The split when the caller already loaded it. */
+  known?: StallSplitState,
+): Promise<{ planned: Record<string, Qty>; reserved: Record<string, Qty> }> {
+  const split = known ?? (await loadStallSplit(admin));
   const planned: Record<string, Qty> = {};
   const reserved: Record<string, Qty> = {};
   if (split.lockedAt) {
@@ -122,6 +126,53 @@ export async function saveDrop(
 }
 
 /**
+ * The stall got its bouquets (the driver was there, or its seller opened it).
+ * Nobody counts them (owner, 2026-12-28): the list is what the split gives the
+ * stall, so no stock moves. Not split yet: the split is locked as it stands,
+ * so the stall has a list to sell from. A second tap changes nothing.
+ */
+export async function markDelivered(
+  admin: Admin,
+  opts: { stallId: string; friday: string; employeeId: string },
+): Promise<{ saved: boolean; already: boolean }> {
+  await lockStalls(admin); // no-op when already locked
+  const dropsHere = () =>
+    admin
+      .from("stall_distributions")
+      .select("id, product_id")
+      .eq("work_date", opts.friday)
+      .eq("stall_id", opts.stallId)
+      .order("created_at", { ascending: true })
+      .order("id", { ascending: true });
+  const prev = await dropsHere();
+  if (prev.error) throw new Error(`delivered prev: ${prev.error.message}`);
+  if ((prev.data ?? []).length > 0) return { saved: true, already: true };
+  const inv = await admin.from("stall_inventory").select("product_id, initial_stock").eq("stall_id", opts.stallId).gt("initial_stock", 0);
+  if (inv.error) throw new Error(`delivered list: ${inv.error.message}`);
+  const rows = (inv.data ?? []).map((r) => ({
+    stall_id: opts.stallId,
+    product_id: String(r.product_id),
+    qty: Number(r.initial_stock) || 0,
+    work_date: opts.friday,
+    employee_id: opts.employeeId,
+  }));
+  if (rows.length === 0) return { saved: false, already: false };
+  const { error } = await admin.from("stall_distributions").insert(rows);
+  if (error) throw new Error(`delivered save: ${error.message}`);
+  // Two taps at the same moment (the driver and the seller): keep the first line of each bouquet.
+  const after = await dropsHere();
+  const seen = new Set<string>();
+  const twice: string[] = [];
+  for (const r of after.error ? [] : after.data ?? []) {
+    const pid = String(r.product_id);
+    if (seen.has(pid)) twice.push(String(r.id));
+    else seen.add(pid);
+  }
+  if (twice.length > 0) await admin.from("stall_distributions").delete().in("id", twice);
+  return { saved: true, already: false };
+}
+
+/**
  * "ביטול" of "הורדתי" (owner, 2026-12-09): the stall goes back to what the
  * split planned (its stock follows), and the drop is no longer marked.
  */
@@ -144,6 +195,7 @@ export type Transfer = {
   created_at: string;
 };
 
+/** Moves between stalls written on earlier Fridays: still counted, no new ones are made (owner, 2026-12-28). */
 export async function loadTransfers(admin: Admin, friday: string): Promise<{ rows: Transfer[]; ready: boolean }> {
   const { data, error } = await admin
     .from("stall_transfers")
@@ -155,28 +207,6 @@ export async function loadTransfers(admin: Admin, friday: string): Promise<{ row
     throw new Error(`transfers: ${error.message}`);
   }
   return { rows: (data ?? []) as Transfer[], ready: true };
-}
-
-/** "רישום העברה": bouquets moved from one stall to another. Never blocked. */
-export async function addTransfer(
-  admin: Admin,
-  t: { friday: string; from: string; to: string; productId: string; qty: number; employeeId: string },
-): Promise<{ ok: true } | { ok: false; error: string; status: number }> {
-  const { error } = await admin.from("stall_transfers").insert({
-    work_date: t.friday,
-    from_stall_id: t.from,
-    to_stall_id: t.to,
-    product_id: t.productId,
-    qty: t.qty,
-    employee_id: t.employeeId,
-  });
-  if (error) {
-    if (missingTable(error, "stall_transfers")) return { ok: false, error: NEED_055, status: 409 };
-    throw new Error(`transfer: ${error.message}`);
-  }
-  const took = await stallTakeUpTo(admin, t.from, t.productId, t.qty);
-  await stallAdjust(admin, t.to, t.productId, took);
-  return { ok: true };
 }
 
 export type StallClosing = {
@@ -203,6 +233,7 @@ export async function loadClosing(
   admin: Admin,
   settings: ServerSettings,
   week: BusinessWeek,
+  known?: StallSplitState,
 ): Promise<{ friday: string; stalls: StallClosing[]; transfers: Transfer[]; ready: boolean; products: { id: string; title: string }[] }> {
   const friday = fridayOf(week);
   const day = dayRange(friday);
@@ -229,7 +260,7 @@ export async function loadClosing(
     ),
     admin.from("stall_closings").select("stall_id, lines, cash_counted, gap_note, closed_at").eq("work_date", friday),
     loadDrops(admin, friday),
-    plannedByStall(admin),
+    plannedByStall(admin, known),
     loadTransfers(admin, friday),
   ]);
   const err = stallsRes.error ?? productsRes.error ?? salesRes.error ?? ordersRes.error;
@@ -283,6 +314,117 @@ export async function loadClosing(
     };
   });
   return { friday, stalls, transfers: transfers.rows, ready: closingsReady && transfers.ready, products };
+}
+
+type ClosingPage = Awaited<ReturnType<typeof loadClosing>>;
+
+/** Saves one stall's end of Friday. A gap of 3 bouquets or more needs a short note. Saving again corrects it. */
+export async function saveClosing(
+  admin: Admin,
+  page: ClosingPage,
+  stallId: string,
+  v: { donated: Qty; cash_counted: number | null; gap_note: string | null; employeeId: string },
+): Promise<{ ok: true; totals: ReturnType<typeof closingTotals> } | { ok: false; error: string; status: number }> {
+  const st = page.stalls.find((s) => s.stall.id === stallId);
+  if (!st) return { ok: false, error: "הדוכן לא נמצא", status: 404 };
+  // Recompute from today's numbers with the donations typed in.
+  const lines = closingLines({
+    products: page.products,
+    dropped: Object.fromEntries(st.lines.map((l) => [l.product_id, l.dropped])),
+    transfersIn: Object.fromEntries(st.lines.map((l) => [l.product_id, l.transfers_in])),
+    transfersOut: Object.fromEntries(st.lines.map((l) => [l.product_id, l.transfers_out])),
+    sold: Object.fromEntries(st.lines.map((l) => [l.product_id, l.sold])),
+    orders: Object.fromEntries(st.lines.map((l) => [l.product_id, l.orders])),
+    savedDonated: v.donated,
+  });
+  if (gapNeedsNote(lines) && !v.gap_note) return { ok: false, error: "יש פער של 3 זרים או יותר: כתבו הסבר קצר.", status: 400 };
+  const totals = closingTotals(lines);
+  const { error } = await admin.from("stall_closings").upsert(
+    {
+      work_date: page.friday,
+      stall_id: stallId,
+      lines: lines.map(({ title: _t, ...l }) => l),
+      donated_total: totals.donated,
+      gap_total: totals.gap,
+      gap_note: v.gap_note || null,
+      cash_expected: st.cashExpected,
+      cash_counted: v.cash_counted,
+      closed_by: v.employeeId,
+      closed_at: new Date().toISOString(),
+    },
+    { onConflict: "work_date,stall_id" },
+  );
+  if (error) {
+    if (missingTable(error, "stall_closings")) return { ok: false, error: NEED_055, status: 409 };
+    throw new Error(`save closing: ${error.message}`);
+  }
+  return { ok: true, totals };
+}
+
+export type SellerClose = { left: Qty; cash: number | null; at: string; openingCash: number | null };
+
+/** The closing page, with what each seller counted (migration 061), the opening times and the Bit / PayBox sales. */
+export async function loadClosingPage(admin: Admin, settings: ServerSettings, week: BusinessWeek, known?: StallSplitState) {
+  const friday = fridayOf(week);
+  const day = dayRange(friday);
+  const [page, countsRes, salesRes] = await Promise.all([
+    loadClosing(admin, settings, week, known),
+    admin.from("stall_counts").select("stall_id, kind, counts, cash_counted, created_at").eq("work_date", friday),
+    admin
+      .from("orders")
+      .select("stall_id, total_amount, payment_method, status")
+      .eq("order_type", "stall")
+      .eq("status", "completed")
+      .gte("created_at", day.from)
+      .lt("created_at", day.to),
+  ]);
+  // The seller's "סגרתי דוכן" (what is left, the cash in the till) and the change put in the till at "פתחתי דוכן".
+  const seller: Record<string, SellerClose> = {};
+  const opened: Record<string, { cash: number | null; at: string }> = {};
+  const rows = countsRes.error ? [] : countsRes.data ?? [];
+  for (const c of rows) {
+    if (c.kind === "open") opened[String(c.stall_id)] = { cash: c.cash_counted === null ? null : Number(c.cash_counted), at: String(c.created_at) };
+  }
+  for (const c of rows) {
+    if (c.kind !== "close") continue;
+    seller[String(c.stall_id)] = {
+      left: (c.counts ?? {}) as Qty,
+      cash: c.cash_counted === null ? null : Number(c.cash_counted),
+      at: String(c.created_at),
+      openingCash: opened[String(c.stall_id)]?.cash ?? null,
+    };
+  }
+  const digital: Record<string, number> = {};
+  for (const o of salesRes.data ?? []) {
+    if (o.payment_method === "bit" || o.payment_method === "paybox") {
+      digital[String(o.stall_id)] = (digital[String(o.stall_id)] ?? 0) + (Number(o.total_amount) || 0);
+    }
+  }
+  return { ...page, seller, opened, digital, countsReady: !countsRes.error };
+}
+
+/**
+ * Runs a change that may move bouquets between stalls or off them, and keeps
+ * the lists of what was brought (after the driver was there) in step with it,
+ * so the end of the day shows no false gap.
+ */
+export async function withDropSync<R>(admin: Admin, friday: string, productIds: string[], fn: () => Promise<R>): Promise<R> {
+  const lists = async () => {
+    const { data } = await admin.from("stall_inventory").select("stall_id, product_id, initial_stock").in("product_id", productIds);
+    return new Map((data ?? []).map((r) => [`${r.stall_id}|${r.product_id}`, Number(r.initial_stock) || 0]));
+  };
+  const before = await lists();
+  const res = await fn();
+  const after = await lists();
+  const moves: { stall_id: string; product_id: string; delta: number }[] = [];
+  for (const key of new Set([...Array.from(before.keys()), ...Array.from(after.keys())])) {
+    const delta = (after.get(key) ?? 0) - (before.get(key) ?? 0);
+    const [stall_id, product_id] = key.split("|");
+    if (delta !== 0) moves.push({ stall_id, product_id, delta });
+  }
+  // A list fix only: the stock itself already moved.
+  if (moves.length > 0) await adjustDropsForMoves(admin, friday, moves).catch((e) => console.error("drop lists:", e));
+  return res;
 }
 
 /**

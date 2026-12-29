@@ -17,7 +17,7 @@ import { formatDate } from "@/lib/staff/ops/client";
 
 export function LoadingBlock() {
   return (
-    <div className="flex items-center justify-center gap-2 rounded-lg border bg-background p-10 text-sm text-muted-foreground">
+    <div className="flex items-center justify-center gap-2 rounded-lg border bg-card p-10 text-sm text-muted-foreground">
       <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
       {T.loading}
     </div>
@@ -41,7 +41,7 @@ export function ErrorBlock({ message, onRetry }: { message: string; onRetry?: ()
 
 export function EmptyBlock({ message, children }: { message: string; children?: React.ReactNode }) {
   return (
-    <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed bg-background p-8 text-center text-sm text-muted-foreground">
+    <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed bg-card p-8 text-center text-sm text-muted-foreground">
       <Inbox className="h-5 w-5" aria-hidden="true" />
       <p>{message}</p>
       {children}
@@ -55,7 +55,7 @@ export const NativeSelect = React.forwardRef<HTMLSelectElement, React.SelectHTML
     <select
       ref={ref}
       className={cn(
-        "flex h-11 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 md:h-10",
+        "flex h-11 w-full rounded-md border border-input bg-card px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 md:h-10",
         className,
       )}
       {...props}
@@ -102,16 +102,30 @@ export function FormSheet({
   title,
   children,
   footer,
+  quietOpen,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   title: string;
+  /** Opens without going into the first field, so a phone's keyboard stays down. */
+  quietOpen?: boolean;
   children: React.ReactNode;
   footer: React.ReactNode;
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex flex-col" aria-describedby={undefined}>
+      <DialogContent
+        className="flex flex-col outline-none"
+        aria-describedby={undefined}
+        onOpenAutoFocus={
+          quietOpen
+            ? (e) => {
+                e.preventDefault();
+                (e.currentTarget as HTMLElement).focus();
+              }
+            : undefined
+        }
+      >
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
         </DialogHeader>
@@ -151,7 +165,7 @@ export function ConfirmDialog({
         <DialogPrimitive.Overlay className="fixed inset-0 z-[80] bg-black/50" />
         <DialogPrimitive.Content
           role="alertdialog"
-          className="fixed inset-x-4 bottom-4 z-[90] mx-auto max-w-sm space-y-4 rounded-lg bg-background p-5 shadow-xl sm:bottom-auto sm:top-1/2 sm:-translate-y-1/2"
+          className="fixed inset-x-4 bottom-4 z-[90] mx-auto max-w-sm space-y-4 rounded-lg bg-card p-5 shadow-xl sm:bottom-auto sm:top-1/2 sm:-translate-y-1/2"
           onPointerDownOutside={(e) => busy && e.preventDefault()}
         >
           <DialogPrimitive.Title className="text-base font-semibold">{title}</DialogPrimitive.Title>
@@ -193,7 +207,7 @@ export function WeekPicker({
   onChange: (weekStart: string | null) => void;
 }) {
   return (
-    <div className="flex items-center gap-1 rounded-lg border bg-background p-1">
+    <div className="flex items-center gap-1 rounded-lg border bg-card p-1">
       <Button variant="ghost" size="icon" aria-label={OPS.prevWeek} onClick={() => onChange(addDays(weekStart, -7))}>
         <ChevronRight className="h-5 w-5" />
       </Button>
@@ -300,7 +314,7 @@ export function Collapsible({
 
   const contentId = `${storageKey}-content`;
   return (
-    <section className={cn("rounded-lg border bg-background", className)}>
+    <section className={cn("rounded-lg border bg-card", className)}>
       <button
         type="button"
         onClick={toggle}

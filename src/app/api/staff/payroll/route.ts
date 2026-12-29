@@ -4,7 +4,7 @@ import { requireStaff } from "@/lib/staff/guard";
 import { getServerSettings } from "@/lib/settings-server";
 import { moneyStartWeek } from "@/lib/staff/money-start";
 import { currentBusinessWeek, israelDate } from "@/lib/staff/week";
-import { BUDGET_WORK_TYPES, PAID_RESPONSIBILITIES, allocatedTotal, isOwnerEmployee, type PayType } from "@/lib/staff/payroll";
+import { BUDGET_WORK_TYPES, PAID_RESPONSIBILITIES, allocatedTotal, employeeForWeek, isOwnerEmployee, orderPayRate, type PayType } from "@/lib/staff/payroll";
 import { hasPayHistory, rateForWeek } from "@/lib/staff/pay-context";
 import { computePayroll } from "@/lib/staff/owner/week-math";
 import {
@@ -24,6 +24,7 @@ import {
   loadPayContext,
   loadShifts,
 } from "@/lib/staff/owner/data";
+import { readPayout } from "@/lib/staff/payout";
 import { notConfigured, serverError } from "@/lib/staff/owner/api";
 import { loadPayrollEmployees } from "./shared";
 import { closePastWeeksQuietly } from "@/lib/staff/owner/week-close-store";
@@ -90,6 +91,14 @@ export async function GET() {
     if (entriesRes.error && !isMissingTableError(entriesRes.error)) return serverError("payroll entries", entriesRes.error);
     const ready = !entriesRes.error;
 
+    // How each one wants to be paid (migration 066); the phone is where Bit goes.
+    const payoutRes = await admin.from("employees").select("id, phone, payout_method, payout_note");
+    const payouts = new Map(
+      ((payoutRes.error ? [] : payoutRes.data ?? []) as { id: string; phone: string | null; payout_method: string | null; payout_note: string | null }[]).map(
+        (r) => [String(r.id), { ...readPayout(r), phone: r.phone }] as const,
+      ),
+    );
+
     const names = new Map(people.map((p) => [p.id, p.full_name]));
     const employees: PayrollEmployeeView[] = people
       .filter((p) => p.is_active !== false && !p.deleted_at && !isOwnerEmployee(p))
@@ -125,10 +134,11 @@ export async function GET() {
                 fold_pay_rate: n(p.fold_pay_rate),
                 since: null,
               },
+          payout: payouts.get(p.id) ?? null,
           history: [...history].reverse(),
           paysResponsibility: allRoles.some((r) => PAID_RESPONSIBILITIES.includes(r)),
-          // Only the order manager is paid per order through their own link (owner, 2026-12-09).
-          paysOrders: allRoles.includes("customer_manager") && !allRoles.includes("owner"),
+          // Every worker is paid per order through their own link (owner, 2026-12-28); owners are not in this list.
+          paysOrders: !allRoles.includes("owner"),
           budgetPaid: workTypes.some((w) => BUDGET_WORK_TYPES.includes(w)),
         };
       })
@@ -174,6 +184,14 @@ export async function GET() {
       linesByWeek,
     });
 
+    // Whoever has orders through their link that didn't reach the customer yet: seen now, paid after Friday.
+    const coming = new Map<string, { orders: number; amount: number }>();
+    ctx.coming?.get(week.weekStart)?.forEach((orders, id) => {
+      const e = payEmployees.find((x) => x.id === id);
+      const rate = e ? orderPayRate(employeeForWeek(e, ctx, week.weekStart)) : 0;
+      if (rate > 0) coming.set(id, { orders, amount: Math.round(orders * rate * 100) / 100 });
+    });
+
     // Before migration 046 there is no payments table: the screen says so.
     const payments = paymentsRes.error
       ? null
@@ -199,6 +217,7 @@ export async function GET() {
           ),
           names,
           exclusions,
+          coming,
           now,
           startWeek: moneyStartWeek(settings),
         });

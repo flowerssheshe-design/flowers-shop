@@ -19,6 +19,9 @@ export function rateLimit(key: string, limit: number, windowMs: number, now = Da
 }
 
 export function clientIp(req: Request): string {
+  // Netlify's own header first: the other one can be sent by the visitor.
+  const own = req.headers.get("x-nf-client-connection-ip");
+  if (own) return own.trim();
   const fwd = req.headers.get("x-forwarded-for");
   return (fwd?.split(",")[0] ?? req.headers.get("x-real-ip") ?? "unknown").trim();
 }

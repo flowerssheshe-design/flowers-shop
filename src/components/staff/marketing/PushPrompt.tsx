@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Bell, BellOff, Share, X } from "lucide-react";
 import {
@@ -11,6 +12,7 @@ import {
   type PromptMode,
 } from "@/lib/staff/marketing/push-prompt";
 import { isTrackedPath } from "@/lib/staff/marketing/tracking";
+import { MESSAGES_PATH } from "@/lib/shop";
 
 const VAPID_KEY = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ?? "";
 const SHOW_AFTER_MS = 8000;
@@ -74,17 +76,19 @@ export function askPushOnSignup(afterSignup: Promise<boolean>): void {
     if (isIosDevice(navigator.userAgent, navigator.maxTouchPoints) && !isStandalone()) return;
     const permission = Notification.permission === "granted" ? Promise.resolve("granted" as NotificationPermission) : Notification.requestPermission();
     void Promise.all([permission, afterSignup])
-      .then(([p, ok]) => (p === "granted" && ok ? subscribe() : false))
+      .then(([p, ok]) => (p === "granted" && ok ? subscribe(true) : false))
       .catch(() => false);
   } catch {
     // no notifications on this browser
   }
 }
 
-async function subscribe(): Promise<boolean> {
+/** `explicit`: the customer asked for it now. Otherwise only keeps this device's row up to date. */
+async function subscribe(explicit: boolean): Promise<boolean> {
   const reg = await navigator.serviceWorker.register("/sw.js");
   await navigator.serviceWorker.ready;
   let sub = await reg.pushManager.getSubscription();
+  if (!sub && !explicit) return false;
   if (!sub) {
     sub = await reg.pushManager.subscribe({
       userVisibleOnly: true,
@@ -94,9 +98,13 @@ async function subscribe(): Promise<boolean> {
   const res = await fetch("/api/push/subscribe", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(sub.toJSON()),
+    body: JSON.stringify({ ...sub.toJSON(), explicit }),
   });
-  return res.ok;
+  if (!res.ok) return false;
+  const data = (await res.json().catch(() => ({}))) as { stored?: boolean };
+  // Turned off from the account or by "הסר": show it as off here too.
+  if (data.stored === false) writeOff(true);
+  return data.stored !== false;
 }
 
 async function unsubscribe(): Promise<void> {
@@ -115,7 +123,7 @@ type ToggleState = "loading" | "on" | "off" | "blocked" | "unsupported" | "ios";
 
 const TOGGLE_TEXT: Record<ToggleState, string> = {
   loading: "בודקים…",
-  on: "פעילות. נשלח הודעה קצרה לפני שההזמנות לשבת נסגרות.",
+  on: "פעילות: תזכורות לפני שההזמנות נסגרות, זרים חדשים ומבצעים.",
   off: "כבויות. אפשר להפעיל בכל רגע.",
   blocked: "חסומות בדפדפן. כדי להפעיל, מאשרים התראות לאתר בהגדרות הדפדפן.",
   unsupported: "הדפדפן הזה לא תומך בהתראות.",
@@ -160,7 +168,7 @@ export function NotificationToggle() {
           return;
         }
         writeOff(false);
-        setState((await subscribe()) ? "on" : "off");
+        setState((await subscribe(true)) ? "on" : "off");
       }
     } catch {
       // keep the current state
@@ -217,7 +225,7 @@ export function PushPrompt() {
     if (!VAPID_KEY || !isTrackedPath(pathname)) return;
     try {
       if (pushSupported() && Notification.permission === "granted" && !readOff()) {
-        void subscribe().catch(() => undefined);
+        void subscribe(false).catch(() => undefined);
       }
     } catch {
       // ignore
@@ -265,7 +273,7 @@ export function PushPrompt() {
         return;
       }
       writeOff(false);
-      const ok = await subscribe();
+      const ok = await subscribe(true);
       if (ok) {
         setMessage("מעולה! נעדכן אתכם לפני שההזמנות לשבת נסגרות 🌸");
         writeDismissed();
@@ -301,9 +309,12 @@ export function PushPrompt() {
             </p>
             <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
               {mode === "ask"
-                ? "הודעה קצרה פעמיים בשבוע: כשאפשר עוד להזמין מראש, ולפני שישי. בלי ספאם, ואפשר לכבות בכל רגע."
+                ? "נשלח הודעות פרסומת לטלפון: תזכורות להזמין, זרים חדשים ומבצעים. אפשר לכבות בכל רגע."
                 : "באייפון אפשר לקבל התראות רק מהאתר שבמסך הבית. זה לוקח 10 שניות:"}
             </p>
+            <Link href={MESSAGES_PATH} className="mt-1 inline-block text-sm text-primary underline underline-offset-4">
+              איך מכבים ומה נשמר
+            </Link>
           </div>
           <button
             type="button"

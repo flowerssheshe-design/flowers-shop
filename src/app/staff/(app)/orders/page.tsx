@@ -1,5 +1,5 @@
 import { requireStaffPage } from "@/lib/staff/page-guard";
-import { hasRole } from "@/lib/staff/access";
+import { approvesOrders, hasRole } from "@/lib/staff/access";
 import { OrdersDesk } from "@/components/staff/ops2/OrdersDesk";
 import { ManagerOrders } from "@/components/staff/ops2/OrdersStats";
 import { Preload } from "@/components/staff/Preload";
@@ -13,6 +13,12 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ a
   const manager = hasRole(employee, "owner") || hasRole(employee, "ops_manager");
   const desk = !manager || (await searchParams).as === "orders";
   // This week's orders (and the desk's requests) come with the page.
-  const data = await preload(desk ? ["/api/staff/orders", "/api/staff/stock-requests", "/api/staff/orders/regulars"] : ["/api/staff/orders"]);
-  return <Preload data={data}>{desk ? <OrdersDesk /> : <ManagerOrders me={employee} />}</Preload>;
+  const data = await preload(
+    desk
+      ? ["/api/staff/orders", "/api/staff/stock-requests", "/api/staff/orders/regulars"]
+      : ["/api/staff/orders"],
+  );
+  // Approving is for the owners and the orders manager; the server checks it again.
+  const canApprove = approvesOrders(employee);
+  return <Preload data={data}>{desk ? <OrdersDesk canApprove={canApprove} /> : <ManagerOrders me={employee} canApprove={canApprove} />}</Preload>;
 }

@@ -85,7 +85,7 @@ export function PushReminders() {
                 id={`hour-${k}`}
                 value={r.hour}
                 onChange={(e) => set(k, { hour: Number(e.target.value) })}
-                className="h-10 rounded-md border bg-background px-2 text-sm"
+                className="h-10 rounded-md border bg-card px-2 text-sm"
                 dir="ltr"
               >
                 {Array.from({ length: 24 }, (_, h) => (

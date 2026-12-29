@@ -1,9 +1,11 @@
+import { tidyPhone } from "@/lib/customer-phone";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireStaff } from "@/lib/staff/guard";
 import { getUserOrderStats } from "@/lib/auth";
 import { loadProfiles } from "@/lib/staff/owner/customers-server";
+import { consentFields, removePushDevices, updateProfile } from "@/lib/staff/marketing/opt-out";
 import { badRequest, notConfigured, readJson, serverError } from "@/lib/staff/owner/api";
 
 export const runtime = "nodejs";
@@ -13,7 +15,7 @@ const IdSchema = z.string().uuid();
 
 const PatchSchema = z.object({
   full_name: z.string().trim().min(2, "שם קצר מדי").max(100),
-  phone: z.string().trim().max(30).optional().default(""),
+  phone: z.string().trim().max(40).optional().default("").transform(tidyPhone),
   address: z.string().trim().max(300).optional().default(""),
   customer_status: z.enum(["regular", "returning"]),
   discount_percent: z.number().min(0).max(100),
@@ -76,7 +78,7 @@ export async function GET(_req: Request, ctx: Ctx) {
         full_name: profile?.full_name ?? null,
         phone: profile?.phone ?? null,
         address: profile?.address ?? null,
-        notification_opt_in: profile?.notification_opt_in ?? true,
+        notification_opt_in: profile?.notification_opt_in === true,
         customer_status: profile?.customer_status === "returning" ? "returning" : "regular",
         discount_percent: Number(profile?.discount_percent ?? 0) || 0,
         admin_notes: profile?.admin_notes ?? "",
@@ -110,19 +112,25 @@ export async function PATCH(req: Request, ctx: Ctx) {
   try {
     const admin = createAdminClient();
     await admin.rpc("ensure_profile", { uid: id });
-    const { error } = await admin
-      .from("profiles")
-      .update({
-        full_name: body.full_name,
-        phone: body.phone || null,
-        address: body.address || null,
-        customer_status: body.customer_status,
-        discount_percent: Math.round(body.discount_percent * 100) / 100,
-        admin_notes: body.admin_notes.trim() || null,
-        notification_opt_in: body.notification_opt_in,
-      })
-      .eq("id", id);
+    // Staff can only turn messages off: agreeing is the customer's own act
+    // (סעיף 30א לחוק התקשורת).
+    const current = await admin.from("profiles").select("notification_opt_in").eq("id", id).maybeSingle();
+    if (current.error) throw new Error(`profiles: ${current.error.message}`);
+    const agrees = (current.data as { notification_opt_in?: boolean | null } | null)?.notification_opt_in === true;
+    if (body.notification_opt_in && !agrees) {
+      return badRequest("רק הלקוח יכול לאשר קבלת פרסומות, בפרטי החשבון שלו באתר.");
+    }
+    const { error } = await updateProfile(admin, id, {
+      full_name: body.full_name,
+      phone: body.phone || null,
+      address: body.address || null,
+      customer_status: body.customer_status,
+      discount_percent: Math.round(body.discount_percent * 100) / 100,
+      admin_notes: body.admin_notes.trim() || null,
+      ...(agrees && !body.notification_opt_in ? consentFields(false, "staff") : {}),
+    });
     if (error) throw new Error(`profiles: ${error.message}`);
+    if (agrees && !body.notification_opt_in) await removePushDevices(admin, [id]);
     return NextResponse.json({ ok: true });
   } catch (e) {
     return serverError("customers/id", e);

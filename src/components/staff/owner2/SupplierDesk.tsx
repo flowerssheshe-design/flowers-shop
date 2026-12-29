@@ -106,7 +106,7 @@ function OrderTable({ rows, draft, setDraft }: { rows: Row[]; draft: Draft; setD
                     type="checkbox"
                     checked={fixed}
                     onChange={(e) => set({ mode: e.target.checked ? "total" : "extra" })}
-                    className="h-5 w-5 accent-[#1E2934]"
+                    className="h-5 w-5 accent-primary"
                   />
                   כולל הזמנות
                 </label>
@@ -273,7 +273,7 @@ function ThisWeek({ onPast }: { onPast: () => void }) {
           aria-label="הערה לספק"
           rows={2}
           disabled={!w.ready061}
-          className="w-full rounded-xl border border-border bg-card px-3.5 py-3 text-[15px] outline-none focus:border-[#1E2934]"
+          className="w-full rounded-xl border border-border bg-card px-3.5 py-3 text-[15px] outline-none focus:border-primary"
         />
         {!w.ready061 && <Muted>כדי לשמור הערה לספק צריך להריץ את מיגרציה 061</Muted>}
         <div className="flex flex-wrap gap-2">

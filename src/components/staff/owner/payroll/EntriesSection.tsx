@@ -6,16 +6,16 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/components/ui/toaster";
 import { fmtDate, sendJson } from "@/components/staff/owner/shared";
+import { IconButton } from "@/components/staff/ui/IconButton";
 import { Muted } from "@/components/staff/ui/kit";
 import { ConfirmDialog, Field, FormError, FormSheet, NativeSelect } from "@/components/staff/ops/common";
 import { T } from "@/lib/staff/labels";
 import { addDays } from "@/lib/staff/week";
-import { formatILS } from "@/lib/utils";
 import type { PayrollEntryView, PayrollResponse } from "@/lib/staff/owner/pay-summary";
+import { FoldRow, shekels } from "./FlowParts";
 import { P } from "./labels";
 
 export function EntriesSection({ data, onChanged }: { data: PayrollResponse; onChanged: () => void }) {
-  const [adding, setAdding] = React.useState(false);
   const [toDelete, setToDelete] = React.useState<PayrollEntryView | null>(null);
   const [deleting, setDeleting] = React.useState(false);
   const { toast } = useToast();
@@ -39,41 +39,26 @@ export function EntriesSection({ data, onChanged }: { data: PayrollResponse; onC
     <div>
       {data.entries.length === 0 && <Muted className="py-2">{P.noEntries}</Muted>}
       {data.entries.map((x) => (
-        <div key={x.id} className="flex min-h-12 items-center justify-between gap-2 border-t border-[#ECE8DE] first:border-t-0">
-          <span className="min-w-0">
-            <span className="block truncate">
-              {x.employee_name ?? x.payee_name ?? P.noEmployee} <span className="text-sm text-muted-foreground">· {x.description}</span>
+        <FoldRow
+          key={x.id}
+          title={x.employee_name ?? x.payee_name ?? P.noEmployee}
+          sub={
+            <span className="min-w-0 break-words">
+              {x.description} · שבוע {fmtDate(x.week_start)}
             </span>
-            <span className="block text-xs text-muted-foreground">שבוע {fmtDate(x.week_start)}</span>
-          </span>
-          <span className="flex shrink-0 items-center gap-1">
-            <b className="font-medium tabular-nums">{formatILS(x.amount)}</b>
-            <button
-              type="button"
-              className="inline-flex h-11 w-9 items-center justify-center text-muted-foreground hover:text-destructive"
-              onClick={() => setToDelete(x)}
-              aria-label={`${P.deleteEntry}: ${x.description}`}
-            >
+          }
+          end={shekels(x.amount)}
+          action={
+            <IconButton label={`${P.deleteEntry}: ${x.description}`} onClick={() => setToDelete(x)} className="-me-2 text-muted-foreground hover:text-attention-ink">
               <Trash2 className="h-4 w-4" aria-hidden="true" />
-            </button>
-          </span>
-        </div>
+            </IconButton>
+          }
+        />
       ))}
 
-      {adding && (
-        <EntryForm
-          data={data}
-          onClose={() => setAdding(false)}
-          onSaved={() => {
-            setAdding(false);
-            toast({ title: T.saved, variant: "success" });
-            onChanged();
-          }}
-        />
-      )}
       <ConfirmDialog
         open={toDelete !== null}
-        title={toDelete ? `${P.deleteEntry}: ${toDelete.description} (${formatILS(toDelete.amount)})?` : P.deleteEntry}
+        title={toDelete ? `${P.deleteEntry}: ${toDelete.description} (${shekels(toDelete.amount)})?` : P.deleteEntry}
         description={P.deleteEntryConfirm}
         confirmLabel={T.delete}
         busy={deleting}

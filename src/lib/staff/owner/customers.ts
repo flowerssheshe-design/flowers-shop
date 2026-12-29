@@ -1,5 +1,6 @@
 // Pure: the customers list for the owner ("לקוחות").
 
+import { phoneMatches } from "@/lib/customer-phone";
 import { effectiveDiscountPercent } from "@/lib/pricing";
 
 export type CustomerProfileRow = {
@@ -59,7 +60,6 @@ export function buildCustomerList(args: {
   const ids = new Set<string>([...args.users.map((u) => u.id), ...args.profiles.map((p) => p.id)]);
   const emails = new Map(args.users.map((u) => [u.id, u]));
   const q = (args.query ?? "").trim().toLowerCase();
-  const qDigits = q.replace(/\D/g, "");
 
   const list: CustomerListItem[] = [];
   for (const id of Array.from(ids)) {
@@ -90,8 +90,7 @@ export function buildCustomerList(args: {
     };
     if (q) {
       const hay = `${item.full_name ?? ""} ${item.email ?? ""} ${item.phone ?? ""}`.toLowerCase();
-      const phoneDigits = (item.phone ?? "").replace(/\D/g, "");
-      const hit = hay.includes(q) || (qDigits.length >= 3 && phoneDigits.includes(qDigits));
+      const hit = hay.includes(q) || phoneMatches(item.phone, q);
       if (!hit) continue;
     }
     list.push(item);

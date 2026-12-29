@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { Frank_Ruhl_Libre, Heebo } from "next/font/google";
 import { ToastProvider } from "@/components/ui/toaster";
 import { VisitTracker } from "@/components/VisitTracker";
 import { AnnouncementBanner } from "@/components/AnnouncementBanner";
@@ -6,6 +7,10 @@ import { PushPrompt } from "@/components/staff/marketing/PushPrompt";
 import { StoreModeProvider } from "@/context/StoreModeContext";
 import { SystemSettingsProvider } from "@/context/SystemSettingsContext";
 import "./globals.css";
+
+// Served from our own site (next/font), so the brand fonts always load.
+const heebo = Heebo({ subsets: ["hebrew", "latin"], variable: "--font-heebo", display: "swap" });
+const frank = Frank_Ruhl_Libre({ subsets: ["hebrew", "latin"], variable: "--font-frank", display: "swap" });
 
 export const metadata: Metadata = {
   title: "פרחים לכבוד שבת קודש – חנות פרחים",
@@ -30,8 +35,6 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  maximumScale: 1,
-  userScalable: false,
   themeColor: "#0e6b48",
 };
 
@@ -41,7 +44,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="he" dir="rtl" suppressHydrationWarning>
+    <html lang="he" dir="rtl" className={`${heebo.variable} ${frank.variable}`} suppressHydrationWarning>
       <body className="min-h-screen bg-background font-sans">
         <VisitTracker />
         <PushPrompt />

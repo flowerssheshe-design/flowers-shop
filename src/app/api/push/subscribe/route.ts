@@ -20,6 +20,8 @@ const Body = z.object({
     p256dh: z.string().min(20).max(200).regex(B64URL),
     auth: z.string().min(8).max(100).regex(B64URL),
   }),
+  /** true: the customer just turned notifications on. Otherwise the browser only keeps an existing one up to date. */
+  explicit: z.boolean().optional().default(false),
 });
 
 const Unsubscribe = z.object({ endpoint: z.string().url().max(1000) });
@@ -54,12 +56,27 @@ export async function POST(req: Request) {
   // Don't wipe a known user with null when the same browser subscribes logged out.
   if (userId) row.user_id = userId;
 
+  if (!parsed.data.explicit) {
+    // A device that was removed (the customer asked for no messages) stays removed.
+    const { data, error } = await admin
+      .from("push_subscriptions")
+      .update(row)
+      .eq("endpoint", parsed.data.endpoint)
+      .select("id");
+    if (error) {
+      console.error("push sync error:", error.message);
+      return NextResponse.json({ error: "העדכון נכשל" }, { status: 500 });
+    }
+    return NextResponse.json({ ok: true, stored: (data ?? []).length > 0 });
+  }
+  row.created_at = new Date().toISOString();
+
   const { error } = await admin.from("push_subscriptions").upsert(row, { onConflict: "endpoint" });
   if (error) {
     console.error("push subscribe error:", error.message);
     return NextResponse.json({ error: "ההרשמה להתראות נכשלה. נסו שוב." }, { status: 500 });
   }
-  return NextResponse.json({ ok: true });
+  return NextResponse.json({ ok: true, stored: true });
 }
 
 /** Public: removes a subscription (the browser knows its own endpoint). */

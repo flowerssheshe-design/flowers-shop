@@ -1,7 +1,9 @@
 import "server-only";
 import webpush from "web-push";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { adTitle, pushAllowed } from "./consent";
 import { fetchAll } from "./data";
+import { optedOutIds } from "./opt-out";
 import { writeLog, type LogRow } from "./whatsapp-send";
 
 type Admin = ReturnType<typeof createAdminClient>;
@@ -32,7 +34,8 @@ export async function countSubscribers(admin: Admin): Promise<number> {
 }
 
 /**
- * Sends a notification to every subscriber, removes subscriptions the browser
+ * Sends an advertisement to every subscriber (labelled "פרסומת", without
+ * customers who turned messages off), removes subscriptions the browser
  * has revoked (404/410), and logs every attempt to message_log.
  */
 export async function sendPushToAll(
@@ -40,10 +43,18 @@ export async function sendPushToAll(
   payload: PushPayload,
 ): Promise<{ sent: number; failed: number; removed: number; total: number }> {
   ensureVapid();
-  const subs = await fetchAll<SubRow>((a, b) =>
-    admin.from("push_subscriptions").select("id, endpoint, p256dh, auth").order("created_at").range(a, b) as never,
-  );
-  const body = JSON.stringify(payload);
+  const [rows, optedOut] = await Promise.all([
+    fetchAll<SubRow & { user_id: string | null; created_at: string | null }>((a, b) =>
+      admin
+        .from("push_subscriptions")
+        .select("id, endpoint, p256dh, auth, user_id, created_at")
+        .order("created_at")
+        .range(a, b) as never,
+    ),
+    optedOutIds(admin),
+  ]);
+  const subs = rows.filter((s) => pushAllowed(s, optedOut));
+  const body = JSON.stringify({ ...payload, title: adTitle(payload.title), ad: true });
   const logs: LogRow[] = [];
   const gone: string[] = [];
   let sent = 0;
@@ -89,7 +100,13 @@ export async function sendPushToAll(
  * subscriptions), and removes the ones the browser revoked. Never throws:
  * a notification is a nice-to-have, the order itself is already saved.
  */
-export async function sendPushToEmployees(admin: Admin, employeeIds: string[], payload: PushPayload): Promise<number> {
+export async function sendPushToEmployees(
+  admin: Admin,
+  employeeIds: string[],
+  payload: PushPayload,
+  /** How long a phone that is off can still get it later (default: half an hour). */
+  ttlSeconds = 60 * 30,
+): Promise<number> {
   if (!pushConfigured() || employeeIds.length === 0) return 0;
   try {
     ensureVapid();
@@ -105,7 +122,7 @@ export async function sendPushToEmployees(admin: Admin, employeeIds: string[], p
       ((data ?? []) as SubRow[]).map(async (s) => {
         try {
           await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, body, {
-            TTL: 60 * 30,
+            TTL: ttlSeconds,
             urgency: "high",
           });
           sent += 1;

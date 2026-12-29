@@ -67,6 +67,8 @@ export type Order = {
   greeting_note?: string | null;
   updated_at?: string;
   inventory_deducted?: boolean;
+  /** The Friday the order is for (migration 058). */
+  for_friday?: string | null;
 };
 
 export type SupplierAggregate = {

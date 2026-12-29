@@ -109,7 +109,8 @@ export function supabaseWeekCloseStore(admin: Admin): WeekCloseStore {
         loadSupplierLines(admin, [weekStart]),
         admin.from("business_weeks").select("supplier_ordered_at").eq("week_start", weekStart).maybeSingle(),
         loadBudgets(admin, [weekStart]),
-        loadPayContext(admin, { strict: true }),
+        // The Friday is over for this week, also when it closes on Friday itself.
+        loadPayContext(admin, { strict: true, asOf: addDays(weekStart, 6) }),
       ]);
       return {
         orders,
@@ -132,16 +133,28 @@ export function supabaseWeekCloseStore(admin: Admin): WeekCloseStore {
     insertArchive: (payload) => insertArchiveRow(admin, payload),
 
     async upsertPayroll(rows) {
-      const { error } = await admin.from("payroll_weeks").upsert(rows, { onConflict: "week_start,employee_id" });
+      const save = (list: object[]) => admin.from("payroll_weeks").upsert(list, { onConflict: "week_start,employee_id" });
+      let { error } = await save(rows);
+      // Before migration 066 only the total is kept.
+      if (error && isMissingColumnError(error)) {
+        ({ error } = await save(rows.map(({ responsibility_amount: _r, orders_count: _c, orders_amount: _a, ...row }) => row)));
+      }
       if (error) throw new Error(`payroll_weeks: ${error.message}`);
     },
 
     async archiveOrders(ids) {
       for (let i = 0; i < ids.length; i += 200) {
+        const part = ids.slice(i, i + 200);
+        // What each order was is kept (migration 065): a worker's link order still counts for them.
+        for (const was of ["completed", "approved", "pending_payment"]) {
+          const kept = await admin.from("orders").update({ status: "archived", status_before_archive: was }).in("id", part).eq("status", was);
+          if (kept.error && isMissingColumnError(kept.error)) break;
+          if (kept.error) throw new Error(`orders: ${kept.error.message}`);
+        }
         const { error } = await admin
           .from("orders")
           .update({ status: "archived" })
-          .in("id", ids.slice(i, i + 200))
+          .in("id", part)
           .neq("status", "cancelled");
         if (error) throw new Error(`orders: ${error.message}`);
       }
@@ -171,11 +184,17 @@ export async function runWeekClose(now: Date = new Date()): Promise<WeekCloseRes
 
 /**
  * Closes past weeks before a page reads them, so a finished week's pay is
- * saved and shows (pay and money pages). Never fails the page.
+ * saved and shows (pay and money pages). Never fails the page. Once all past
+ * weeks are closed there is nothing to do until the next week, so for a few
+ * minutes it isn't asked again: these pages open faster.
  */
+let allClosed: { week: string; until: number } | null = null;
 export async function closePastWeeksQuietly(now: Date = new Date(), where = "staff"): Promise<void> {
   try {
+    const week = currentBusinessWeek(await getServerSettings(), now).weekStart;
+    if (allClosed?.week === week && now.getTime() < allClosed.until) return;
     const r = await runWeekClose(now);
+    if (!r.errors.length && !r.skipped.length) allClosed = { week, until: now.getTime() + 5 * 60_000 };
     if (r.errors.length) console.error(`[${where}] week close errors:`, r.errors);
   } catch (e) {
     console.error(`[${where}] week close failed:`, e);

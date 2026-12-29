@@ -13,8 +13,16 @@ import { addDays } from "@/lib/staff/week";
 type Admin = { from: (table: string) => unknown };
 type Range = { from: Date | string; to: Date | string };
 
-/** How many Fridays after this one a customer can order for. */
-export const FRIDAYS_AHEAD = 3;
+/**
+ * How many Fridays after this one an order can be for. 0 = only this Friday
+ * (owner, 2026-12-28, for now). To bring later Fridays back, set 3; before
+ * that, week-close.ts must stop archiving orders of a Friday still to come,
+ * and OrderEdit.tsx needs a way to move an order to another Friday.
+ */
+export const FRIDAYS_AHEAD: number = 0;
+
+/** Said when an order is asked for a later Friday. */
+export const ONLY_THIS_FRIDAY = "כרגע אפשר להזמין רק לשישי הקרוב.";
 
 /** The Friday of a business week (weeks start on Sunday). */
 export function fridayOfWeek(weekStart: string): string {
@@ -80,9 +88,9 @@ export async function notAfterWeek<Q>(admin: Admin, query: Q, weekStart: string)
 }
 
 /** The Fridays a customer can pick: this one (when still open) and up to 3 more. */
-export function orderableFridays(weekStart: string, thisFridayOpen: boolean): string[] {
+export function orderableFridays(weekStart: string, thisFridayOpen: boolean, ahead = FRIDAYS_AHEAD): string[] {
   const first = fridayOfWeek(weekStart);
   const out: string[] = thisFridayOpen ? [first] : [];
-  for (let i = 1; i <= FRIDAYS_AHEAD; i++) out.push(addDays(first, 7 * i));
+  for (let i = 1; i <= ahead; i++) out.push(addDays(first, 7 * i));
   return out;
 }

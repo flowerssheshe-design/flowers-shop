@@ -53,7 +53,7 @@ export function StallsView({ tabs }: { me?: ShellEmployee; tabs?: React.ReactNod
       {/* Icons rather than text buttons (owner, 2026-12-10): add sits next to the tabs. */}
       <div className="flex items-start justify-between gap-2 lg:max-w-3xl">
         {tabs ?? <span />}
-        <IconButton label={OPS.addStall} onClick={() => setEditing("new")} className="bg-[#1E2934] text-white">
+        <IconButton label={OPS.addStall} onClick={() => setEditing("new")} className="bg-primary text-white">
           <Plus className="h-5 w-5" aria-hidden="true" />
         </IconButton>
       </div>

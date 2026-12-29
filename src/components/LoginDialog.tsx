@@ -15,14 +15,18 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
-import { CLUB_DISCOUNT_THRESHOLD } from "@/types";
+import { useSystemSettings } from "@/lib/useSystemSettings";
+import { PrivacyNotice } from "@/components/legal/PrivacyNotice";
 
 type Props = {
   open: boolean;
   onOpenChange: (v: boolean) => void;
   reason?: string;
   initialMode?: Mode;
-  onSuccess?: () => void;
+  /** From an order's own page: the name is known, and the order joins the account. */
+  initialName?: string;
+  orderToken?: string;
+  onSuccess?: (mode: Mode) => void;
 };
 
 type Mode = "login" | "register";
@@ -32,26 +36,30 @@ export function LoginDialog({
   onOpenChange,
   reason,
   initialMode = "login",
+  initialName = "",
+  orderToken,
   onSuccess,
 }: Props) {
   const [mode, setMode] = useState<Mode>(initialMode);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [fullName, setFullName] = useState("");
-  const [optIn, setOptIn] = useState(true);
+  const [fullName, setFullName] = useState(initialName);
+  // Never ticked for the customer: agreeing to advertisements is their own act
+  // (סעיף 30א לחוק התקשורת), and signing up works without it.
+  const [optIn, setOptIn] = useState(false);
+  const settings = useSystemSettings();
+  const threshold = Number(settings.club_discount_threshold ?? 0) || 0;
+  const percent = Number(settings.member_discount_percent ?? 0) || 0;
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (open) {
       setMode(initialMode);
+      if (initialName) setFullName((v) => v || initialName);
       setError(null);
     }
-  }, [open, initialMode]);
-
-  useEffect(() => {
-    if (mode === "register") setOptIn(true);
-  }, [mode]);
+  }, [open, initialMode, initialName]);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -68,6 +76,7 @@ export function LoginDialog({
       const body: Record<string, unknown> = {
         email: email.trim(),
         password,
+        ...(orderToken ? { order_token: orderToken } : {}),
       };
       if (mode === "register") {
         body.full_name = fullName.trim();
@@ -85,7 +94,7 @@ export function LoginDialog({
         );
       }
       signedUp(true);
-      onSuccess?.();
+      onSuccess?.(mode);
       onOpenChange(false);
     } catch (e) {
       signedUp(false);
@@ -102,9 +111,9 @@ export function LoginDialog({
           <DialogTitle>התחברות / הרשמה</DialogTitle>
         </DialogHeader>
 
-        <div className="p-4 pt-0">
+        <div className="p-4">
           {reason && (
-            <p className="mb-3 rounded-md border border-primary/15 bg-cream/60 p-2 text-xs text-foreground/80">
+            <p className="mb-3 rounded-md border border-primary/15 bg-cream/60 p-2.5 text-sm text-foreground/80">
               {reason}
             </p>
           )}
@@ -112,9 +121,10 @@ export function LoginDialog({
           <div className="mb-4 grid grid-cols-2 rounded-full border border-primary/15 bg-muted/50 p-1 text-sm">
             <button
               type="button"
+              aria-pressed={mode === "login"}
               onClick={() => setMode("login")}
               className={cn(
-                "rounded-full px-3 py-1.5 transition",
+                "min-h-11 rounded-full px-3 transition",
                 mode === "login"
                   ? "bg-primary text-primary-foreground shadow"
                   : "text-foreground/70",
@@ -124,9 +134,10 @@ export function LoginDialog({
             </button>
             <button
               type="button"
+              aria-pressed={mode === "register"}
               onClick={() => setMode("register")}
               className={cn(
-                "rounded-full px-3 py-1.5 transition",
+                "min-h-11 rounded-full px-3 transition",
                 mode === "register"
                   ? "bg-primary text-primary-foreground shadow"
                   : "text-foreground/70",
@@ -184,7 +195,7 @@ export function LoginDialog({
               <div className="text-center">
                 <Link
                   href="/forgot-password"
-                  className="text-xs font-medium text-primary hover:underline"
+                  className="inline-flex min-h-11 items-center text-sm font-medium text-primary hover:underline"
                 >
                   שכחתי סיסמה?
                 </Link>
@@ -204,19 +215,19 @@ export function LoginDialog({
                 />
                 <span className="flex-1 leading-snug">
                   <span className="flex items-center gap-1 font-medium">
-                    <Bell className="h-3.5 w-3.5 text-primary" />
-                    אישור קבלת הודעות ועדכונים
+                    <Bell className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+                    אני רוצה לקבל פרסומות מ&quot;לתת מהלב&quot; (לא חובה)
                   </span>
                   <span className="block text-xs text-muted-foreground">
-                    מאשר/ת קבלת הודעות על סטטוס הזמנה, זרים חדשים, מבצעים ועדכונים
-                    לשבת קודש. ניתן להסיר בכל עת מהגדרות החשבון.
+                    תזכורות להזמין, זרים חדשים ומבצעים, בוואטסאפ ובהתראות לטלפון. אפשר להפסיק בכל רגע בפרטי החשבון או
+                    בתשובה &quot;הסר&quot;.
                   </span>
                 </span>
               </label>
             )}
 
             {error && (
-              <p className="rounded-md border border-destructive/40 bg-destructive/10 p-2 text-sm text-destructive">
+              <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 p-2 text-sm text-destructive">
                 {error}
               </p>
             )}
@@ -236,12 +247,14 @@ export function LoginDialog({
               )}
             </Button>
 
-            <p className="text-center text-xs text-muted-foreground">
-              {mode === "login"
-                ? `אין לכם חשבון? עברו להרשמה וקבלו מעקב הזמנות והנחת קונה קבוע אחרי ${CLUB_DISCOUNT_THRESHOLD} הזמנות.`
-                : "בהרשמה תקבלו גישה לפרטי החשבון ומעקב הזמנות."
-              }
-            </p>
+            {mode === "login" ? (
+              <p className="text-center text-sm text-muted-foreground">
+                אין לכם חשבון? עברו להרשמה וקבלו מעקב הזמנות
+                {threshold > 0 && percent > 0 ? ` והנחת קונה קבוע אחרי ${threshold} הזמנות` : ""}.
+              </p>
+            ) : (
+              <PrivacyNotice use="signup" />
+            )}
           </form>
         </div>
       </DialogContent>

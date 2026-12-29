@@ -39,7 +39,7 @@ export async function PUT(req: Request) {
     const roles = Array.isArray(target.roles) ? [...target.roles, target.role] : [target.role];
     const paysResponsibility = roles.some((r) => PAID_RESPONSIBILITIES.includes(r));
     if (!paysResponsibility && v.responsibility_pay !== null && v.responsibility_pay > 0) {
-      return jsonError("שכר על אחריות רק למנהל תפעול או לאחראי לקוחות ואתר.", 400);
+      return jsonError("שכר על אחריות רק לאחראי תפעול או לאחראי הזמנות.", 400);
     }
     const round = (n: number | null) => (n === null ? null : Math.round(n * 100) / 100);
     const base = {

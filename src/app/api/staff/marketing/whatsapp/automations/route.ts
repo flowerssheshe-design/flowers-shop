@@ -12,8 +12,9 @@ import {
   type AutomationKind,
 } from "@/lib/staff/marketing/automations";
 import { isMissingSchema } from "@/lib/staff/marketing/data";
-import { loadAutomations } from "@/lib/staff/marketing/runner";
-import { whatsappConfigured } from "@/lib/staff/marketing/whatsapp-send";
+import { missingAdError, missingAdParts } from "@/lib/staff/marketing/consent";
+import { AD_KINDS, adSender, loadAutomations } from "@/lib/staff/marketing/runner";
+import { loadTemplate, whatsappConfigured } from "@/lib/staff/marketing/whatsapp-send";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -103,6 +104,11 @@ export async function PUT(req: Request) {
   }
 
   const admin = createAdminClient();
+  if (is_enabled && AD_KINDS.has(kind)) {
+    const template = await loadTemplate(admin, template_id);
+    const missing = template?.meta_template_name ? missingAdParts(template.body, await adSender()) : [];
+    if (missing.length > 0) return NextResponse.json({ error: missingAdError(missing) }, { status: 400 });
+  }
   const { error } = await admin.from("message_automations").upsert(
     { kind, is_enabled, template_id, config: cfg.data, updated_at: new Date().toISOString() },
     { onConflict: "kind" },

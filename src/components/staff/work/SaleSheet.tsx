@@ -149,7 +149,7 @@ export function SaleSheet({
           );
         })}
       </Box>
-      <Muted>כמה מכל זר: כאן. להוספת זר אחר: סוגרים ובוחרים עוד אריח</Muted>
+      <Muted>להוספת זר אחר, סוגרים ובוחרים אותו</Muted>
       <div className="flex items-center justify-between text-lg">
         <span>סה&quot;כ</span>
         <b className="text-2xl font-medium tabular-nums">{ils(total)}</b>

@@ -1,6 +1,10 @@
 // "רשימת המתנה" / "לבקש בכל זאת" (docs/stock-plan.md §5.1): requests without
 // payment for a bouquet that is sold out. Table stock_requests (migration 058).
 
+import { phoneKey } from "@/lib/customer-phone";
+import { SHOP_NAME } from "@/lib/shop";
+import { AD_WORD } from "@/lib/staff/marketing/consent";
+
 export type StockRequestStatus = "open" | "approved" | "offered" | "declined" | "done";
 
 export const STOCK_REQUEST_STATUSES: StockRequestStatus[] = ["open", "approved", "offered", "declined", "done"];
@@ -76,14 +80,24 @@ export function whatsAppLink(phone: string, text: string): string {
   return `https://wa.me/${intl}?text=${encodeURIComponent(text)}`;
 }
 
-/** A short hello to a regular customer who hasn't ordered this week yet. */
-export function regularNudgeText(name: string): string {
-  return `היי ${name.split(" ")[0] || name}, כאן "לתת מהלב" 🌸 רצינו לבדוק אם לשמור לך זר לשישי הזה? אפשר להזמין באתר או לענות כאן.`;
+/**
+ * A short reminder to a regular customer who hasn't ordered this week yet. It
+ * is an advertisement (סעיף 30א לחוק התקשורת), also when one person sends it:
+ * only for customers who agreed, with the label, the sender and a way to stop.
+ */
+export function regularNudgeText(name: string, sender: string = SHOP_NAME): string {
+  return [
+    AD_WORD,
+    `היי ${name.split(" ")[0] || name}, כאן "לתת מהלב" 🌸 רצינו לבדוק אם לשמור לך זר לשישי הזה? אפשר להזמין באתר או לענות כאן.`,
+    "",
+    sender,
+    'להסרה: השיבו "הסר"',
+  ].join("\n");
 }
 
-/** Plan 5.6: after Friday, thanks and an invite for next week ("להזמין שוב", decision 1). */
+/** Plan 5.6: after Friday, only thanks. An invite to buy again would make it an advertisement. */
 export function thankYouText(name: string): string {
-  return `היי ${name.split(" ")[0] || name}, תודה שהזמנת מ"לתת מהלב" 🌸 מקווים שהזר שימח. רוצה שנשמור לך זר גם לשישי הבא? אפשר להזמין באתר או לענות כאן.`;
+  return `היי ${name.split(" ")[0] || name}, תודה שהזמנת מ"לתת מהלב" 🌸 מקווים שהזר שימח. אם משהו לא היה בסדר, אפשר לענות כאן.`;
 }
 
 /** The customers to thank for one week: delivered, approved or archived orders, one line per phone. */
@@ -92,7 +106,7 @@ export function thankYouList(orders: { customer_name: string; customer_phone: st
   for (const o of orders) {
     // Past weeks' orders are archived once the week is over.
     if (o.status !== "completed" && o.status !== "approved" && o.status !== "archived") continue;
-    const key = (o.customer_phone ?? "").replace(/\D/g, "");
+    const key = phoneKey(o.customer_phone);
     if (!key || seen.has(key)) continue;
     seen.set(key, { name: o.customer_name, phone: o.customer_phone });
   }

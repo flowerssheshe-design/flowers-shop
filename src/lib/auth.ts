@@ -33,7 +33,7 @@ export async function getSessionUser(): Promise<SessionUser | null> {
       fullName: profile?.full_name ?? "",
       phone: profile?.phone ?? null,
       address: profile?.address ?? null,
-      notification_opt_in: profile?.notification_opt_in ?? true,
+      notification_opt_in: profile?.notification_opt_in === true,
     };
   } catch (e) {
     console.error("getSessionUser error:", e);

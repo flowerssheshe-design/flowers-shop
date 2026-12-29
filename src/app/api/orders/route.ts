@@ -3,6 +3,7 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { SUPABASE_CONFIGURED } from "@/lib/constants";
+import { cleanPhone } from "@/lib/customer-phone";
 import { getUserOrderStats } from "@/lib/auth";
 import { getServerSettings } from "@/lib/settings-server";
 import { priceCart, type PricingProduct } from "@/lib/pricing";
@@ -14,10 +15,12 @@ import { orderTypeForMode } from "@/lib/staff/owner/store-mode";
 import { TRACKING_COOKIE, resolveTrackingLinkId } from "@/lib/staff/owner/tracking";
 import { loadStallSplit, takeOrderStock, type StallSplitState } from "@/lib/staff/ops/stall-split-server";
 import { deliveryStallFor, shortItem } from "@/lib/staff/ops/stall-split";
-import { notifyStallOfNewOrder } from "@/lib/staff/work/new-order-push";
+import { notifyManagersOfNewOrder, notifyStallOfNewOrder } from "@/lib/staff/work/new-order-push";
+import { orderLinkToken } from "@/lib/order-link";
+import { formatILS } from "@/lib/utils";
 import { currentBusinessWeek, israelWeekday } from "@/lib/staff/week";
 import { ordersHaveFriday } from "@/lib/staff/order-week";
-import { pickFriday, shortDate, sellsFromWholeOrder, sitePhase, siteWeek } from "@/lib/site-week";
+import { laterFridays, pickFriday, shortDate, sellsFromWholeOrder, sitePhase, siteWeek } from "@/lib/site-week";
 import { clientIp, rateLimit } from "@/lib/staff/marketing/rate-limit";
 import type { Order } from "@/types";
 
@@ -59,7 +62,7 @@ const CartItemSchema = z.object({
 
 const BodySchema = z.object({
   customer_name: z.string().min(2).max(100),
-  customer_phone: z.string().min(8).max(30),
+  customer_phone: z.string().min(8).max(40),
   delivery_address: z.string().max(300).nullish(),
   items: z.array(CartItemSchema).min(1).max(50),
   total_amount: z.number().min(0).max(1000000),
@@ -108,9 +111,21 @@ export async function POST(req: Request) {
   }
 
   const body = parsed.data;
+  // Kept in one form, however it was typed.
+  const phone = cleanPhone(body.customer_phone);
+  if (!phone) return NextResponse.json({ error: "מספר הטלפון לא תקין" }, { status: 400 });
+  body.customer_phone = phone;
   if (body.delivery_type === "delivery" && !body.delivery_address) {
     return NextResponse.json(
       { error: "יש להזין כתובת למשלוח" },
+      { status: 400 },
+    );
+  }
+
+  // Cash is paid at the stall; the courier never collects money.
+  if (body.payment_method === "cash" && (body.delivery_type === "delivery" || body.fulfillment_type === "delivery")) {
+    return NextResponse.json(
+      { error: "תשלום במזומן אפשרי רק באיסוף עצמי. למשלוח בחרו תשלום בביט." },
       { status: 400 },
     );
   }
@@ -213,8 +228,10 @@ export async function POST(req: Request) {
       {
         error:
           site.phase === "closed"
-            ? "הדוכנים נסגרו להיום. אפשר להזמין לשישי הבא."
-            : "אפשר להזמין לשישי הקרוב או עד 3 שבועות קדימה. רעננו את הדף ונסו שוב.",
+            ? `הדוכנים נסגרו להיום. ${laterFridays(site) ? "אפשר להזמין לשישי הבא." : "ההזמנות לשישי הבא ייפתחו בקרוב."}`
+            : laterFridays(site)
+              ? "אפשר להזמין לשישי הקרוב או עד 3 שבועות קדימה. רעננו את הדף ונסו שוב."
+              : "כרגע אפשר להזמין רק לשישי הקרוב. רעננו את הדף ונסו שוב.",
       },
       { status: 400 },
     );
@@ -232,10 +249,10 @@ export async function POST(req: Request) {
   // The owner can turn off same-day pickup / delivery on Friday itself.
   if (!later && israelWeekday() === 5) {
     if (body.delivery_type === "delivery" && !settings.friday_delivery) {
-      return NextResponse.json({ error: "היום (שישי) אין משלוחים. אפשר לבחור איסוף עצמי או שישי אחר." }, { status: 400 });
+      return NextResponse.json({ error: `היום (שישי) אין משלוחים. אפשר לבחור איסוף עצמי${laterFridays(site) ? " או שישי אחר" : ""}.` }, { status: 400 });
     }
     if (body.delivery_type === "pickup" && !settings.friday_pickup) {
-      return NextResponse.json({ error: "היום (שישי) אין איסוף עצמי מהאתר. אפשר לבחור משלוח או שישי אחר." }, { status: 400 });
+      return NextResponse.json({ error: `היום (שישי) אין איסוף עצמי מהאתר. אפשר לבחור משלוח${laterFridays(site) ? " או שישי אחר" : ""}.` }, { status: 400 });
     }
   }
 
@@ -409,21 +426,29 @@ export async function POST(req: Request) {
   void sendOrderThanks(orderData.id);
 
   // Friday, stall open: the sellers there get "new order, set it aside" on their phone.
+  // Any day: the people who approve orders get a notification too.
   // Awaited briefly (a serverless function may stop right after the answer), never fails the order.
   try {
-    if (!later) await Promise.race([
-      notifyStallOfNewOrder(createAdminClient(), {
-        stallId: sourceStallId,
-        customerName: body.customer_name,
-        items: priced.items.map((i) => ({ title: i.title, qty: i.qty })),
-        delivery: (body.fulfillment_type ?? body.delivery_type) === "delivery",
-        paid: status === "approved" && body.payment_method !== "cash",
-      }),
+    const info = {
+      customerName: body.customer_name,
+      items: priced.items.map((i) => ({ title: i.title, qty: i.qty })),
+      delivery: (body.fulfillment_type ?? body.delivery_type) === "delivery",
+      paid: status === "approved" && body.payment_method !== "cash",
+      cash: body.payment_method === "cash",
+    };
+    const notify = async () => {
+      const admin = createAdminClient();
+      const told = later ? [] : await notifyStallOfNewOrder(admin, { ...info, stallId: sourceStallId });
+      await notifyManagersOfNewOrder(admin, { ...info, total: formatILS(priced.total), friday: shortDate(forFriday) }, told);
+    };
+    await Promise.race([
+      notify(),
       new Promise((r) => setTimeout(r, 2500)),
     ]);
   } catch (e) {
     console.error("new order push:", e);
   }
 
-  return NextResponse.json({ order: orderData }, { status: 201 });
+  // The customer's own link to this order (null when the server has no secret).
+  return NextResponse.json({ order: orderData, link: orderLinkToken(orderData.id) }, { status: 201 });
 }

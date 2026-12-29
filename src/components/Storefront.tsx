@@ -1,31 +1,9 @@
 ﻿"use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "next/navigation";
-import {
-  CheckCircle2,
-  Loader2,
-  LogIn,
-  ShoppingBag,
-  Sparkles,
-  Store as StoreIcon,
-  Trash2,
-  Truck,
-  User as UserIcon,
-  Phone as PhoneIcon,
-  Phone,
-  Mail,
-  Clock,
-  MapPin,
-  Gift,
-  MessageSquare,
-  Zap,
-  X,
-} from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Store as StoreIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
 import {
   Dialog,
   DialogContent,
@@ -34,9 +12,12 @@ import {
 } from "@/components/ui/dialog";
 import { ProductGrid } from "@/components/ProductGrid";
 import { SiteHeader } from "@/components/SiteHeader";
+import { SiteFooter } from "@/components/SiteFooter";
 import { OrderConfirmation } from "@/components/OrderConfirmation";
 import { LoginDialog } from "@/components/LoginDialog";
-import { AccountUpsellDialog } from "@/components/AccountUpsellDialog";
+import { CartDrawer } from "@/components/shop/CartDrawer";
+import { CheckoutDialog, type PickupPoint } from "@/components/shop/CheckoutDialog";
+import { MemberDialog, MemberHeadline, useMemberOffer } from "@/components/shop/MemberOffer";
 import { formatILS } from "@/lib/utils";
 import { applyDiscount } from "@/lib/pricing";
 import {
@@ -47,7 +28,8 @@ import {
   type SessionUser,
 } from "@/types";
 import { useSystemSettings } from "@/lib/useSystemSettings";
-import { nextFriday, shortDate, stockLimited, type SiteWeek } from "@/lib/site-week";
+import { laterFridays, nextFriday, shortDate, stockLimited, type SiteWeek } from "@/lib/site-week";
+import { phoneProblem } from "@/lib/customer-phone";
 import { StockRequestDialog } from "@/components/StockRequestDialog";
 import { useStoreMode } from "@/context/StoreModeContext";
 import { createClient } from "@/lib/supabase/client";
@@ -119,8 +101,10 @@ export function Storefront({
   const [cartOpen, setCartOpen] = useState(false);
   const [loginOpen, setLoginOpen] = useState(false);
   const [loginMode, setLoginMode] = useState<"login" | "register">("login");
-  const [upsellOpen, setUpsellOpen] = useState(false);
+  const router = useRouter();
   const [submittedOrder, setSubmittedOrder] = useState<Order | null>(null);
+  const [submittedLink, setSubmittedLink] = useState<string | null>(null);
+  const [submittedPickup, setSubmittedPickup] = useState<PickupPoint | null>(null);
   const [stockById, setStockById] = useState<Record<string, number>>(first?.stockById ?? {});
   const [pickupPoints, setPickupPoints] = useState<PickupPoint[]>(first?.pickupPoints ?? []);
   // Friday: the pickup stalls (or all of them) opened and closed again.
@@ -149,36 +133,15 @@ export function Storefront({
   const [notes, setNotes] = useState("");
   const [deliveryType, setDeliveryType] = useState<DeliveryType>("pickup");
   const [submitting, setSubmitting] = useState(false);
+  // The regulars' invitation: once, between pressing "send" and the order going out.
+  const memberOffer = useMemberOffer();
+  const [offerOpen, setOfferOpen] = useState(false);
+  const [offerSeen, setOfferSeen] = useState(false);
+  const [sendAfterJoin, setSendAfterJoin] = useState(false);
+  const [joined, setJoined] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<"bit" | "paybox" | "cash" | "">("");
   const [greetingNote, setGreetingNote] = useState("");
-
-  // Stall status toast state — hidden only for the current render session.
-  // The toast always reappears on every page refresh; dismissal is
-  // in-session only and never persisted to storage.
-  const [showStallToast, setShowStallToast] = useState(false);
-  const [prevStallOpen, setPrevStallOpen] = useState(isStallOpen);
-  const isInitialLoadRef = useRef(true);
-
-  useEffect(() => {
-    if (isInitialLoadRef.current) {
-      isInitialLoadRef.current = false;
-      // On initial load (including page refresh), always show the toast.
-      setShowStallToast(true);
-      setPrevStallOpen(isStallOpen);
-      return;
-    }
-    // When the stall status changes (e.g. from the admin panel), show the
-    // toast again regardless of prior state.
-    if (!storeModeLoading && prevStallOpen !== isStallOpen) {
-      setShowStallToast(true);
-      setPrevStallOpen(isStallOpen);
-    }
-  }, [isStallOpen, storeModeLoading, prevStallOpen]);
-
-  function dismissStallToast() {
-    setShowStallToast(false);
-  }
 
   // Fetch inventory for stock display in Live Sale mode
   useEffect(() => {
@@ -211,8 +174,8 @@ export function Storefront({
         setStockLoading(false);
       }
     }
-    // The page brought the first answer: the next one comes with the polling.
-    if (!first) fetchStock();
+    // The page was made in advance: get the newest numbers right away.
+    fetchStock();
 
     // Realtime subscription + polling fallback for instant and reliable stock updates
     let supabase: ReturnType<typeof createClient> | null = null;
@@ -263,7 +226,11 @@ export function Storefront({
   // Sync liveProducts when the server-rendered products prop changes.
   // This handles cases like a full page reload after server-side updates.
   useEffect(() => {
-    setLiveProducts(products);
+    // What is sold out stays known.
+    setLiveProducts((prev) => {
+      const sold = new Map(prev.map((p) => [p.id, p.is_available]));
+      return products.map((p) => ({ ...p, is_available: sold.get(p.id) ?? p.is_available }));
+    });
   }, [products]);
 
   // If user navigates back to the storefront (e.g. via ?reset=1 or browser back),
@@ -297,9 +264,10 @@ export function Storefront({
     setPhone(saved.checkout.phone);
     setAddress(saved.checkout.address);
     setNotes(saved.checkout.notes);
+    setGreetingNote(saved.checkout.greetingNote ?? "");
     setDeliveryType(saved.checkout.deliveryType);
     setPaymentMethod(saved.checkout.paymentMethod);
-    setCheckoutOpen(true);
+    if (saved.resume) setCheckoutOpen(true);
     clearOrderState();
     try {
       const url = new window.URL(window.location.href);
@@ -340,7 +308,6 @@ export function Storefront({
       return next;
     });
   };
-  const removeFromCart = (id: string) => onQtyChange(id, 0);
 
   // The Friday the cart is for, and whether stock counts for it (only this
   // week's Friday once the supplier order was sent; later Fridays have no limit).
@@ -363,6 +330,8 @@ export function Storefront({
     }
     return out;
   }, [site, liveProducts, pickupPoints, deliveryStock]);
+
+  const later = !!site && laterFridays(site);
 
   function addToCart(id: string, movesToNextFriday: boolean) {
     if (movesToNextFriday && site) {
@@ -406,6 +375,11 @@ export function Storefront({
     if (deliveryType === "delivery" && deliveryClosed && !pickupClosed) setDeliveryType("pickup");
   }, [deliveryType, pickupClosed, deliveryClosed]);
 
+  // Cash is paid at the stall; the courier never collects money, so a delivery is paid in Bit.
+  useEffect(() => {
+    if (deliveryType === "delivery" && paymentMethod !== "bit") setPaymentMethod("bit");
+  }, [deliveryType, paymentMethod]);
+
   const needsStall = deliveryType === "pickup" && pickupPoints.length > 0;
 
   // Only one stall can take this cart: choose it for the customer.
@@ -421,9 +395,9 @@ export function Storefront({
   if (cartItems.length === 0) missing.push("העגלה ריקה");
   if (needsStall && pickupStallId === "") missing.push("לבחור דוכן לאיסוף");
   if (name.trim().length < 2) missing.push("שם");
-  if (phone.trim().length < 9) missing.push("טלפון (לפחות 9 ספרות)");
+  if (phoneProblem(phone) !== null) missing.push("טלפון");
   if (deliveryType === "delivery" && address.trim().length < 4) missing.push("כתובת למשלוח");
-  if (paymentMethod === "") missing.push("אמצעי תשלום");
+  if (paymentMethod === "") missing.push("איך משלמים");
 
   const canSubmit = missing.length === 0;
 
@@ -475,8 +449,12 @@ export function Storefront({
         const apiMsg = (errData as { error?: string }).error;
         throw new Error(apiMsg || "שגיאה בשליחת ההזמנה");
       }
-      const data = (await res.json()) as { order: Order };
+      const data = (await res.json()) as { order: Order; link?: string | null };
+      setSubmittedPickup(needsStall ? pickupPoints.find((p) => p.id === pickupStallId) ?? null : null);
       setSubmittedOrder(data.order);
+      setSubmittedLink(data.link ?? null);
+      // The order's own page: stays after a refresh and when coming back from Bit.
+      if (data.link) router.push(`/order/${data.link}`);
       setCheckoutOpen(false);
       setCartOpen(false);
       setQty({});
@@ -488,79 +466,98 @@ export function Storefront({
     }
   }
 
-  function openCheckout() {
-    if (cartItems.length === 0) return;
-    if (!user) {
-      saveOrderState({
-        qty,
-        friday: cartFridayPick,
-        checkout: {
-          name,
-          phone,
-          address,
-          notes,
-          deliveryType,
-          paymentMethod,
-        },
-      });
-      setUpsellOpen(true);
-      return;
-    }
-    setSubmitError(null);
-    setCheckoutOpen(true);
-    setCartOpen(false);
+  function sendOrOffer() {
+    if (user || joined || offerSeen || !memberOffer) return submitOrder();
+    setOfferSeen(true);
+    setOfferOpen(true);
   }
 
-  function continueAsGuest() {
-    setUpsellOpen(false);
-    setCartOpen(false);
+  function openCheckout() {
+    if (cartItems.length === 0) return;
     setSubmitError(null);
     setCheckoutOpen(true);
+    setCartOpen(false);
   }
 
   if (submittedOrder) {
     return (
-      <main className="min-h-screen bg-background">
+      <div className="min-h-screen bg-background">
         <SiteHeader cartCount={0} onCartClick={() => undefined} user={user} hasSubmittedOrder />
+        <main id="main">
         <OrderConfirmation
           paymentMethod={submittedOrder.payment_method}
           order={submittedOrder}
           bitNumber={settings.bit_number}
           payboxNumber={settings.paybox_number}
+          pickup={submittedPickup}
+          joinToken={user || joined ? undefined : submittedLink ?? undefined}
         />
-      </main>
+        </main>
+        <SiteFooter />
+      </div>
     );
   }
 
   return (
-    <main className="min-h-screen bg-background pb-28">
+    <div className="min-h-screen bg-background">
       <SiteHeader
         cartCount={cartCount}
         onCartClick={() => setCartOpen(true)}
         user={user}
         hasSubmittedOrder={!!submittedOrder}
       />
+      <main id="main">
 
       {/* Store / Products (short intro so the first bouquet shows right away) */}
-      {/* On phones the floating stall notice sits where the title is: leave room under it while it shows. */}
-      <section
-        id="store"
-        className={`container scroll-mt-32 pb-10 sm:pt-8 ${
-          showStallToast && !storeModeLoading ? "pt-[7.75rem]" : "pt-5"
-        }`}
-      >
+      <section id="store" className="container scroll-mt-32 pb-10 pt-5 sm:pt-8">
+        {/* In the page, not floating: it never covers a title or a button. */}
+        {!storeModeLoading && (orderingClosed || isStallOpen) && (
+          <p
+            role="status"
+            className={`mx-auto mb-4 flex w-fit items-center gap-2 rounded-full border px-4 py-2 text-sm font-medium ${
+              orderingClosed ? "border-border bg-muted text-foreground" : "border-success/30 bg-success-soft text-success"
+            }`}
+          >
+            <StoreIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
+            {orderingClosed
+              ? stallsDone
+                ? later ? "הדוכנים נסגרו להיום. אפשר להזמין לשישי הבא" : "הדוכנים נסגרו להיום. ההזמנות לשישי הבא ייפתחו בקרוב"
+                : later ? "היום אין איסוף או משלוח מהאתר. אפשר להזמין לשישי הבא" : "היום אין איסוף או משלוח מהאתר"
+              : "הדוכן פתוח! בואו לבקר"}
+          </p>
+        )}
         <div className="mb-5 text-center">
           <h1 className="brand-serif text-2xl font-bold leading-tight text-primary sm:text-3xl">
             זרים לכבוד שבת קודש
           </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {site?.phase === "closed"
-              ? "הדוכנים נסגרו להיום. ששישי הבא לא יפתיע? אפשר כבר להזמין."
-              : site?.phase === "friday"
-                ? "זמין עכשיו בדוכנים · איסוף עצמי או משלוח עד הבית"
-                : site?.phase === "live"
-                  ? `זמין לשישי הקרוב (${shortDate(site.thisFriday)}) · איסוף עצמי או משלוח עד הבית`
-                  : "הזמנה מראש · איסוף עצמי או משלוח עד הבית"}
+          {/* One line on a phone, so the parts are short; a narrower one breaks only between them. */}
+          <p className="mt-1 text-[13px] text-muted-foreground sm:text-sm">
+            {site?.phase === "closed" ? (
+              later ? "הדוכנים נסגרו להיום. ששישי הבא לא יפתיע? אפשר כבר להזמין." : "תודה שקניתם אצלנו. שבת שלום!"
+            ) : (
+              <>
+                <span className="whitespace-nowrap">
+                  {site?.phase === "friday" ? "עכשיו בדוכנים" : site?.phase === "live" ? (
+                    <>
+                      לשישי <span className="hidden sm:inline">הקרוב </span>
+                      {shortDate(site.thisFriday)}
+                    </>
+                  ) : (
+                    "הזמנה מראש"
+                  )}
+                </span>{" "}
+                <span className="whitespace-nowrap">· איסוף או משלוח</span>
+              </>
+            )}{" "}
+            <MemberHeadline
+              guest={!user}
+              onJoin={() => {
+                setLoginMode("register");
+                setLoginOpen(true);
+              }}
+              discountPercent={discountPercent}
+              completed={completedOrderCount}
+            />
           </p>
         </div>
         <ProductGrid
@@ -582,9 +579,9 @@ export function Storefront({
       {/* About */}
       <section id="about" className="container scroll-mt-32 py-10">
         <div className="mx-auto max-w-3xl">
-          <h3 className="brand-serif text-center text-2xl font-bold text-primary sm:text-3xl">
+          <h2 className="brand-serif text-center text-2xl font-bold text-primary sm:text-3xl">
             אודות לתת מהלב
-          </h3>
+          </h2>
           <div className="divider-gold mx-auto mt-3 h-px w-24" />
 
 <div className="mt-8 space-y-6 text-sm leading-relaxed text-muted-foreground sm:text-base">
@@ -628,67 +625,9 @@ export function Storefront({
         </div>
       </section>
 
-      {/* Contact Information */}
-      <section id="contact" className="container scroll-mt-32 py-10">
-        <div className="mx-auto max-w-3xl">
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="rounded-xl border border-primary/10 bg-card p-4">
-              <h2 className="mb-3 font-semibold text-primary">פרטי התקשרות</h2>
-              <ul className="space-y-2 text-sm">
-                <li className="flex items-center gap-2">
-                  <Phone className="h-4 w-4 text-primary/70" />
-                  <a href={`tel:${settings.business_phone}`} className="hover:text-primary">
-                    {settings.business_phone}
-                  </a>
-                </li>
-                <li className="flex items-center gap-2">
-                  <Mail className="h-4 w-4 text-primary/70" />
-                  <a href={`mailto:${settings.business_email}`} className="hover:text-primary">
-                    {settings.business_email}
-                  </a>
-                </li>
-                <li className="flex items-center gap-2">
-                  <Clock className="h-4 w-4 text-primary/70" />
-                  <span>{settings.business_hours}</span>
-                </li>
-              </ul>
-            </div>
-
-            <div className="rounded-xl border border-primary/10 bg-card p-4">
-              <h2 className="mb-3 font-semibold text-primary">איסוף עצמי</h2>
-              <ul className="space-y-2 text-sm">
-                {pickupPoints.length > 0 ? (
-                  pickupPoints.map((p) => (
-                    <li key={p.id} className="flex items-start gap-2">
-                      <MapPin className="mt-0.5 h-4 w-4 text-primary/70" />
-                      <span>
-                        {p.name}
-                        {p.location ? ` – ${p.location}` : ""}
-                      </span>
-                    </li>
-                  ))
-                ) : (
-                  <li className="flex items-start gap-2">
-                    <MapPin className="mt-0.5 h-4 w-4 text-primary/70" />
-                    <span>{settings.pickup_address}</span>
-                  </li>
-                )}
-                <li className="flex items-start gap-2">
-                  <StoreIcon className="mt-0.5 h-4 w-4 text-primary/70" />
-                  <span>
-                    איסוף זמין ביום שישי, {settings.pickup_hours}
-                  </span>
-                </li>
-              </ul>
-              <p className="mt-3 text-xs text-muted-foreground">
-                {pickupPoints.length > 1
-                  ? "בחרו באיסוף עצמי בהזמנה ובחרו מאיזה דוכן לאסוף."
-                  : "בחרו באיסוף עצמי בהזמנה, ואנו נכין את ההזמנה לאיסוף בכתובת הנ״ל."}
-              </p>
-            </div>
-          </div>
-        </div>
-      </section>
+      </main>
+      {/* Also the page's "צור קשר": phone, hours and pickup points. */}
+      <SiteFooter className={cartCount > 0 ? "pb-24 md:pb-0" : undefined} pickupPoints={pickupPoints} />
 
       {/* Floating cart bar (mobile) */}
       {cartCount > 0 && (
@@ -698,7 +637,7 @@ export function Storefront({
             size="lg"
             onClick={() => setCartOpen(true)}
           >
-            פתח עגלה ({cartCount}) · {formatILS(total)}
+            לעגלה ({cartCount}) · {formatILS(total)}
           </Button>
         </div>
       )}
@@ -710,7 +649,8 @@ export function Storefront({
           subtotal={subtotal}
           total={total}
           deliveryType={deliveryType}
-          onRemove={removeFromCart}
+          onQtyChange={onQtyChange}
+          maxOf={(id) => (limited && !stockLoading ? stockById[id] ?? 0 : 99)}
           onCheckout={openCheckout}
           onContinue={() => setCartOpen(false)}
           fridays={site?.fridays ?? []}
@@ -718,7 +658,10 @@ export function Storefront({
           fridayName={fridayName}
           onPickFriday={setCartFridayPick}
           shortTitles={cartShort}
-          nextFriday={site ? nextFriday(site) : null}
+          nextFriday={site && later ? nextFriday(site) : null}
+          guest={!user}
+          discountPercent={discountPercent}
+          completed={completedOrderCount}
         />
       </Dialog>
 
@@ -728,7 +671,7 @@ export function Storefront({
           <DialogHeader>
             <DialogTitle>הזר הזה אזל לשישי הקרוב</DialogTitle>
           </DialogHeader>
-          <div className="space-y-3 p-4 pt-0 text-sm">
+          <div className="space-y-3 p-4 text-sm">
             <p className="text-muted-foreground">
               כל הזמנה היא לשישי אחד. אפשר להעביר את כל הסל לשישי הבא{site ? ` (${shortDate(nextFriday(site))})` : ""} ולהוסיף אותו.
             </p>
@@ -760,29 +703,50 @@ export function Storefront({
           pickupPoints={pickupPoints}
           defaultName={name}
           defaultPhone={phone}
-          onOrderNextFriday={(p) => {
-            setRequestFor(null);
-            addToCart(p.id, true);
-          }}
+          onOrderNextFriday={
+            later
+              ? (p) => {
+                  setRequestFor(null);
+                  addToCart(p.id, true);
+                }
+              : undefined
+          }
         />
       )}
 
-      {/* Login Modal (gated checkout) */}
+      {/* Login or sign-up: from the strip, or "יש לי חשבון" in the order. */}
       <LoginDialog
         open={loginOpen}
-        onOpenChange={setLoginOpen}
-        reason="הזמנה דורשת התחברות"
+        onOpenChange={(v) => {
+          setLoginOpen(v);
+          if (!v) setSendAfterJoin(false);
+        }}
         initialMode={loginMode}
-        onSuccess={() => {
+        reason={
+          loginMode === "register" && !sendAfterJoin && memberOffer
+            ? `${memberOffer.percent}% הנחה קבועה אחרי ${memberOffer.after} הזמנות עם חשבון.`
+            : undefined
+        }
+        initialName={sendAfterJoin ? name : undefined}
+        onSuccess={(mode) => {
           setLoginOpen(false);
+          // A new account has no discount yet, so the price stands and the order goes out.
+          // Logging in may lower it: the checkout comes back with the new total first.
+          if (sendAfterJoin && mode === "register") {
+            setJoined(true);
+            void submitOrder();
+            return;
+          }
           saveOrderState({
             qty,
             friday: cartFridayPick,
+            resume: checkoutOpen,
             checkout: {
               name,
               phone,
               address,
               notes,
+              greetingNote,
               deliveryType,
               paymentMethod,
             },
@@ -791,22 +755,19 @@ export function Storefront({
         }}
       />
 
-      {/* Account upsell for guest checkout */}
-      <AccountUpsellDialog
-        open={upsellOpen}
-        onOpenChange={setUpsellOpen}
-        cartSubtotal={subtotal}
-        onCreateAccount={() => {
-          setUpsellOpen(false);
-          setLoginMode("register");
+      <MemberDialog
+        open={offerOpen}
+        onOpenChange={setOfferOpen}
+        onChoose={(mode) => {
+          setOfferOpen(false);
+          setSendAfterJoin(true);
+          setLoginMode(mode);
           setLoginOpen(true);
         }}
-        onLogin={() => {
-          setUpsellOpen(false);
-          setLoginMode("login");
-          setLoginOpen(true);
+        onSkip={() => {
+          setOfferOpen(false);
+          void submitOrder();
         }}
-        onContinueAsGuest={continueAsGuest}
       />
 
       {/* Checkout Modal */}
@@ -828,11 +789,18 @@ export function Storefront({
           setGreetingNote={setGreetingNote}
           canSubmit={canSubmit}
           missing={missing}
-          submitOrder={submitOrder}
+          submitOrder={sendOrOffer}
           submitting={submitting}
           submitError={submitError}
-          qualifiesForMember={qualifiesForMember}
           discountPercent={discountPercent}
+          onLogin={
+            user
+              ? undefined
+              : () => {
+                  setLoginMode("login");
+                  setLoginOpen(true);
+                }
+          }
           onBackToCart={() => {
             setCheckoutOpen(false);
             setCartOpen(true);
@@ -851,630 +819,6 @@ export function Storefront({
           fridayLabel={cartFriday ? fridayName(cartFriday) : null}
          />
        </Dialog>
-      {/* Stall Status Badge - Top-Right (floating) */}
-      {showStallToast && !storeModeLoading && (
-        <div className="fixed top-28 right-4 z-40 animate-slide-down" role="status" aria-live="polite">
-          <div
-            className={`inline-flex items-center gap-2 rounded-xl px-5 py-3 text-sm font-medium shadow-lg backdrop-blur-sm border transition-all ${
-              isStallOpen
-                ? "bg-emerald-50/95 dark:bg-emerald-950/95 border-emerald-300/50 dark:border-emerald-700/50 text-emerald-800 dark:text-emerald-300"
-                : "bg-gray-50/95 dark:bg-gray-950/95 border-gray-300/50 dark:border-gray-700/50 text-gray-700 dark:text-gray-300"
-            }`}
-          >
-            <span className="text-lg" aria-hidden="true">{isStallOpen ? "🏪" : "🔒"}</span>
-            <span>
-              {isStallOpen
-                ? "הדוכן פתוח! בואו לבקר"
-                : orderingClosed
-                  ? stallsDone
-                    ? "הדוכנים נסגרו להיום — לא ניתן להזמין כרגע"
-                    : "לא ניתן להזמין מהאתר כרגע"
-                  : "הדוכנים סגורים כרגע — אפשר להמשיך להזמין באתר"}
-            </span>
-            <button
-              onClick={dismissStallToast}
-              className="ml-2 flex shrink-0 items-center justify-center rounded-full bg-black/10 dark:bg-white/10 p-2.5 transition hover:bg-black/20 dark:hover:bg-white/20 focus:outline-none focus-visible:ring-2 focus-visible:ring-foreground/40"
-              aria-label="סגור"
-              style={{ minHeight: 44, minWidth: 44 }}
-            >
-              <X className="h-4 w-4" aria-hidden="true" />
-            </button>
-          </div>
-        </div>
-      )}
-      <style jsx>{`
-        @keyframes slide-down {
-          from {
-            opacity: 0;
-            transform: translateY(-100%);
-          }
-          to {
-            opacity: 1;
-            transform: translateY(0);
-          }
-        }
-        .animate-slide-down {
-          animation: slide-down 0.3s ease-out forwards;
-        }
-      `}</style>
-    </main>
-  );
-}
-
-type CartDrawerProps = {
-  cartItems: CartItem[];
-  subtotal: number;
-  total: number;
-  deliveryType: DeliveryType;
-  onRemove: (id: string) => void;
-  onCheckout: () => void;
-  onContinue: () => void;
-  /** The Fridays one can order for (empty = only the usual one). */
-  fridays: string[];
-  cartFriday: string | null;
-  fridayName: (f: string) => string;
-  onPickFriday: (f: string) => void;
-  /** Bouquets in the cart that are sold out for the chosen Friday. */
-  shortTitles: string[];
-  nextFriday: string | null;
-};
-
-function CartDrawer({
-  cartItems,
-  subtotal,
-  total,
-  deliveryType,
-  onRemove,
-  onCheckout,
-  onContinue,
-  fridays,
-  cartFriday,
-  fridayName,
-  onPickFriday,
-  shortTitles,
-  nextFriday: next,
-}: CartDrawerProps) {
-  const settings = useSystemSettings();
-  return (
-    <DialogContent className="flex max-w-md flex-col gap-0 p-0">
-      <DialogHeader>
-        <DialogTitle>העגלה שלי ({cartItems.length})</DialogTitle>
-      </DialogHeader>
-
-      <div className="flex-1 overflow-y-auto p-4">
-        {cartItems.length === 0 ? (
-          <div className="py-10 text-center text-sm text-muted-foreground">
-            <ShoppingBag className="mx-auto mb-2 h-8 w-8 text-primary/40" />
-            העגלה ריקה. הוסיפו מוצרים מהקטלוג.
-          </div>
-        ) : (
-          <>
-            {cartFriday && (
-              <div className="mb-3 space-y-2 rounded-xl border border-primary/15 bg-primary/5 p-3">
-                <p className="text-sm font-medium">לאיזה שישי?</p>
-                {fridays.length > 1 ? (
-                  <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="לאיזה שישי">
-                    {fridays.map((f) => (
-                      <button
-                        key={f}
-                        type="button"
-                        role="radio"
-                        aria-checked={f === cartFriday}
-                        onClick={() => onPickFriday(f)}
-                        className={`rounded-full border px-3 py-1.5 text-xs font-medium transition ${
-                          f === cartFriday ? "border-primary bg-primary text-primary-foreground" : "border-primary/20 bg-card hover:bg-accent"
-                        }`}
-                      >
-                        {fridayName(f)}
-                      </button>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="text-xs text-muted-foreground">{fridayName(cartFriday)}</p>
-                )}
-                {shortTitles.length > 0 && (
-                  <div className="rounded-lg bg-amber-50 p-2 text-xs text-amber-900">
-                    {shortTitles.join(", ")} {shortTitles.length > 1 ? "אזלו" : "אזל"} לשישי הזה.
-                    {next && (
-                      <button type="button" className="ms-1 font-semibold underline" onClick={() => onPickFriday(next)}>
-                        להעביר לשישי הבא
-                      </button>
-                    )}
-                  </div>
-                )}
-              </div>
-            )}
-            <ul className="divide-y divide-primary/10">
-              {cartItems.map((it) => (
-                <li
-                  key={it.productId}
-                  className="flex items-center justify-between py-3 text-sm"
-                >
-                  <div className="flex-1">
-                    <div className="font-medium">{it.title}</div>
-                    <div className="text-xs text-muted-foreground">
-                      {formatILS(it.price)} × {it.qty}
-                      {cartFriday && ` · ל${fridayName(cartFriday)}`}
-          </div>
-          </div>
-
-                        <div className="flex items-center gap-2">
-                    <span className="font-semibold tabular-nums text-primary">
-                      {formatILS(it.price * it.qty)}
-                    </span>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-7 w-7 rounded-full"
-                      onClick={() => onRemove(it.productId)}
-                      aria-label="הסר"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
-                  </div>
-                </li>
-              ))}
-            </ul>
-
-            {deliveryType === "pickup" && (
-                <div className="mt-3 space-y-2 rounded-lg border border-primary/15 bg-primary/5 p-3 text-xs text-muted-foreground">
-                  <p className="font-semibold text-foreground">לתשומת לבכם</p>
-                  <ul className="space-y-1">
-                    <li>איסוף עצמי: הזמנות יתאספו בכתובת <span className="font-medium text-foreground">{settings.pickup_address}</span></li>
-                    <li>זמני איסוף (יום שישי): <span className="font-medium text-foreground">{settings.pickup_hours}</span></li>
-                    <li>משלוח עד הבית בשישי: זמין בתחומי ירוחם בלבד</li>
-                  </ul>
-                </div>
-            )}
-
-            <div className="mt-4 space-y-2 rounded-xl border border-primary/10 bg-cream/60 p-3 text-sm">
-              <div className="flex items-center justify-between">
-                <span>סה״כ ביניים</span>
-                <span className="tabular-nums">{formatILS(subtotal)}</span>
-              </div>
-              <div className="flex items-center justify-between border-t border-primary/10 pt-2 font-bold">
-                <span>סה״כ לתשלום</span>
-                <span className="brand-serif text-lg text-primary tabular-nums">
-                  {formatILS(total)}
-                </span>
-              </div>
-              <p className="text-xs text-muted-foreground">
-                דמי משלוח יתווספו בהמשך לפי בחירת אופן ההזמנה.
-              </p>
-            </div>
-
-            <div className="mt-4 flex flex-col gap-2">
-              <Button
-                size="lg"
-                className="w-full rounded-full"
-                onClick={onCheckout}
-                disabled={shortTitles.length > 0}
-              >
-                <CheckCircle2 className="h-4 w-4" />
-                המשך להזמנה
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                className="w-full"
-                onClick={onContinue}
-              >
-                המשך לקניות
-              </Button>
-            </div>
-          </>
-        )}
-      </div>
-    </DialogContent>
-  );
-}
-
-type CheckoutDialogProps = {
-  cartItems: CartItem[];
-  subtotal: number;
-  deliveryType: DeliveryType;
-  setDeliveryType: (d: DeliveryType) => void;
-  name: string;
-  setName: (v: string) => void;
-  phone: string;
-  setPhone: (v: string) => void;
-  address: string;
-  setAddress: (v: string) => void;
-  notes: string;
-  setNotes: (v: string) => void;
-  greetingNote: string;
-  setGreetingNote: (v: string) => void;
-  canSubmit: boolean;
-  /** What still has to be filled before sending, shown when the customer presses send. */
-  missing: string[];
-  submitOrder: () => void;
-  submitting: boolean;
-  submitError: string | null;
-  qualifiesForMember: boolean;
-  discountPercent: number;
-  onBackToCart: () => void;
-  paymentMethod: string;
-  setPaymentMethod: (v: "bit" | "paybox" | "cash" | "") => void;
-  pickupPoints: PickupPoint[];
-  pickupStallId: string;
-  setPickupStallId: (id: string) => void;
-  /** Per pickup point: the bouquet it is short of for this cart, or null. */
-  stallShort: Record<string, string | null>;
-  /** Friday, and the owner turned this option off for today. */
-  pickupClosed: boolean;
-  deliveryClosed: boolean;
-  /** Every stall is closed on Friday: no orders at all. */
-  orderingClosed: boolean;
-  /** Friday: the stalls opened and closed again. */
-  stallsDone: boolean;
-  stallsPickupClosed: boolean;
-  /** "שישי 19.12": the Friday the order is for. */
-  fridayLabel: string | null;
-};
-
-type PickupPoint = { id: string; name: string; location: string | null; stock: Record<string, number> };
-
-function CheckoutDialog(props: CheckoutDialogProps) {
-  const settings = useSystemSettings();
-  const {
-    cartItems,
-    subtotal,
-    deliveryType,
-    setDeliveryType,
-    name,
-    setName,
-    phone,
-    setPhone,
-    address,
-    setAddress,
-    notes,
-    setNotes,
-    greetingNote,
-    setGreetingNote,
-    canSubmit,
-    missing,
-    submitOrder,
-    submitting,
-    submitError,
-    qualifiesForMember,
-    discountPercent,
-    onBackToCart,
-    paymentMethod,
-    setPaymentMethod,
-    pickupPoints,
-    pickupStallId,
-    setPickupStallId,
-    stallShort,
-    pickupClosed,
-    deliveryClosed,
-    orderingClosed,
-    stallsDone,
-    stallsPickupClosed,
-    fridayLabel,
-  } = props;
-
-  const deliveryFee =
-    deliveryType === "delivery" ? Number(settings.delivery_fee ?? 0) || 0 : 0;
-  const total = subtotal + deliveryFee;
-  // Set when the customer pressed send with something missing.
-  const [triedSend, setTriedSend] = useState(false);
-
-  return (
-    <DialogContent className="flex max-h-[92vh] max-w-lg flex-col gap-0 overflow-hidden p-0">
-      <DialogHeader>
-        <DialogTitle>פרטי הזמנה{fridayLabel ? ` · ל${fridayLabel}` : ""}</DialogTitle>
-      </DialogHeader>
-
-      <div className="flex-1 overflow-y-auto p-4">
-        {/* Delivery method */}
-        <div className="space-y-2">
-          <Label>אופן קבלת ההזמנה</Label>
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => setDeliveryType("pickup")}
-              disabled={pickupClosed}
-              className={`flex items-center justify-center gap-2 rounded-xl border p-3 text-sm font-medium transition ${
-                deliveryType === "pickup"
-                  ? "border-primary bg-primary text-primary-foreground shadow-sm"
-                  : "border-primary/15 bg-card hover:bg-accent"
-              } ${pickupClosed ? "cursor-not-allowed opacity-50" : ""}`}
-            >
-              <StoreIcon className="h-4 w-4" />
-              איסוף עצמי
-            </button>
-            <button
-              type="button"
-              onClick={() => setDeliveryType("delivery")}
-              disabled={deliveryClosed}
-              className={`flex items-center justify-center gap-2 rounded-xl border p-3 text-sm font-medium transition ${
-                deliveryType === "delivery"
-                  ? "border-primary bg-primary text-primary-foreground shadow-sm"
-                  : "border-primary/15 bg-card hover:bg-accent"
-              } ${deliveryClosed ? "cursor-not-allowed opacity-50" : ""}`}
-            >
-              <Truck className="h-4 w-4" />
-              משלוח עד הבית
-              <span className="ms-1 rounded-full bg-gold/20 px-1.5 py-0.5 text-xs">
-                +{formatILS(settings.delivery_fee)}
-              </span>
-            </button>
-          </div>
-        </div>
-
-        {(pickupClosed || deliveryClosed) && (
-          <p className="mt-2 rounded-lg bg-amber-50 p-2 text-xs text-amber-900">
-            {orderingClosed
-              ? stallsDone
-                ? "הדוכנים נסגרו להיום, ולכן לא ניתן להזמין כרגע."
-                : "לא ניתן להזמין מהאתר כרגע: היום (שישי) אין הזמנות לאיסוף או למשלוח."
-              : pickupClosed && stallsPickupClosed
-                ? "דוכני האיסוף נסגרו להיום, רק משלוחים."
-              : pickupClosed
-                  ? "כרגע אין איסוף עצמי מהאתר, רק משלוחים."
-                  : "היום (שישי) אין משלוחים, רק איסוף עצמי."}
-          </p>
-        )}
-
-        {/* Pickup point */}
-        {deliveryType === "pickup" && pickupPoints.length > 0 && (
-          <div className="mt-4 space-y-2">
-            <Label>מאיזה דוכן לאסוף?</Label>
-            <div className="space-y-2" role="radiogroup" aria-label="נקודת איסוף">
-              {pickupPoints.map((p) => {
-                const short = stallShort[p.id];
-                const selected = pickupStallId === p.id;
-                return (
-                  <button
-                    key={p.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={selected}
-                    disabled={Boolean(short)}
-                    onClick={() => setPickupStallId(p.id)}
-                    className={`flex w-full items-start gap-2 rounded-xl border p-3 text-start text-sm transition ${
-                      selected
-                        ? "border-primary bg-primary/10"
-                        : "border-primary/15 bg-card hover:bg-accent"
-                    } ${short ? "cursor-not-allowed opacity-50" : ""}`}
-                  >
-                    <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-primary/70" />
-                    <span className="min-w-0">
-                      <span className="block font-medium">{p.name}</span>
-                      {p.location && <span className="block text-xs text-muted-foreground">{p.location}</span>}
-                      {short && <span className="block text-xs text-destructive">&quot;{short}&quot; אזל בדוכן הזה</span>}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-            <p className="text-xs text-muted-foreground">איסוף ביום שישי, {settings.pickup_hours}</p>
-          </div>
-        )}
-
-        {/* Recipient details */}
-        <div className="mt-4 space-y-3">
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <Label htmlFor="co-name">
-                <UserIcon className="me-1 inline h-3.5 w-3.5" />
-                שם מלא
-              </Label>
-              <Input
-                id="co-name"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="ישראל ישראלי"
-                autoComplete="name"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="co-phone">
-                <PhoneIcon className="me-1 inline h-3.5 w-3.5" />
-                טלפון
-              </Label>
-              <Input
-                id="co-phone"
-                type="tel"
-                inputMode="tel"
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                placeholder="050-0000000"
-                autoComplete="tel"
-              />
-            </div>
-          </div>
-
-          {deliveryType === "delivery" && (
-            <div className="space-y-1.5">
-              <Label htmlFor="co-address">
-                <MapPin className="me-1 inline h-3.5 w-3.5" />
-                כתובת למשלוח
-              </Label>
-              <Input
-                id="co-address"
-                value={address}
-                onChange={(e) => setAddress(e.target.value)}
-                placeholder="רחוב, מספר בית, קומה"
-                autoComplete="street-address"
-              />
-            </div>
-          )}
-
-          <div className="space-y-1.5">
-            <Label htmlFor="co-notes">
-              <MessageSquare className="me-1 inline h-3.5 w-3.5" />
-              הערות (לא חובה)
-            </Label>
-            <Textarea
-              id="co-notes"
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              placeholder="העדפות צבעים, הוראות למשלוח וכו׳"
-              rows={2}
-            />
-          </div>
-
-          <div className="space-y-1.5">
-            <Label htmlFor="co-greeting">
-              <Gift className="me-1 inline h-3.5 w-3.5" />
-              ברכה לכרטיס (לא חובה)
-            </Label>
-            <Textarea
-              id="co-greeting"
-              value={greetingNote}
-              onChange={(e) => setGreetingNote(e.target.value)}
-              placeholder="מה לכתוב בכרטיס שמצורף לזר"
-              maxLength={1000}
-              rows={3}
-            />
-  ﻿        </div>
-        </div>
-
-
-        {/* Payment method */}
-        <div className='mt-4 space-y-2'>
-          <Label>אמצעי תשלום</Label>
-          <div className='grid grid-cols-1 gap-2'>
-            <button
-              type='button'
-              onClick={() => setPaymentMethod("bit")}
-              className={`flex items-center justify-between rounded-xl border p-3 text-sm font-medium transition ${paymentMethod === "bit"
-                ? "border-primary bg-primary text-primary-foreground shadow-sm"
-                : "border-primary/15 bg-card hover:bg-accent"
-              }`}
-            >
-              <span>ביט</span>
-              <span className='text-xs opacity-80'>תשלום מהיר</span>
-            </button>
-            <button
-              type='button'
-              disabled
-              className='flex items-center justify-between rounded-xl border border-primary/15 bg-muted p-3 text-sm text-muted-foreground opacity-70'
-            >
-              <span>PayBox</span>
-              <span className='text-xs'>בקרוב</span>
-            </button>
-            <button
-              type='button'
-              onClick={() => deliveryType === "pickup" && setPaymentMethod("cash")}
-              disabled={deliveryType !== "pickup"}
-              className={`flex items-center justify-between rounded-xl border p-3 text-sm font-medium transition ${paymentMethod === "cash"
-                ? "border-primary bg-primary text-primary-foreground shadow-sm"
-                : "border-primary/15 bg-card hover:bg-accent"
-              } ${deliveryType !== "pickup" ? "opacity-50 cursor-not-allowed" : ""}`}
-            >
-              <span>מזומן</span>
-              <span className='text-xs opacity-80'>באיסוף עצמי</span>
-            </button>
-          </div>
-          {deliveryType !== "pickup" && (
-            <p className='text-xs text-muted-foreground'>תשלום במזומן זמין רק לאיסוף עצמי.</p>
-          )}
-        </div>
-
-        {/* Order summary */}
-        <div className="mt-4 rounded-xl border border-primary/10 bg-cream/60 p-3 text-sm">
-          <div className="mb-2 flex items-center justify-between font-semibold">
-            <span>סיכום הזמנה ({cartItems.length})</span>
-          </div>
-          <ul className="divide-y divide-primary/10">
-            {cartItems.map((it) => (
-              <li
-                key={it.productId}
-                className="flex items-center justify-between py-1.5 text-sm"
-              >
-                <span className="truncate min-w-0">{it.title} <span className="text-muted-foreground">×{it.qty}</span></span>
-                <span className="tabular-nums">
-                  {formatILS(it.price * it.qty)}
-                </span>
-              </li>
-            ))}
-          </ul>
-          <div className="mt-2 space-y-1 border-t border-primary/10 pt-2">
-            <div className="flex justify-between">
-              <span>ביניים</span>
-              <span className="tabular-nums">{formatILS(subtotal)}</span>
-            </div>
-            <div className="flex justify-between">
-              <span>דמי משלוח</span>
-              <span className="tabular-nums">
-                {deliveryFee > 0 ? formatILS(deliveryFee) : "ללא"}
-              </span>
-            </div>
-            <div className="flex items-center justify-between border-t border-primary/10 pt-2 font-bold">
-              <span>סה״כ לתשלום</span>
-              <span className="brand-serif text-lg text-primary tabular-nums">
-                {formatILS(total)}
-              </span>
-            </div>
-            {qualifiesForMember && discountPercent > 0 && (
-              <div className="flex items-center gap-1 text-xs text-gold-foreground">
-                <Sparkles className="h-3 w-3 text-gold" />
-                הנחת קונה קבוע של {discountPercent}% הופעלה אוטומטית.
-              </div>
-            )}
-          </div>
-        </div>
-
-        {submitError && (
-          <p className="mt-3 rounded-md border border-destructive/40 bg-destructive/10 p-2 text-sm text-destructive">
-            {submitError}
-          </p>
-        )}
-      </div>
-
-      <div className="flex flex-col gap-2 border-t border-primary/10 bg-card p-4">
-        <Button
-          className="w-full rounded-full aria-disabled:opacity-60"
-          size="lg"
-          disabled={submitting}
-          aria-disabled={!canSubmit}
-          onClick={() => (canSubmit ? submitOrder() : setTriedSend(true))}
-        >
-          {submitting ? (
-            <>
-              <Loader2 className="h-4 w-4 animate-spin" />
-              שולח…
-            </>
-          ) : (
-            <>
-              <CheckCircle2 className="h-4 w-4" />
-              שלח הזמנה ({formatILS(total)})
-            </>
-          )}
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="w-full"
-          onClick={onBackToCart}
-          disabled={submitting}
-        >
-          חזרה לעגלה
-        </Button>
-        {!canSubmit && missing.length > 0 && (
-          <p
-            role={triedSend ? "alert" : undefined}
-            className={
-              triedSend
-                ? "rounded-md border border-destructive/40 bg-destructive/10 p-2 text-center text-sm text-destructive"
-                : "text-center text-xs text-muted-foreground"
-            }
-          >
-            חסר: {missing.join(", ")}
-          </p>
-        )}
-      </div>
-    </DialogContent>
-  );
-}
-
-export function LoginPromptButton({ onClick }: { onClick: () => void }) {
-  return (
-    <Button variant="outline" size="sm" className="rounded-full" onClick={onClick}>
-      <LogIn className="h-3.5 w-3.5" />
-      התחברות
-    </Button>
+    </div>
   );
 }

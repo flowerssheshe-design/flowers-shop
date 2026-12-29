@@ -61,15 +61,12 @@ export type StallData = {
   counts?: { open: StallCount | null; close: StallCount | null };
   /** False before migration 061. */
   countsReady?: boolean;
-  /** What the driver marked "הורדתי" here today. */
+  /** What the stall got today (written when the driver or the seller marks it). */
   dropped?: Record<string, number> | null;
-  /** What the driver is to drop here (the split), before "הורדתי". */
-  planned?: Record<string, number> | null;
+  /** The change the ops manager put in the till, and when the stall closes ("HH:MM"). */
+  cash_float?: number | null;
+  closes_at?: string | null;
   deliveryOrders?: DeliveryAtStall[];
-  /** The other active stalls, for "העברתי לדוכן אחר". */
-  otherStalls?: { id: string; name: string }[];
-  /** What this stall gave to other stalls today. */
-  given?: { id: string; to_stall_id: string; product_id: string; qty: number; created_at: string }[];
 };
 
 export type StallCount = { kind: "open" | "close"; counts: Record<string, number>; cash_counted: number | null; created_at: string };

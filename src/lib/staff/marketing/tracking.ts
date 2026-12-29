@@ -12,7 +12,7 @@ export function isUuid(value: unknown): value is string {
 }
 
 /** Back-office areas: staff visits there must not count as site visits. */
-export const NOT_TRACKED_PREFIXES = ["/staff", "/admin", "/stall", "/courier", "/go", "/api"];
+export const NOT_TRACKED_PREFIXES = ["/staff", "/admin", "/stall", "/courier", "/go", "/api", "/order", "/join"];
 
 export function isTrackedPath(pathname: string | null | undefined): boolean {
   if (typeof pathname !== "string" || !pathname.startsWith("/")) return false;

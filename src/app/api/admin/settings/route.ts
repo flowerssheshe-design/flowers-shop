@@ -3,6 +3,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { invalidateServerSettings } from "@/lib/settings-server";
 import { SUPABASE_CONFIGURED } from "@/lib/constants";
 import { requireAdmin } from "@/lib/admin-auth";
+import { PUBLIC_SETTING_KEYS, publicSettings } from "@/lib/public-settings";
 import { z } from "zod";
 
 export const runtime = "nodejs";
@@ -29,6 +30,7 @@ const SettingsSchema = z.object({
   is_stall_open: z.boolean().optional(),
 });
 
+/** Public (the shop reads it): only the site's own settings, never staff pay or internal rows. */
 export async function GET() {
   if (!SUPABASE_CONFIGURED) {
     return NextResponse.json({ settings: {} });
@@ -37,18 +39,15 @@ export async function GET() {
     const admin = createAdminClient();
     const { data, error } = await admin
       .from("system_settings")
-      .select("key, value");
+      .select("key, value")
+      .in("key", PUBLIC_SETTING_KEYS);
 
     if (error) {
       console.error("System settings GET error:", error);
       return NextResponse.json({ settings: {} }, { status: 200 });
     }
 
-    const settings: Record<string, unknown> = {};
-    for (const row of data ?? []) {
-      settings[row.key] = row.value;
-    }
-    return NextResponse.json({ settings });
+    return NextResponse.json({ settings: publicSettings(data) });
   } catch (e) {
     console.error("Get system settings exception:", e);
     return NextResponse.json({ settings: {} }, { status: 200 });

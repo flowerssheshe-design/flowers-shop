@@ -7,8 +7,9 @@
 //   friday    Friday at the stalls: "זמין עכשיו" by what is left at the stalls.
 //   closed    all stalls closed (Friday afternoon / Saturday): next Friday only.
 //
-// A sold-out bouquet is never blocked: the cart button puts it in for next
-// Friday. Any Friday after this one has no stock limit.
+// While later Fridays can be ordered (FRIDAYS_AHEAD), a sold-out bouquet is
+// never blocked: the cart button puts it in for next Friday, and later Fridays
+// have no stock limit. Without them it is sold out, with only the waitlist.
 
 import { addDays } from "@/lib/staff/week";
 import { FRIDAYS_AHEAD, fridayOfWeek } from "@/lib/staff/order-week";
@@ -40,11 +41,16 @@ export type SiteWeek = {
   fridays: string[];
 };
 
-export function siteWeek(weekStart: string, phase: SitePhase): SiteWeek {
+export function siteWeek(weekStart: string, phase: SitePhase, ahead = FRIDAYS_AHEAD): SiteWeek {
   const thisFriday = fridayOfWeek(weekStart);
   const fridays = phase === "closed" ? [] : [thisFriday];
-  for (let i = 1; i <= FRIDAYS_AHEAD; i++) fridays.push(addDays(thisFriday, 7 * i));
+  for (let i = 1; i <= ahead; i++) fridays.push(addDays(thisFriday, 7 * i));
   return { phase, thisFriday, fridays };
+}
+
+/** Can an order be for a Friday after this one? (FRIDAYS_AHEAD) */
+export function laterFridays(week: SiteWeek): boolean {
+  return week.fridays.some((f) => f > week.thisFriday);
 }
 
 /** Is stock counted for an order for this Friday? Only this week's, once live. */
@@ -88,6 +94,10 @@ export function cardState(week: SiteWeek, cartFriday: string, stock: number): Ca
     return { soldOut: false, left: null, note: when, button: "הוספה לסל", movesToNextFriday: false, max: null };
   }
   const friday = week.phase === "friday";
+  if (stock <= 0 && !laterFridays(week)) {
+    const note = friday ? "אזל להיום" : "אזל לשבוע הזה";
+    return { soldOut: true, left: null, note, button: note, movesToNextFriday: false, max: 0 };
+  }
   if (stock <= 0) {
     return {
       soldOut: true,

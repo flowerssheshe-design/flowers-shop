@@ -26,8 +26,12 @@ function iosNotInstalled() {
  * "התראה לטלפון על הזמנה חדשה": on Friday, while the stall is open, a new
  * website order from this stall reaches the seller's phone even when the
  * screen is closed. One tap to turn on (the browser asks for permission).
+ *
+ * `manager`: on the orders screen, for every website order on any day; it steps
+ * aside once it is on (turning it off is in "האזור האישי").
+ * `onlyOn`: a worker's own page, where it is there only to turn it off.
  */
-export function StallPushToggle() {
+export function StallPushToggle({ manager, onlyOn }: { manager?: boolean; onlyOn?: boolean } = {}) {
   const { toast } = useToast();
   const [state, setState] = useState<State>("loading");
   const [busy, setBusy] = useState(false);
@@ -89,7 +93,7 @@ export function StallPushToggle() {
     }
   }
 
-  if (state === "loading" || state === "unsupported") return null;
+  if (state === "loading" || state === "unsupported" || (manager && state === "on") || (onlyOn && state !== "on")) return null;
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm">
       <p className="flex min-w-0 items-center gap-2">
@@ -98,7 +102,7 @@ export function StallPushToggle() {
           <b>התראה לטלפון על הזמנה חדשה</b>
           <span className="block text-xs text-muted-foreground">
             {state === "on"
-              ? "פעיל. בשישי, כשהדוכן פתוח, כל הזמנה חדשה מהדוכן תגיע לטלפון."
+              ? "פעיל. מוכרים מקבלים בשישי הזמנות לדוכן שלהם, ואחראי ההזמנות מקבל כל הזמנה מהאתר."
               : state === "blocked"
                 ? "חסום בדפדפן. כדי להפעיל, מאשרים התראות לאתר בהגדרות הדפדפן."
                 : state === "ios"

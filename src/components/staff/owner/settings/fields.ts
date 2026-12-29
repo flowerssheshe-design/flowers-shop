@@ -65,17 +65,17 @@ export const GROUPS: Group[] = [
     id: "contact",
     title: "פרטי קשר ותשלום",
     fields: [
+      {
+        key: "business_legal_name",
+        label: "שם בעל העסק (כמו ברישום)",
+        kind: "text",
+        hint: "החוק דורש להציג ללקוחות את שם העוסק ואת המספר שלו. מוצג בתקנון ובתחתית האתר. ריק = לא מוצג.",
+      },
+      { key: "business_id_number", label: "מספר עוסק / ת.ז.", kind: "text", ltr: true, hint: "ממלאים אחרי פתיחת התיק. ריק = לא מוצג." },
       { key: "business_phone", label: "טלפון העסק", kind: "phone", ltr: true },
       { key: "contact_phone", label: "טלפון ליצירת קשר", kind: "phone", ltr: true },
-      { key: "whatsapp_number", label: "מספר וואטסאפ", kind: "phone", ltr: true, hint: "בפורמט בינלאומי, למשל 972501234567" },
+      { key: "whatsapp_number", label: "מספר וואטסאפ", kind: "phone", ltr: true },
       { key: "business_email", label: "אימייל", kind: "email", ltr: true },
-      {
-        key: "order_approval_phone",
-        label: "טלפון לאישור קניות",
-        kind: "phone",
-        ltr: true,
-        hint: "הוואטסאפ של מנהל ההזמנות. אחרי הזמנה הלקוח שולח לכאן את ההזמנה ואת אסמכתת התשלום. ריק = מספר הוואטסאפ של העסק.",
-      },
       {
         key: "bit_group_url",
         label: "קישור לקבוצת ביט",

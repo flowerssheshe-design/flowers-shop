@@ -18,6 +18,13 @@ describe("quick WhatsApp answers (stock plan §5.6)", () => {
     expect(link).toBe(`https://wa.me/972501234567?text=${encodeURIComponent("שלום")}`);
     expect(regularNudgeText("יוסי לוי")).toContain("היי יוסי,");
   });
+
+  it("the reminder is an advertisement: label first, sender, and how to stop", () => {
+    const text = regularNudgeText("יוסי לוי", "לתת מהלב, רחוב 1, 050-1234567");
+    expect(text).toMatch(/^פרסומת\n/);
+    expect(text).toContain("לתת מהלב, רחוב 1, 050-1234567");
+    expect(text).toContain('השיבו "הסר"');
+  });
 });
 
 describe("thank-you list (plan 5.6)", () => {
@@ -32,8 +39,8 @@ describe("thank-you list (plan 5.6)", () => {
     ]);
     expect(list.map((c) => c.name)).toEqual(["דנה כהן", "יוסי", "נועה"]);
   });
-  it("the text greets by first name and invites for next Friday", () => {
+  it("the text greets by first name and only thanks (an invite would be an advertisement)", () => {
     expect(thankYouText("דנה כהן")).toMatch(/^היי דנה, תודה/);
-    expect(thankYouText("דנה כהן")).toContain("לשישי הבא");
+    expect(thankYouText("דנה כהן")).not.toMatch(/להזמין|לשישי הבא/);
   });
 });

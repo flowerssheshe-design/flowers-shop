@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SiteHeader } from "@/components/SiteHeader";
+import { SiteFooter } from "@/components/SiteFooter";
 import { createClient } from "@/lib/supabase/client";
 import { SUPABASE_CONFIGURED } from "@/lib/constants";
 
@@ -88,8 +89,9 @@ export function ResetPasswordView() {
   const linkInvalid = linkChecked && !sessionReady;
 
   return (
-    <main className="min-h-screen bg-background">
+    <>
       <SiteHeader cartCount={0} onCartClick={() => undefined} user={null} />
+      <main id="main" className="min-h-[60vh] bg-background">
 
       <section className="container max-w-md py-12 text-center">
         <h1 className="brand-serif text-3xl font-bold text-primary">
@@ -119,7 +121,7 @@ export function ResetPasswordView() {
         ) : (
           <form
             onSubmit={submit}
-            className="mx-auto mt-6 max-w-sm space-y-3 text-right"
+            className="mx-auto mt-6 max-w-sm space-y-3 text-start"
           >
             <div className="space-y-1.5">
               <Label htmlFor="new-password">סיסמה חדשה</Label>
@@ -151,7 +153,7 @@ export function ResetPasswordView() {
             </div>
 
             {error && (
-              <p className="rounded-md border border-destructive/40 bg-destructive/10 p-2 text-sm text-destructive">
+              <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 p-2 text-sm text-destructive">
                 {error}
               </p>
             )}
@@ -178,11 +180,13 @@ export function ResetPasswordView() {
         )}
 
         <p className="mt-6 text-sm text-muted-foreground">
-          <Link href="/login" className="font-medium text-primary hover:underline">
+          <Link href="/login" className="inline-flex min-h-11 items-center font-medium text-primary hover:underline">
             חזרו לדף ההתחברות
           </Link>
         </p>
       </section>
-    </main>
+      </main>
+      <SiteFooter />
+    </>
   );
 }

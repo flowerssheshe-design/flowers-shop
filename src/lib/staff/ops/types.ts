@@ -122,6 +122,10 @@ export type StaffOrder = {
   for_friday: string | null;
   /** The employee or link the order came through; null = straight from the site. */
   source?: string | null;
+  /** The customer's own page of this order (waiting for payment only), for the reminder. */
+  link?: string | null;
+  /** The customer asked not to get marketing messages. */
+  no_messages?: boolean;
 };
 
 export type OrdersSummary = {

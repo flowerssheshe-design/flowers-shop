@@ -57,7 +57,7 @@ export async function GET(req: Request) {
       fetchAll<AnalyticsOrderRow>((a, b) =>
         admin
           .from("orders")
-          .select("id, user_id, customer_phone, created_at, status, items, tracking_link_id, order_type")
+          .select("id, user_id, customer_phone, created_at, status, items, tracking_link_id, order_type, total_amount")
           .gte("created_at", start)
           .lt("created_at", end)
           .neq("status", "cancelled")
@@ -74,7 +74,7 @@ export async function GET(req: Request) {
           .range(a, b) as unknown as Page<Pick<AnalyticsOrderRow, "id" | "user_id" | "customer_phone" | "order_type">>,
       ),
       fetchAll<LinkRow>((a, b) =>
-        admin.from("tracking_links").select("id, name, slug").order("created_at").range(a, b) as unknown as Page<LinkRow>,
+        admin.from("tracking_links").select("*").order("created_at").range(a, b) as unknown as Page<LinkRow>,
       ),
     ]);
 

@@ -47,7 +47,7 @@ export function ShiftsTab({ weekStart, closed, onChanged }: { weekStart: string;
   return (
     <div className="space-y-4">
       {closed && (
-        <div className={`rounded-lg border p-3 text-sm ${dirtyPay ? "border-amber-300 bg-amber-50 text-amber-900" : ""}`}>
+        <div className={`rounded-lg border p-3 text-sm ${dirtyPay ? "border-warning/60 bg-warning-soft text-warning-ink" : ""}`}>
           <p>
             {dirtyPay
               ? "שיניתם משמרות או תקציב. השבוע סגור, אז השכר השמור לא משתנה עד שמחשבים אותו מחדש."

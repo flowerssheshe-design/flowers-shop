@@ -3,12 +3,14 @@ import {
   WHATSAPP_API_TOKEN,
   WHATSAPP_API_VERSION,
   WHATSAPP_CONFIGURED,
+  WHATSAPP_MAX_TEXT_LENGTH,
   WHATSAPP_PHONE_ID,
 } from "@/lib/constants";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sendWhatsAppText, truncateWhatsAppBody, type WhatsAppSendResult } from "@/lib/whatsapp";
 import { renderTemplate, templateParameters, type TemplateVars } from "./templates";
 import { ML } from "./labels";
+import { missingAdError, missingAdParts, wrapAdText, type AdSender } from "./consent";
 
 type Admin = ReturnType<typeof createAdminClient>;
 
@@ -27,16 +29,23 @@ export function whatsappConfigured(): boolean {
 /**
  * Sends one message. A template with meta_template_name goes as an approved
  * Meta template (allowed outside the 24h window); otherwise as free text.
- * Never throws.
+ * With `ad`, the message is an advertisement: free text gets the label, the
+ * sender's details and the way to stop; an approved template missing them is
+ * not sent. Never throws.
  */
 export async function sendTemplated(
   to: string,
   template: Pick<WhatsAppTemplate, "body" | "meta_template_name" | "language"> | null,
   vars: TemplateVars,
   freeText?: string,
+  ad?: AdSender,
 ): Promise<WhatsAppSendResult> {
   if (!WHATSAPP_CONFIGURED) return { ok: false, error: ML.whatsappNotConfiguredError };
   try {
+    if (ad && template?.meta_template_name) {
+      const missing = missingAdParts(template.body, ad);
+      if (missing.length > 0) return { ok: false, error: missingAdError(missing) };
+    }
     if (template?.meta_template_name) {
       const params = templateParameters(template.body, vars);
       const res = await fetch(
@@ -64,7 +73,11 @@ export async function sendTemplated(
     }
     const text = template ? renderTemplate(template.body, vars) : renderTemplate(freeText ?? "", vars);
     if (!text.trim()) return { ok: false, error: "ההודעה ריקה" };
-    return await sendWhatsAppText(to, truncateWhatsAppBody(text));
+    if (!ad) return await sendWhatsAppText(to, truncateWhatsAppBody(text));
+    const full = wrapAdText(text, ad);
+    // Cutting the end would cut the sender's details, so a too-long ad isn't sent.
+    if (full.length > WHATSAPP_MAX_TEXT_LENGTH) return { ok: false, error: "ההודעה ארוכה מדי" };
+    return await sendWhatsAppText(to, full);
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "שגיאה לא ידועה" };
   }
@@ -110,6 +123,8 @@ export type ClaimedSend = {
   phone: string;
   template: WhatsAppTemplate;
   vars: TemplateVars;
+  /** Set for advertisements (see sendTemplated). */
+  ad?: AdSender;
 };
 
 /**
@@ -138,7 +153,7 @@ export async function claimAndSend(admin: Admin, s: ClaimedSend): Promise<"sent"
     return "failed";
   }
   const id = (data as { id: string }).id;
-  const res = await sendTemplated(s.phone, s.template, s.vars);
+  const res = await sendTemplated(s.phone, s.template, s.vars, undefined, s.ad);
   const result = { status: res.ok ? "sent" : "failed", error: res.ok ? null : (res.error ?? null) };
   const upd = await admin
     .from("message_log")

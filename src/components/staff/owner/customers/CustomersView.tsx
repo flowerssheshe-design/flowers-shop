@@ -53,13 +53,13 @@ export function CustomersView() {
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="truncate font-medium">{c.full_name || c.email || "ללא שם"}</span>
                       {c.customer_status === "returning" && (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-800">
+                        <span className="inline-flex items-center gap-1 rounded-full bg-warning-soft px-2 py-0.5 text-xs text-warning-ink">
                           <Star className="h-3 w-3" />
                           לקוח קבוע
                         </span>
                       )}
                       {c.effective_discount > 0 && (
-                        <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs text-emerald-800">{c.effective_discount}% הנחה</span>
+                        <span className="rounded-full bg-success-soft px-2 py-0.5 text-xs text-success">{c.effective_discount}% הנחה</span>
                       )}
                     </div>
                     <div className="text-sm text-muted-foreground">

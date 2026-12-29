@@ -1,5 +1,8 @@
 // Who receives a WhatsApp broadcast / automation. Pure logic, no DB.
 
+import { cleanPhone } from "@/lib/customer-phone";
+import { hasMarketingConsent } from "./consent";
+
 export type SegmentKind = "all" | "ordered_recently" | "never_ordered" | "regulars" | "lapsed";
 
 export const SEGMENT_KINDS: SegmentKind[] = ["all", "ordered_recently", "never_ordered", "regulars", "lapsed"];
@@ -11,6 +14,8 @@ export type ProfileRow = {
   full_name: string | null;
   phone: string | null;
   notification_opt_in: boolean | null;
+  /** When the customer ticked the marketing box themselves (migration 063). */
+  marketing_consent_at?: string | null;
   customer_status?: string | null;
 };
 
@@ -27,6 +32,7 @@ export type CustomerStat = {
   name: string | null;
   /** International digits, e.g. 972501234567; null when missing/invalid. */
   phone: string | null;
+  /** May get advertisements (see consent.ts). */
   optedIn: boolean;
   isManualRegular: boolean;
   orderCount: number;
@@ -39,6 +45,8 @@ const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 /** "050-123 4567" → "972501234567"; null when it can't be a phone. */
 export function toIntlPhone(raw: string | null | undefined): string | null {
   if (!raw) return null;
+  const local = cleanPhone(raw);
+  if (local) return "972" + local.slice(1);
   const digits = raw.replace(/\D/g, "");
   if (digits.length < 9 || digits.length > 15) return null;
   if (digits.startsWith("972")) return digits;
@@ -58,19 +66,22 @@ export function isCountedOrder(status: string | null | undefined): boolean {
 export function buildCustomerStats(profiles: ProfileRow[], orders: OrderRow[]): CustomerStat[] {
   const byId = new Map<string, CustomerStat>();
   const byPhone = new Map<string, CustomerStat>();
+  // "No" on one account counts for every account with the same phone.
+  const refusedPhones = new Set<string>();
   for (const p of profiles) {
     const phone = toIntlPhone(p.phone);
     const stat: CustomerStat = {
       id: p.id,
       name: p.full_name,
       phone,
-      optedIn: p.notification_opt_in !== false,
+      optedIn: false,
       isManualRegular: p.customer_status === "returning",
       orderCount: 0,
       firstOrderAt: null,
       lastOrderAt: null,
     };
     byId.set(p.id, stat);
+    if (phone && p.notification_opt_in === false) refusedPhones.add(phone);
     if (phone && !byPhone.has(phone)) byPhone.set(phone, stat);
   }
   for (const o of orders) {
@@ -85,6 +96,15 @@ export function buildCustomerStats(profiles: ProfileRow[], orders: OrderRow[]): 
     stat.orderCount += 1;
     if (!stat.firstOrderAt || o.created_at < stat.firstOrderAt) stat.firstOrderAt = o.created_at;
     if (!stat.lastOrderAt || o.created_at > stat.lastOrderAt) stat.lastOrderAt = o.created_at;
+  }
+  for (const p of profiles) {
+    const stat = byId.get(p.id)!;
+    stat.optedIn =
+      hasMarketingConsent({
+        optIn: p.notification_opt_in,
+        consentAt: p.marketing_consent_at,
+        orderCount: stat.orderCount,
+      }) && !(stat.phone && refusedPhones.has(stat.phone));
   }
   return Array.from(byId.values());
 }

@@ -2,6 +2,7 @@
 // and the screen, and the "how much did we pay each person" summary.
 // No server imports, so it is unit-tested directly.
 
+import type { Payout } from "@/lib/staff/payout";
 import { addDays } from "@/lib/staff/week";
 import type { PayType, WeekBudget } from "@/lib/staff/payroll";
 import type { PayContext, PayRate } from "@/lib/staff/pay-context";
@@ -39,6 +40,8 @@ export type PayrollEmployeeView = {
     /** The week this setting started; null when it comes from before the pay history. */
     since: string | null;
   };
+  /** How they want to be paid, and their phone for Bit. */
+  payout?: (Payout & { phone: string | null }) | null;
   /** Newest first. */
   history: PayRate[];
   /** Holds ops_manager / marketing, so a weekly responsibility pay applies. */

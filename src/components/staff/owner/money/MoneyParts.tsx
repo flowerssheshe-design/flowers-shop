@@ -16,7 +16,7 @@ export function monthLabel(key: string): string {
 }
 
 function netClass(n: number) {
-  return n < 0 ? "text-rose-700" : "text-emerald-700";
+  return n < 0 ? "text-attention-ink" : "text-success";
 }
 
 /** Money received, split by Bit / cash / PayBox, plus what is still waiting for payment. */
@@ -41,7 +41,7 @@ export function PaymentsCard({ title, split }: { title: string; split: PaymentSp
         {split.other > 0 && <Line label="בלי אמצעי תשלום רשום" value={formatILS(split.other)} />}
         <Line label={`סה״כ שולם (${split.count} הזמנות ומכירות)`} value={formatILS(split.total)} strong />
         {split.pending.count > 0 && (
-          <p className="mt-2 rounded-md bg-amber-50 p-2 text-sm text-amber-800">
+          <p className="mt-2 rounded-md bg-warning-soft p-2 text-sm text-warning-ink">
             ממתין לתשלום: {formatILS(split.pending.amount)} ({split.pending.count} הזמנות). עוד לא נספר כאן.
           </p>
         )}

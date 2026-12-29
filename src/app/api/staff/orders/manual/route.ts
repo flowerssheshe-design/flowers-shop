@@ -1,12 +1,14 @@
+import { tidyPhone } from "@/lib/customer-phone";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireStaff } from "@/lib/staff/guard";
+import { approvesOrders } from "@/lib/staff/access";
 import { getServerSettings } from "@/lib/settings-server";
 import { getStoreMode, isRealtimeMode } from "@/lib/storeMode";
 import { orderTypeForMode } from "@/lib/staff/owner/store-mode";
 import { currentBusinessWeek } from "@/lib/staff/week";
-import { fridayOfWeek, ordersHaveFriday } from "@/lib/staff/order-week";
+import { ONLY_THIS_FRIDAY, orderableFridays, fridayOfWeek, ordersHaveFriday } from "@/lib/staff/order-week";
 import { ORDER_COLUMNS, normalizeOrder } from "@/lib/staff/ops/orders";
 import { customersFromOrders, itemsTotal, manualStatus, priceManualItems } from "@/lib/staff/ops/order-edit";
 import { getUserOrderStats } from "@/lib/auth";
@@ -61,7 +63,7 @@ export async function GET(req: Request) {
 
 const Body = z.object({
   customer_name: z.string().trim().min(2, "כתבו שם").max(100),
-  customer_phone: z.string().trim().min(9, "מספר טלפון לא תקין").max(30),
+  customer_phone: z.string().trim().min(9, "מספר טלפון לא תקין").max(40).transform(tidyPhone),
   user_id: z.string().uuid().nullish(),
   items: z
     .array(z.object({ productId: z.string().uuid(), qty: z.number().int().min(1).max(100), price: z.number().min(0).max(10000).nullish() }))
@@ -102,9 +104,11 @@ export async function POST(req: Request) {
     ]);
     const priced = priceManualItems(v.items, (productsRes.data ?? []) as { id: string; title: string; price_standard: number }[], v.discount_percent ?? 0);
     if (priced.missing.length > 0 || priced.items.length === 0) return jsonError("אחד הזרים לא נמצא", 400);
-    const thisFriday = fridayOfWeek(currentBusinessWeek(settings).weekStart);
+    const thisWeek = currentBusinessWeek(settings).weekStart;
+    const thisFriday = fridayOfWeek(thisWeek);
     const forFriday = v.for_friday && v.for_friday >= thisFriday ? v.for_friday : thisFriday;
     if (forFriday !== thisFriday && !hasFriday) return jsonError("כדי להזמין לשישי אחר צריך להריץ את מיגרציה 058", 409);
+    if (!orderableFridays(thisWeek, true).includes(forFriday)) return jsonError(ONLY_THIS_FRIDAY, 400);
     const later = forFriday !== thisFriday;
     const fee = v.fulfillment === "delivery" ? Number(settings.delivery_fee) || 0 : 0;
     let stallId = v.pickup_stall_id ?? null;
@@ -127,7 +131,8 @@ export async function POST(req: Request) {
       greeting_note: v.greeting_note || null,
       payment_method: v.payment_method,
       status,
-      approved_by: status === "approved" ? guard.session.employee.id : null,
+      // Cash at pickup needs no payment check (as on the website): nobody "approved" it unless an approver took it.
+      approved_by: status === "approved" && approvesOrders(guard.session.employee) ? guard.session.employee.id : null,
       inventory_deducted: false,
       order_type: later ? "preorder" : orderTypeForMode(mode),
       pickup_stall_id: stallId,

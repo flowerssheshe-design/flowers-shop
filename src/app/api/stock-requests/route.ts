@@ -1,3 +1,4 @@
+import { cleanPhone } from "@/lib/customer-phone";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -20,7 +21,7 @@ const BodySchema = z.object({
   product_id: z.string().uuid(),
   qty: z.number().int().min(1).max(20),
   customer_name: z.string().trim().min(2).max(100),
-  customer_phone: z.string().trim().min(8).max(30),
+  customer_phone: z.string().max(40).transform((v, ctx) => cleanPhone(v) ?? (ctx.addIssue({ code: "custom", message: "מספר הטלפון לא תקין" }), z.NEVER)),
   fulfillment: z.enum(["pickup", "delivery"]),
   stall_id: z.string().uuid().nullish(),
   note: z.string().max(300).nullish(),

@@ -5,6 +5,8 @@ import { SUPABASE_CONFIGURED } from "@/lib/constants";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { REF_COOKIE } from "@/lib/staff/marketing/tracking";
 import { readCookie, resolveActiveLinkId } from "@/lib/staff/marketing/ref-server";
+import { claimOrder } from "@/lib/order-claim";
+import { consentFields, updateProfile } from "@/lib/staff/marketing/opt-out";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -14,7 +16,10 @@ const Body = z.object({
   email: z.string().email(),
   password: z.string().min(6).max(200),
   full_name: z.string().min(2).max(100),
-  notification_opt_in: z.boolean().optional().default(true),
+  /** Marketing messages: only when the customer ticked the box (סעיף 30א לחוק התקשורת). */
+  notification_opt_in: z.boolean().optional().default(false),
+  /** Signed up from an order's own page: the order joins the account. */
+  order_token: z.string().max(100).optional(),
 });
 
 export async function POST(req: Request) {
@@ -39,6 +44,8 @@ export async function POST(req: Request) {
       data: {
         full_name: parsed.data.full_name,
         notification_opt_in: parsed.data.notification_opt_in,
+        // Tells a real tick from the older, already ticked box (migration 063).
+        ...(parsed.data.notification_opt_in ? { marketing_consent: "signup_v2" } : {}),
       },
       // Skip email confirmation in dev. Remove this for production and
       // configure Supabase project's "Confirm email" setting instead.
@@ -58,6 +65,18 @@ export async function POST(req: Request) {
       ),
       cookiesToSet,
     );
+  }
+
+  // The consent and its time, also when the sign-up trigger still has the old default.
+  try {
+    const { error: consentError } = await updateProfile(
+      createAdminClient(),
+      data.user.id,
+      consentFields(parsed.data.notification_opt_in, "signup"),
+    );
+    if (consentError) console.error("signup consent error:", consentError.message);
+  } catch (e) {
+    console.error("signup consent error:", e);
   }
 
   // Marketing attribution: which tracking link (/go/<slug>) brought this customer.
@@ -89,6 +108,8 @@ export async function POST(req: Request) {
       cookiesToSet,
     );
   }
+
+  if (parsed.data.order_token) await claimOrder(createAdminClient(), data.user.id, parsed.data.order_token);
 
   const res = NextResponse.json({
     ok: true,

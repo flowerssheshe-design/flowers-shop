@@ -4,6 +4,9 @@
 // give one employee their own pay. An employee "follows the default" when their
 // pay equals what their job gives; changing a default moves only those.
 
+/** A rate per hour or per shift. */
+export type RatedPay = { pay_type: "hourly" | "per_shift"; pay_rate: number };
+
 export type PayDefaults = {
   /** Supplier pickup ("איסוף מהספק"): per shift or per hour. */
   driver: { pay_type: "hourly" | "per_shift"; pay_rate: number } | null;
@@ -13,13 +16,46 @@ export type PayDefaults = {
   ops_manager: number | null;
   customer_manager: number | null;
   marketing: number | null;
-  /** Per completed website order through their own link: the order manager only. */
+  /** Per completed website order through their own link: every worker (owner, 2026-12-28). */
   order_pay: number | null;
+  /**
+   * Stall sellers and the courier are paid from the week's budget, so their
+   * pay is never copied to the employee: it is read when the week is saved
+   * ("ניהול השבוע", see owner/week-plan.ts).
+   */
+  seller?: RatedPay | null;
+  /** The courier, for the whole Friday. */
+  courier?: number | null;
+  /** One person's own pay instead of the job's, by employee id. */
+  seller_own?: Record<string, RatedPay>;
+  courier_own?: Record<string, number>;
 };
 
-export const EMPTY_PAY_DEFAULTS: PayDefaults = { driver: null, folder: null, ops_manager: null, customer_manager: null, marketing: null, order_pay: null };
+export const EMPTY_PAY_DEFAULTS: PayDefaults = {
+  driver: null,
+  folder: null,
+  ops_manager: null,
+  customer_manager: null,
+  marketing: null,
+  order_pay: null,
+  seller: null,
+  courier: null,
+  seller_own: {},
+  courier_own: {},
+};
+
+const emptyDefaults = (): PayDefaults => ({ ...EMPTY_PAY_DEFAULTS, seller_own: {}, courier_own: {} });
 
 export const PAY_DEFAULTS_KEY = "pay_defaults";
+/**
+ * Seller and courier pay have their own row. The older version of the site
+ * writes the whole "pay_defaults" row without them, which would erase them.
+ * Private, like pay_defaults: never add either key to the public settings.
+ */
+export const WEEK_PAY_KEY = "week_pay_defaults";
+
+/** The part saved under WEEK_PAY_KEY. */
+export type WeekPay = Required<Pick<PayDefaults, "seller" | "courier" | "seller_own" | "courier_own">>;
 
 export type PayValues = {
   pay_type: "hourly" | "per_shift" | null;
@@ -53,17 +89,27 @@ export function parsePayDefaults(raw: unknown): PayDefaults {
     try {
       v = JSON.parse(v);
     } catch {
-      return { ...EMPTY_PAY_DEFAULTS };
+      return emptyDefaults();
     }
   }
   if (v && typeof v === "object" && "value" in (v as Record<string, unknown>)) v = (v as Record<string, unknown>).value;
-  if (!v || typeof v !== "object") return { ...EMPTY_PAY_DEFAULTS };
+  if (!v || typeof v !== "object") return emptyDefaults();
   const o = v as Record<string, unknown>;
-  const rated = (x: unknown): { pay_type: "hourly" | "per_shift"; pay_rate: number } | null => {
+  const rated = (x: unknown): RatedPay | null => {
     const r = x as Record<string, unknown> | null | undefined;
     const rate = num(r?.pay_rate);
     const type = r?.pay_type === "hourly" ? "hourly" : r?.pay_type === "per_shift" ? "per_shift" : null;
     return type && rate !== null ? { pay_type: type, pay_rate: rate } : null;
+  };
+  // Own pay by employee id; invalid values are dropped.
+  const own = <V>(x: unknown, read: (v: unknown) => V | null): Record<string, V> => {
+    const out: Record<string, V> = {};
+    if (!x || typeof x !== "object" || Array.isArray(x)) return out;
+    for (const [id, raw] of Object.entries(x)) {
+      const value = read(raw);
+      if (value !== null) out[id.toLowerCase()] = value;
+    }
+    return out;
   };
   return {
     driver: rated(o.driver),
@@ -72,7 +118,60 @@ export function parsePayDefaults(raw: unknown): PayDefaults {
     customer_manager: num(o.customer_manager),
     marketing: num(o.marketing),
     order_pay: num(o.order_pay),
+    seller: rated(o.seller),
+    courier: num(o.courier),
+    seller_own: own(o.seller_own, rated),
+    courier_own: own(o.courier_own, num),
   };
+}
+
+export function weekPayOf(d: PayDefaults): WeekPay {
+  return { seller: d.seller ?? null, courier: d.courier ?? null, seller_own: d.seller_own ?? {}, courier_own: d.courier_own ?? {} };
+}
+
+/** The part saved under PAY_DEFAULTS_KEY. */
+function jobPayOf(d: PayDefaults) {
+  const { seller: _s, courier: _c, seller_own: _so, courier_own: _co, ...jobs } = d;
+  return jobs;
+}
+
+/** The two saved rows as one. Without the second row, the first may still hold its fields (saved before they were split). */
+export function joinPayDefaults(jobs: unknown, week: unknown): PayDefaults {
+  const base = parsePayDefaults(jobs);
+  return week === null || week === undefined ? base : { ...base, ...weekPayOf(parsePayDefaults(week)) };
+}
+
+/** Same content, whatever the order of the keys (the database doesn't keep it). */
+function sameContent(a: unknown, b: unknown): boolean {
+  const plain = (v: unknown): unknown =>
+    v && typeof v === "object" ? Object.entries(v).sort(([x], [y]) => (x < y ? -1 : 1)).map(([k, x]) => [k, plain(x)]) : v ?? null;
+  return JSON.stringify(plain(a)) === JSON.stringify(plain(b));
+}
+
+/**
+ * The rows to write for a change of the pay, only those that changed. The
+ * seller and courier row is first: once it exists, the other one can't take
+ * their pay with it.
+ */
+export function payDefaultsWrites(before: PayDefaults, after: PayDefaults, hasWeekRow: boolean): { key: string; value: unknown }[] {
+  const out: { key: string; value: unknown }[] = [];
+  const week = weekPayOf(after);
+  const jobs = !sameContent(jobPayOf(before), jobPayOf(after));
+  const kept = !hasWeekRow && !sameContent(week, weekPayOf(EMPTY_PAY_DEFAULTS));
+  if (!sameContent(weekPayOf(before), week) || (jobs && kept)) out.push({ key: WEEK_PAY_KEY, value: week });
+  if (jobs) out.push({ key: PAY_DEFAULTS_KEY, value: jobPayOf(after) });
+  return out;
+}
+
+/** What a stall seller gets: their own pay (0 counts), else the job's; null = not set. */
+export function sellerPayFor(d: PayDefaults, employeeId: string): { type: "hourly" | "per_shift"; rate: number } | null {
+  const pay = d.seller_own?.[employeeId] ?? d.seller ?? null;
+  return pay ? { type: pay.pay_type, rate: pay.pay_rate } : null;
+}
+
+/** What the courier gets for the Friday: their own pay (0 counts), else the job's; null = not set. */
+export function courierPayFor(d: PayDefaults, employeeId: string): number | null {
+  return d.courier_own?.[employeeId] ?? d.courier ?? null;
 }
 
 /** What this employee's jobs give. Owners get nothing. Several responsibilities: the highest. */
@@ -90,7 +189,7 @@ export function defaultPayFor(e: JobOf, d: PayDefaults): PayValues {
     pay_type: driver?.pay_type ?? null,
     pay_rate: driver?.pay_rate ?? null,
     responsibility_pay: resp.length ? Math.max(...resp) : null,
-    order_pay: roles.includes("customer_manager") ? d.order_pay : null,
+    order_pay: d.order_pay,
     ...(folds ? { fold_pay_type: d.folder?.pay_type ?? null, fold_pay_rate: d.folder?.pay_rate ?? null } : {}),
   };
 }
@@ -165,7 +264,11 @@ export function followersToUpdate<E extends JobOf & { id: string }>(
     let pay = e.pay;
     for (const part of PARTS) {
       // No folding rate of their own (empty) = folding like the job, so it follows too.
-      const follows = samePart(e.pay, old, part) || (part === "fold" && "fold_pay_rate" in e.pay && e.pay.fold_pay_rate === null);
+      // The same for pay per order: whoever has none yet gets it when the owner sets or changes it.
+      const follows =
+        samePart(e.pay, old, part) ||
+        (part === "fold" && "fold_pay_rate" in e.pay && e.pay.fold_pay_rate === null) ||
+        (part === "order" && e.pay.order_pay === null && !samePart(old, now, part));
       if (follows && !samePart(e.pay, now, part)) pay = withPart(pay, now, part);
     }
     if (pay !== e.pay) out.push({ id: e.id, pay });

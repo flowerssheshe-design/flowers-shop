@@ -163,7 +163,7 @@ export function ExpenseFormDialog({
               <Label htmlFor="exp-cat">קטגוריה</Label>
               <select
                 id="exp-cat"
-                className="h-11 w-full rounded-md border bg-background px-2 text-sm"
+                className="h-11 w-full rounded-md border bg-card px-2 text-sm"
                 value={form.category}
                 onChange={(e) => setForm({ ...form, category: e.target.value })}
               >

@@ -68,13 +68,19 @@ describe("shift manager and employees", () => {
     expect(isOpsManageable({ role: "worker", work_types: ["stall_seller", "supply_runner"] })).toBe(true);
     expect(isOpsManageable({ role: "ops_manager", work_types: [] })).toBe(false);
     expect(isOpsManageable({ role: "worker", work_types: [] })).toBe(false);
-    // An order manager (and nothing higher) is the ops manager's to add and remove.
-    expect(isOpsManageable({ role: "customer_manager", roles: ["customer_manager"], work_types: [] })).toBe(true);
+    // Whoever approves orders is the owners' to manage, also with stall work.
+    expect(isOpsManageable({ role: "customer_manager", roles: ["customer_manager"], work_types: [] })).toBe(false);
+    expect(isOpsManageable({ role: "customer_manager", roles: ["customer_manager"], work_types: ["stall_seller"] })).toBe(false);
+    expect(isOpsManageable({ role: "marketing", roles: ["marketing"], work_types: ["stall_seller"] })).toBe(false);
+    expect(isOpsManageable({ role: "worker", roles: ["customer_manager"], work_types: ["stall_seller"] })).toBe(false);
+    expect(isOpsManageable({ role: "worker", roles: [], work_types: ["stall_seller"] })).toBe(true);
     expect(isOpsManageable({ role: "customer_manager", roles: ["customer_manager", "ops_manager"], work_types: [] })).toBe(false);
   });
 
-  it("may add an order manager, but no higher responsibility", () => {
-    expect(checkOpsEmployeeInput({ roles: ["customer_manager"], work_types: [] })).toBeNull();
+  it("may not choose who approves orders, nor any other responsibility", () => {
+    expect(checkOpsEmployeeInput({ roles: ["customer_manager"], work_types: [] })).toMatch(/אחראי ההזמנות/);
+    expect(checkOpsEmployeeInput({ role: "customer_manager", work_types: ["stall_seller"] })).toMatch(/אחראי ההזמנות/);
+    expect(checkOpsEmployeeInput({ roles: [], work_types: ["stall_seller"] })).toBeNull();
     expect(checkOpsEmployeeInput({ roles: ["ops_manager"], work_types: [] })).not.toBeNull();
     expect(checkOpsEmployeeInput({ roles: ["customer_manager", "owner"] })).not.toBeNull();
   });

@@ -79,6 +79,8 @@ function applySettings(data: unknown): SystemSettings {
     friday_pickup: readBool(s?.friday_pickup, DEFAULTS.friday_pickup),
     order_approval_phone: readValue(s?.order_approval_phone, DEFAULTS.order_approval_phone),
     bit_group_url: readValue(s?.bit_group_url, DEFAULTS.bit_group_url),
+    business_legal_name: readValue(s?.business_legal_name, DEFAULTS.business_legal_name),
+    business_id_number: readValue(s?.business_id_number, DEFAULTS.business_id_number),
     supplier_order_day: readNumber(s?.supplier_order_day, DEFAULTS.supplier_order_day),
     supplier_order_time: readValue(s?.supplier_order_time, DEFAULTS.supplier_order_time),
     week_close_day: readNumber(s?.week_close_day, DEFAULTS.week_close_day),

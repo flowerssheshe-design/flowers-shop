@@ -25,7 +25,7 @@ function Stat({ label, value, tone }: { label: string; value: number; tone?: "go
   return (
     <div className="rounded-lg border bg-card p-2 text-center">
       <div className="text-xs text-muted-foreground">{label}</div>
-      <div className={cn("font-bold tabular-nums", tone === "good" && "text-emerald-700", tone === "bad" && "text-rose-700")}>{formatILS(value)}</div>
+      <div className={cn("font-bold tabular-nums", tone === "good" && "text-success", tone === "bad" && "text-attention-ink")}>{formatILS(value)}</div>
     </div>
   );
 }

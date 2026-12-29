@@ -1,5 +1,6 @@
 "use client";
 
+import { formatTime } from "./format-time";
 import { useStaffRefresh } from "@/lib/staff/refresh";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { T } from "@/lib/staff/labels";
@@ -93,13 +94,7 @@ export function formatDate(iso: string): string {
   });
 }
 
-export function formatTime(ts: string): string {
-  return new Date(ts).toLocaleTimeString("he-IL", {
-    timeZone: "Asia/Jerusalem",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}
+export { formatTime };
 
 export function formatDateTime(ts: string): string {
   return new Date(ts).toLocaleString("he-IL", {

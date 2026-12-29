@@ -23,6 +23,7 @@ import {
 } from "@/lib/staff/ops/team";
 import { EmployeeUpdateSchema } from "@/lib/staff/ops/schemas";
 import { UUID_RE, jsonError, notConfigured, parseBody, serverError } from "@/lib/staff/ops/http";
+import { followOrderManager } from "@/lib/staff/ops/order-manager-server";
 import { ensureOwnLink } from "@/lib/staff/marketing/own-link";
 
 export const runtime = "nodejs";
@@ -129,7 +130,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
     if (error) {
       if (isDuplicatePhoneError(error)) return jsonError(DUPLICATE_PHONE_ERROR, 409);
       if (/employees_roles?_check/.test(error.message ?? "")) {
-        return jsonError("כדי לתת אחריות \"אחראי לקוחות ואתר\" צריך להריץ את מיגרציה 057.", 409);
+        return jsonError("כדי לתת אחריות \"אחראי הזמנות\" צריך להריץ את מיגרציה 057.", 409);
       }
       return serverError(error, "team PATCH");
     }
@@ -152,6 +153,9 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
         return jsonError("חייב להישאר לפחות מנהל ראשי פעיל אחד.", 409);
       }
     }
+
+    // Customers' WhatsApp messages follow the orders manager's number.
+    await followOrderManager(admin, target, data as unknown as EmployeeRow);
 
     // Became an order manager (or came back): their own link, made by itself.
     if (rolesChanging || v.is_active === true) await ensureOwnLink(admin, data as unknown as EmployeeRow);
@@ -215,6 +219,7 @@ export async function DELETE(_req: Request, ctx: { params: Promise<{ id: string 
       .update({ deleted_at: new Date().toISOString(), is_active: false, phone: null })
       .eq("id", id);
     if (error) return serverError(error, "team DELETE");
+    await followOrderManager(admin, target, null);
     return NextResponse.json({ ok: true });
   } catch (e) {
     return serverError(e, "team DELETE");

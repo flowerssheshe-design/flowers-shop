@@ -2,8 +2,6 @@
 @tailwind components;
 @tailwind utilities;
 
-@import url('https://fonts.googleapis.com/css2?family=Heebo:wght@300;400;500;600;700;800&family=Frank+Ruhl+Libre:wght@400;500;700;900&display=swap');
-
 @layer base {
   :root {
     /* Deep emerald */
@@ -42,12 +40,32 @@
     --cream: 42 55% 92%;
     --cream-foreground: 160 30% 12%;
 
+    /* Meanings, the same names on both sides of the site (see .staff-theme). */
+    --success: 158 64% 22%;
+    --success-soft: 158 40% 92%;
+    --attention: 0 70% 45%;
+    --attention-ink: 0 65% 36%;
+    --attention-soft: 0 70% 96%;
+    --warning: 42 65% 52%;
+    --warning-ink: 42 75% 21%;
+    --warning-soft: 42 65% 91%;
+    --sand: 60 12% 72%;
+    --line: 60 20% 91%;
+    --chart-5: 160 12% 52%;
+
     --radius: 0.875rem;
   }
 
-  /* Staff area: ink blue, stone and blush, inspired by UrbanStems (chosen by
-     the owner on 2026-12-08). Set on <html> by src/app/staff/layout.tsx, so
-     dialogs and toasts get it too. The storefront keeps emerald and gold. */
+  /* Staff area: the palette of the bouquet statistics card (chosen by the
+     owner on 2026-12-27). Set on <html> by src/app/staff/layout.tsx, so dialogs
+     and toasts get it too. The storefront keeps emerald and gold.
+       primary    ink        #1E2934  main action, the chosen tab, headings
+       success    green      #2D5A3A  approved, done, profit
+       attention  terracotta #B5654A  a problem: needs a person now, loss, delete
+       warning    gold       #C9A44C  waiting, or good to know before going on
+       sand/line  stone      #C9C4B8 / #ECE8DE  neutral: tracks, dividers, "others"
+     "-ink" is the darker shade for text (WCAG AA), "-soft" the background. Gold
+     and terracotta themselves are for fills, borders and charts, never small text. */
   .staff-theme {
     --background: 51 21% 94%;
     --foreground: 210 27% 16%;
@@ -75,11 +93,25 @@
 
     --ring: 210 27% 30%;
 
-    /* "gold" becomes the blush, "cream" the light blush with brick text. */
-    --gold: 12 48% 70%;
-    --gold-foreground: 12 49% 32%;
-    --cream: 15 52% 89%;
-    --cream-foreground: 12 49% 32%;
+    --success: 137.3 33.3% 26.5%;
+    --success-soft: 130 25% 90.6%;
+    --attention: 15.1 42% 50%;
+    --attention-ink: 13 48.4% 36.5%;
+    --attention-soft: 17.5 54.5% 91.4%;
+    --warning: 42.2 53.6% 54.3%;
+    --warning-ink: 43.4 68.5% 24.9%;
+    --warning-soft: 43.1 64% 90.2%;
+    --sand: 42.4 13.6% 75.5%;
+    --line: 42.9 26.9% 89.8%;
+    --chart-5: 210 15.7% 54.9%;
+
+    --destructive: 13 48.4% 36.5%;
+
+    /* Shared parts that ask for the shop's gold and cream. */
+    --gold: 42.2 53.6% 54.3%;
+    --gold-foreground: 43.4 68.5% 24.9%;
+    --cream: 43.1 64% 90.2%;
+    --cream-foreground: 210 27% 16%;
   }
 
   * {
@@ -87,7 +119,7 @@
   }
 
   html {
-    font-family: 'Heebo', system-ui, sans-serif;
+    font-family: var(--font-heebo), system-ui, sans-serif;
     scroll-behavior: smooth;
   }
 
@@ -98,8 +130,14 @@
   }
 
   h1, h2, h3, .brand-serif {
-    font-family: 'Frank Ruhl Libre', 'Heebo', serif;
+    font-family: var(--font-frank), var(--font-heebo), serif;
     letter-spacing: -0.01em;
+  }
+
+  /* Whoever moves with the keyboard always sees where they are. */
+  :where(a, button, summary, [role="button"], [role="tab"], [role="radio"], [tabindex]):focus-visible {
+    outline: 2px solid hsl(var(--ring));
+    outline-offset: 2px;
   }
 
   /* Prevent iOS Safari auto-zoom on input focus.
@@ -143,6 +181,18 @@
     input[type="hidden"] {
       font-size: 16px !important;
     }
+  }
+}
+
+/* Less movement for people who asked for it in their device settings. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }
 

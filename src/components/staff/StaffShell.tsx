@@ -71,8 +71,8 @@ export function StaffShell({
                     prefetch
                     aria-current={on ? "page" : undefined}
                     className={cn(
-                      "flex min-h-14 flex-1 items-center justify-center px-1 text-[15px] transition lg:flex-none lg:border-b-2 lg:px-4",
-                      on ? "font-medium text-foreground lg:border-[#1E2934]" : "text-muted-foreground hover:text-foreground lg:border-transparent",
+                      "flex min-h-14 flex-1 items-center justify-center border-t-2 px-1 text-[15px] transition lg:flex-none lg:border-b-2 lg:border-t-0 lg:px-4",
+                      on ? "border-primary font-medium text-foreground" : "border-transparent text-muted-foreground hover:text-foreground",
                     )}
                   >
                     {t.label}
@@ -116,7 +116,9 @@ function HelpButton({ calls }: { calls: CallTarget[] }) {
           open && "border-foreground",
         )}
       >
-        צריך עזרה?
+        {/* Short on a phone, so the page title has room. */}
+        <span className="sm:hidden">עזרה?</span>
+        <span className="hidden sm:inline">צריך עזרה?</span>
       </button>
       {open && (
         <div className="absolute end-0 top-12 z-40 min-w-60 rounded-xl border bg-card p-1 shadow-lg">
@@ -230,8 +232,8 @@ export function StaffPageHeader({
           info && <BackButton info={info} />
         )}
         <div className="min-w-0 flex-1">
-          <h1 className="truncate text-xl font-medium lg:text-2xl">{title}</h1>
-          {sub && <div className="truncate text-sm text-muted-foreground">{sub}</div>}
+          <h1 className="line-clamp-2 text-xl font-medium leading-tight lg:text-2xl">{title}</h1>
+          {sub && <div className="line-clamp-2 text-sm leading-snug text-muted-foreground">{sub}</div>}
         </div>
         {refresh && (
           <button
@@ -246,7 +248,7 @@ export function StaffPageHeader({
         {info && (
           // The toolbar: the worker's name, my area, and calling.
           <div className="flex shrink-0 items-center gap-2">
-            {info.firstName && <span className="hidden text-sm text-muted-foreground min-[360px]:inline">{info.firstName}</span>}
+            {info.firstName && <span className="hidden text-sm text-muted-foreground sm:inline">{info.firstName}</span>}
             <PersonButton />
             <HelpButton calls={info.calls} />
           </div>

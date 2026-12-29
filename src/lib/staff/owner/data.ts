@@ -180,14 +180,17 @@ export async function loadSupplierLines(
   return (data ?? []) as (SupplierLineRow & { week_start: string })[];
 }
 
+const SNAPSHOT = "week_start, employee_id, hours, shifts_count, deliveries_count, amount";
+/** The parts of the amount (migration 066). */
+const SNAPSHOT_066 = "responsibility_amount, orders_count, orders_amount";
+
 export async function loadPayrollWeeks(admin: Admin, weekStarts: string[]): Promise<PayrollSnapshotRow[]> {
   if (weekStarts.length === 0) return [];
-  const { data, error } = await admin
-    .from("payroll_weeks")
-    .select("week_start, employee_id, hours, shifts_count, deliveries_count, amount")
-    .in("week_start", weekStarts);
+  const run = (cols: string) => admin.from("payroll_weeks").select(cols).in("week_start", weekStarts);
+  let { data, error } = await run(`${SNAPSHOT}, ${SNAPSHOT_066}`);
+  if (error && /orders_|responsibility_amount/.test(error.message ?? "")) ({ data, error } = await run(SNAPSHOT));
   if (error) fail("payroll_weeks", error);
-  return (data ?? []) as PayrollSnapshotRow[];
+  return (data ?? []) as unknown as PayrollSnapshotRow[];
 }
 
 /**
@@ -239,13 +242,11 @@ export async function loadAllBudgets(admin: Admin): Promise<Map<string, WeekBudg
 
 /** Every payroll_weeks snapshot (all closed weeks), for the pay summary. */
 export async function loadAllPayrollWeeks(admin: Admin): Promise<PayrollSnapshotRow[]> {
-  const { data, error } = await admin
-    .from("payroll_weeks")
-    .select("week_start, employee_id, hours, shifts_count, deliveries_count, amount")
-    .order("week_start", { ascending: true })
-    .limit(20000);
+  const run = (cols: string) => admin.from("payroll_weeks").select(cols).order("week_start", { ascending: true }).limit(20000);
+  let { data, error } = await run(`${SNAPSHOT}, ${SNAPSHOT_066}`);
+  if (error && /orders_|responsibility_amount/.test(error.message ?? "")) ({ data, error } = await run(SNAPSHOT));
   if (error) fail("payroll_weeks", error);
-  return (data ?? []) as PayrollSnapshotRow[];
+  return (data ?? []) as unknown as PayrollSnapshotRow[];
 }
 
 /**
@@ -254,11 +255,12 @@ export async function loadAllPayrollWeeks(admin: Admin): Promise<PayrollSnapshot
  * migration 039): returns an empty context, so pay uses the employee columns.
  * `employeeId` limits both to one employee, for "my area".
  * `strict` (week close): any other error throws instead of falling back, so a
- * snapshot is never written with the wrong rates.
+ * snapshot is never written with the wrong rates. `asOf` (week close): the
+ * day the link orders are counted by, instead of today.
  */
 export async function loadPayContext(
   admin: Admin,
-  opts: { employeeId?: string; strict?: boolean } = {},
+  opts: { employeeId?: string; strict?: boolean; asOf?: string } = {},
 ): Promise<PayContext> {
   const historyQuery = (cols: string) => {
     const q = admin.from("employee_pay_history").select(cols).order("effective_week", { ascending: true }).limit(20000);
@@ -267,14 +269,16 @@ export async function loadPayContext(
   // Links that belong to an employee (migration 060), for pay per order through them.
   let linksQuery = admin.from("tracking_links").select("id, employee_id").not("employee_id", "is", null);
   if (opts.employeeId) linksQuery = linksQuery.eq("employee_id", opts.employeeId);
-  // Completed website orders that came through a link.
+  // Website orders that came through a link; which of them earned their pay is decided in countHandled.
   const handledQuery = (cols: string) =>
     admin
       .from("orders")
       .select(cols)
-      .eq("status", "completed")
+      .in("status", ["completed", "approved", "archived", "pending_payment"])
       .neq("order_type", "stall")
       .not("tracking_link_id", "is", null)
+      // Newest first: if the server caps the rows, the open weeks are the ones that stay.
+      .order("created_at", { ascending: false })
       .limit(50000);
   const entriesQuery = (cols: string) => {
     const q = admin.from("payroll_entries").select(cols).order("week_start", { ascending: true }).limit(20000);
@@ -284,7 +288,7 @@ export async function loadPayContext(
     historyQuery("employee_id, effective_week, pay_type, pay_rate, responsibility_pay, order_pay, fold_pay_type, fold_pay_rate"),
     entriesQuery("id, week_start, employee_id, payee_name, description, amount"),
     linksQuery,
-    handledQuery("tracking_link_id, created_at, for_friday"),
+    handledQuery("tracking_link_id, created_at, customer_phone, status, for_friday, status_before_archive"),
   ]);
   // fold_pay_* come with migration 062, order_pay with 060, for_friday with 058.
   if (history.error && /fold_pay/.test(history.error.message ?? "")) {
@@ -293,11 +297,23 @@ export async function loadPayContext(
   if (history.error && /order_pay/.test(history.error.message ?? "")) {
     history = await historyQuery("employee_id, effective_week, pay_type, pay_rate, responsibility_pay");
   }
-  if (handled.error && /for_friday/.test(handled.error.message ?? "")) handled = await handledQuery("tracking_link_id, created_at");
+  // status_before_archive comes with migration 065.
+  if (handled.error && /status_before_archive/.test(handled.error.message ?? "")) handled = await handledQuery("tracking_link_id, created_at, customer_phone, status, for_friday");
+  if (handled.error && /for_friday/.test(handled.error.message ?? "")) handled = await handledQuery("tracking_link_id, created_at, customer_phone, status");
   // Before migration 060 no link has an employee: nobody gets pay per order.
   const linkOwner = new Map<string, string>();
   if (!links.error) for (const l of (links.data ?? []) as { id: string; employee_id: string }[]) linkOwner.set(String(l.id), String(l.employee_id));
   else if (!/employee_id/.test(links.error.message ?? "")) console.error("loadPayContext links:", links.error);
+  // An order a worker made for their own phone is not paid (link-pay.ts).
+  const phones = new Map<string, string | null>();
+  if (linkOwner.size > 0) {
+    const { data, error } = await admin.from("employees").select("id, phone").in("id", Array.from(new Set(linkOwner.values())));
+    if (error) {
+      if (opts.strict) fail("link owners' phones", error);
+      console.error("loadPayContext phones:", error);
+    }
+    for (const e of (data ?? []) as { id: string; phone: string | null }[]) phones.set(String(e.id), e.phone);
+  }
   // payee_name comes with migration 052.
   if (entries.error && /payee_name/.test(entries.error.message ?? "")) entries = await entriesQuery("id, week_start, employee_id, description, amount");
   const error = history.error ?? entries.error;
@@ -315,7 +331,9 @@ export async function loadPayContext(
     (history.data ?? []) as unknown as Parameters<typeof buildPayContext>[0],
     (entries.data ?? []) as unknown as Parameters<typeof buildPayContext>[1],
   );
-  ctx.handled = countHandled((handled.error ? [] : handled.data ?? []) as unknown as Parameters<typeof countHandled>[0], linkOwner);
+  const linkOrders = (handled.error ? [] : handled.data ?? []) as unknown as Parameters<typeof countHandled>[0];
+  ctx.handled = countHandled(linkOrders, linkOwner, phones, opts.asOf);
+  ctx.coming = countHandled(linkOrders, linkOwner, phones, opts.asOf, true);
   return ctx;
 }
 

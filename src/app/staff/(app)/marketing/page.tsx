@@ -8,10 +8,7 @@ export default async function MarketingPage() {
   await requireStaffPage("marketing");
   return (
     <>
-      <StaffPageHeader
-        title="נתוני שיווק"
-        description="ביקורים, נרשמים חדשים, הזמנות ומאיפה הגיעו. מספרים מסוכמים בלבד."
-      />
+      <StaffPageHeader title="נתוני שיווק" />
       <MarketingAnalytics />
     </>
   );

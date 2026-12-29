@@ -9,6 +9,7 @@ import { jsonError, workContext } from "@/lib/staff/work/server";
 import { loadStallSplit } from "@/lib/staff/ops/stall-split-server";
 import { hasRole } from "@/lib/staff/access";
 import { loadDrops } from "@/lib/staff/work/closing-server";
+import { loadDayPlans } from "@/lib/staff/work/day-plan-server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -152,10 +153,13 @@ export async function GET() {
       console.error("staff/supply drops:", e);
       return {};
     });
-    // Driver marks and the sellers' closing times (migration 061; empty before it).
-    const [marksRes, closeRes] = await Promise.all([
+    // Driver marks and the sellers' opening and closing times (migration 061; empty before it).
+    const [marksRes, closeRes, dayPlans, paidRes] = await Promise.all([
       admin.from("stall_day_marks").select("stall_id, kind, created_at").eq("work_date", friday),
-      admin.from("stall_counts").select("stall_id, created_at").eq("work_date", friday).eq("kind", "close"),
+      admin.from("stall_counts").select("stall_id, kind, created_at").eq("work_date", friday),
+      loadDayPlans(admin, friday),
+      // "*" so it works before migration 061 too.
+      admin.from("business_weeks").select("*").eq("week_start", week.weekStart).maybeSingle(),
     ]);
     const marks = {
       ready: !marksRes.error,
@@ -164,12 +168,14 @@ export async function GET() {
         (marksRes.data ?? []).filter((m) => m.kind === "collected" && m.stall_id).map((m) => [String(m.stall_id), String(m.created_at)]),
       ) as Record<string, string>,
     };
-    const closedAt = Object.fromEntries((closeRes.data ?? []).map((c) => [String(c.stall_id), String(c.created_at)])) as Record<string, string>;
+    const timesOf = (kind: string) =>
+      Object.fromEntries((closeRes.data ?? []).filter((c) => c.kind === kind).map((c) => [String(c.stall_id), String(c.created_at)])) as Record<string, string>;
+    const closedAt = timesOf("close");
 
-    // What is paid per bouquet (the manager's price, else the bouquet's cost price), before
-    // the prices are hidden: the driver sees only the totals to pay the supplier (owner, 2026-12-19).
-    const unitPay: Record<string, number> = Object.fromEntries(costs);
-    for (const l of lines) unitPay[l.product_id] = l.unit_cost ?? l.cost_price ?? 0;
+    // What to pay the supplier for the whole order. One total: the price per bouquet
+    // stays with the owner (owner, 2026-12-19).
+    const toPay = source === "supplier" ? Math.round(lines.reduce((n, l) => n + l.qty * (l.unit_cost ?? l.cost_price ?? 0), 0) * 100) / 100 : 0;
+    const paidRaw = (paidRes.data as { supplier_paid?: number | string | null } | null)?.supplier_paid;
 
     // Supplier prices are the owner's only (docs/stock-plan.md, section 9).
     const isOwner = hasRole(guard.session.employee, "owner");
@@ -186,13 +192,17 @@ export async function GET() {
 
     return NextResponse.json({
       jobs,
-      // Shown only as totals ("לשלם לספק"), never per bouquet.
-      unitPay: drives ? unitPay : undefined,
+      // Only for whoever goes to the supplier.
+      toPay: drives ? toPay : undefined,
+      paid: drives ? (paidRaw === null || paidRaw === undefined ? null : Number(paidRaw)) : undefined,
       isOwner,
       drops,
       reserved,
       marks,
       closedAt,
+      openedAt: timesOf("open"),
+      /** "HH:MM" each stall closes at today. */
+      closesAt: Object.fromEntries(Object.entries(dayPlans.plans).map(([id, p]) => [id, p.closes_at])),
       // The split is set in stall management; here everyone sees it. Managers get a link there.
       canManage: canDecideDistribution(guard.session.employee),
       friday,

@@ -90,12 +90,12 @@ describe("POST /api/orders: which Friday", () => {
     } as never);
   });
 
-  it("an order for next Friday is a pre-order with no stock taken, even in live sale", async () => {
+  it("a later Friday is refused for now and nothing is saved (FRIDAYS_AHEAD = 0)", async () => {
     vi.mocked(getStoreMode).mockResolvedValue("realtime");
-    const next = addDays(thisFriday(), 7);
-    const res = await POST(request(next));
-    expect(res.status).toBe(201);
-    expect(inserted[0]).toMatchObject({ for_friday: next, order_type: "preorder" });
+    const res = await POST(request(addDays(thisFriday(), 7)));
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toContain("רק לשישי הקרוב");
+    expect(inserted).toHaveLength(0);
     expect(rpc).not.toHaveBeenCalled();
   });
 
@@ -117,7 +117,7 @@ describe("POST /api/orders: which Friday", () => {
     migrated = false;
     vi.mocked(getStoreMode).mockResolvedValue("preorder");
     const res = await POST(request(addDays(thisFriday(), 7)));
-    expect(res.status).toBe(409);
+    expect(res.status).toBe(400);
     expect(inserted).toHaveLength(0);
   });
 });

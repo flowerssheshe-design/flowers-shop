@@ -66,6 +66,10 @@ export type PayrollSnapshot = {
   employee_id: string;
   hours: number;
   shifts_count: number;
+  /** The parts of the amount (migration 066). */
+  responsibility_amount?: number;
+  orders_count?: number;
+  orders_amount?: number;
   deliveries_count: number;
   amount: number;
 };
@@ -122,6 +126,9 @@ export function payrollSnapshots(weekStart: string, lines: PayrollLine[]): Payro
       employee_id: l.employee_id,
       hours: l.hours,
       shifts_count: l.shifts,
+      responsibility_amount: l.fromResponsibility,
+      orders_count: l.orders ?? 0,
+      orders_amount: l.fromOrders ?? 0,
       deliveries_count: l.deliveries,
       amount,
     }));

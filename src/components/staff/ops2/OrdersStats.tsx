@@ -2,8 +2,9 @@
 
 import * as React from "react";
 import { StaffPageHeader } from "@/components/staff/StaffShell";
-import { Pill, Quiet, Segmented, ils } from "@/components/staff/ui/kit";
+import { Box, Pill, Quiet, Segmented, ils } from "@/components/staff/ui/kit";
 import { COLORS, Donut, OTHERS } from "@/components/staff/owner/payroll/SummarySection";
+import { OpenRow } from "@/components/staff/ui/OpenRow";
 import { opsFetch } from "@/lib/staff/ops/client";
 import { cn } from "@/lib/utils";
 import type { OrderStats } from "@/lib/staff/ops/order-stats";
@@ -19,9 +20,10 @@ const PERIODS: { key: Period; label: string }[] = [
 ];
 
 /** The owner's / ops manager's "הזמנות": the full orders page, and a statistics tab. */
-export function ManagerOrders({ me }: { me: ShellEmployee }) {
+export function ManagerOrders({ me, canApprove }: { me: ShellEmployee; canApprove: boolean }) {
   const [tab, setTab] = React.useState<Tab>("orders");
   const tabs = (
+    <div className="lg:w-80">
     <Segmented
       value={tab}
       onChange={setTab}
@@ -31,12 +33,13 @@ export function ManagerOrders({ me }: { me: ShellEmployee }) {
         { key: "stats", label: "סטטיסטיקה" },
       ]}
     />
+    </div>
   );
-  if (tab === "orders") return <OrdersView me={me} tabs={tabs} />;
+  if (tab === "orders") return <OrdersView me={me} canApprove={canApprove} tabs={tabs} />;
   return (
     <>
-      <StaffPageHeader title="הזמנות" sub="סטטיסטיקה" />
-      <div className="flex flex-col gap-2.5 lg:max-w-3xl">
+      <StaffPageHeader title="הזמנות" />
+      <div className="flex flex-col gap-2 lg:max-w-3xl">
         {tabs}
         <OrdersStats />
       </div>
@@ -59,9 +62,9 @@ function Legend({ slices, unit }: { slices: Slice[]; unit?: (n: number) => strin
   return (
     <div>
       {slices.map((x) => (
-        <div key={x.key} className="flex min-h-10 items-center justify-between gap-2 border-t border-[#ECE8DE] text-[15px]">
+        <div key={x.key} className="flex min-h-10 items-center justify-between gap-2 border-t border-line text-[15px]">
           <span className="flex min-w-0 items-center gap-2">
-            <span className="h-2.5 w-2.5 shrink-0 rounded-[3px]" style={{ background: x.value > 0 ? x.color : "#ECE8DE" }} aria-hidden="true" />
+            <span className="h-2.5 w-2.5 shrink-0 rounded-[3px]" style={{ background: x.value > 0 ? x.color : "hsl(var(--line))" }} aria-hidden="true" />
             <span className="truncate">{x.name}</span>
           </span>
           <span className="shrink-0 tabular-nums">
@@ -77,33 +80,40 @@ function Legend({ slices, unit }: { slices: Slice[]; unit?: (n: number) => strin
 function SplitBar({ slices }: { slices: Slice[] }) {
   const total = slices.reduce((n, x) => n + x.value, 0);
   return (
-    <div className="mb-2.5 flex h-2.5 w-full gap-0.5 overflow-hidden rounded-full bg-[#ECE8DE]" aria-hidden="true">
+    <div className="mb-2.5 flex h-2.5 w-full gap-0.5 overflow-hidden rounded-full bg-line" aria-hidden="true">
       {total > 0 && slices.filter((x) => x.value > 0).map((x) => <span key={x.key} style={{ width: `${(x.value / total) * 100}%`, background: x.color }} />)}
     </div>
   );
 }
 
-function Card({ title, className, children }: { title?: string; className?: string; children: React.ReactNode }) {
-  return (
-    <div className={cn("rounded-xl border border-border bg-card p-3.5", className)}>
-      {title && <b className="mb-2.5 block font-medium">{title}</b>}
-      {children}
-    </div>
-  );
+/** The biggest part, as the row's fact: "איסוף מדוכן 72%". */
+function lead(slices: Slice[]): string {
+  const total = slices.reduce((n, x) => n + x.value, 0);
+  const first = slices.filter((x) => x.key !== "others").sort((a, b) => b.value - a.value)[0];
+  return total && first ? `${first.name} ${Math.round((first.value / total) * 100)}%` : "";
 }
 
 function OrdersStats() {
   const [period, setPeriod] = React.useState<Period>("week");
   const [data, setData] = React.useState<OrderStats | null>(null);
   const [error, setError] = React.useState<string | null>(null);
+  const [loading, setLoading] = React.useState(true);
+  /** One part open at a time. */
+  const [open, setOpen] = React.useState<string | null>(null);
 
   React.useEffect(() => {
     let live = true;
-    setData(null);
+    // The numbers of the other period stay, dimmed, until the new ones come: nothing jumps.
+    setLoading(true);
     setError(null);
     opsFetch<OrderStats>(`/api/staff/orders/stats?period=${period}`)
       .then((r) => live && setData(r))
-      .catch((e) => live && setError(e instanceof Error ? e.message : "שגיאה"));
+      .catch((e) => {
+        if (!live) return;
+        setData(null);
+        setError(e instanceof Error ? e.message : "שגיאה");
+      })
+      .finally(() => live && setLoading(false));
     return () => {
       live = false;
     };
@@ -135,11 +145,23 @@ function OrdersStats() {
           { key: "paybox", name: "פייבוקס", value: data.pay.paybox },
           { key: "cash", name: "מזומן", value: data.pay.cash },
         ]);
+        const split = (key: string, title: string, slices: Slice[]) => (
+          <OpenRow
+            key={key}
+            title={title}
+            end={<span className="max-w-44 truncate text-muted-foreground">{lead(slices)}</span>}
+            open={open === key}
+            onToggle={() => setOpen(open === key ? null : key)}
+          >
+            <SplitBar slices={slices} />
+            <Legend slices={slices} />
+          </OpenRow>
+        );
+        const best = data.customers[0];
         return (
-          // Two columns on a wide screen, the ring across both; cards in a row share one height,
-          // so no empty gaps between them (owner, 2026-12-10).
-          <div className="flex flex-col gap-2.5 lg:grid lg:grid-cols-2 lg:gap-3">
-            <Card className="lg:col-span-2">
+          // One surface: the ring with where orders came from, then a line per question that opens in place.
+          <Box className={cn("py-1 transition-opacity", loading && "opacity-50")}>
+            <div className="border-b border-line pb-1 pt-3 md:grid md:grid-cols-2 md:items-center md:gap-x-8">
               <Donut
                 slices={sources.map((x) => ({ amount: x.value, color: x.color, label: x.name }))}
                 format={(n) => (n === 1 ? "הזמנה אחת" : `${n} הזמנות`)}
@@ -148,25 +170,23 @@ function OrdersStats() {
                 middle={ils(data.revenue)}
                 bottom={data.orders === 1 ? "הזמנה אחת" : `${data.orders} הזמנות`}
               />
-              <b className="mb-1 mt-3 block text-sm font-medium text-muted-foreground">מאיפה הגיעו</b>
-              <Legend slices={sources} />
-            </Card>
-            <Card title="משלוח או איסוף">
-              <SplitBar slices={how} />
-              <Legend slices={how} />
-            </Card>
-            <Card title="איך שילמו">
-              <SplitBar slices={pay} />
-              <Legend slices={pay} />
-            </Card>
-            <Card title="הזרים הכי מוזמנים">
-              <SplitBar slices={bouquets} />
-              <Legend slices={bouquets} />
-            </Card>
-            <Card title="מי הזמין הכי הרבה">
+              <div>
+                <b className="mb-1 mt-3 block text-sm font-medium text-muted-foreground">מאיפה הגיעו</b>
+                <Legend slices={sources} />
+              </div>
+            </div>
+            {split("how", "משלוח או איסוף", how)}
+            {split("pay", "איך שילמו", pay)}
+            {split("bouquets", "הזרים הכי מוזמנים", bouquets)}
+            <OpenRow
+              title="מי הזמין הכי הרבה"
+              end={best && <span className="max-w-36 truncate text-muted-foreground">{best.name}</span>}
+              open={open === "customers"}
+              onToggle={() => setOpen(open === "customers" ? null : "customers")}
+            >
               {data.customers.map((c, i) => (
-                <div key={c.phone || c.name} className="flex min-h-10 items-center justify-between gap-2 border-t border-[#ECE8DE] text-[15px]">
-                  <span className="truncate">
+                <div key={c.phone || c.name} className="flex min-h-10 items-center justify-between gap-2 border-t border-line text-[15px]">
+                  <span className="min-w-0 truncate">
                     {i + 1}. {c.name}
                   </span>
                   <span className="shrink-0 tabular-nums">
@@ -174,8 +194,8 @@ function OrdersStats() {
                   </span>
                 </div>
               ))}
-            </Card>
-          </div>
+            </OpenRow>
+          </Box>
         );
       })()}
     </>

@@ -95,6 +95,10 @@ export type PayrollSnapshotRow = {
   shifts_count: number;
   deliveries_count: number;
   amount: number | string;
+  /** Migration 066. */
+  responsibility_amount?: number | string | null;
+  orders_count?: number | null;
+  orders_amount?: number | string | null;
 };
 
 export type Channel = "preorder" | "live" | "manual" | "stall";
@@ -308,8 +312,9 @@ export function snapshotPayrollLines(snapshots: PayrollSnapshotRow[], employees:
         hours: num(p.hours),
         deliveries: num(p.deliveries_count),
         amount: num(p.amount),
-        // Snapshots store the total only.
-        fromResponsibility: 0,
+        // The parts are kept from migration 066 on; older weeks have only the total.
+        fromResponsibility: num(p.responsibility_amount),
+        ...(num(p.orders_amount) > 0 ? { orders: num(p.orders_count), fromOrders: num(p.orders_amount) } : {}),
       };
     })
     .sort((a, b) => b.amount - a.amount);

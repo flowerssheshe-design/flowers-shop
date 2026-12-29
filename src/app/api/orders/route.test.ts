@@ -5,6 +5,8 @@ import { getUserOrderStats } from "@/lib/auth";
 import { getServerSettings } from "@/lib/settings-server";
 import { DEFAULTS } from "@/lib/useSystemSettings.types";
 import { POST } from "@/app/api/orders/route";
+import { sendPushToEmployees } from "@/lib/staff/marketing/push";
+import { readOrderLinkToken } from "@/lib/order-link";
 
 vi.mock("@/lib/auth", () => ({
   getUserOrderStats: vi.fn(),
@@ -12,6 +14,7 @@ vi.mock("@/lib/auth", () => ({
 vi.mock("@/lib/settings-server", () => ({
   getServerSettings: vi.fn(),
 }));
+vi.mock("@/lib/staff/marketing/push", () => ({ sendPushToEmployees: vi.fn().mockResolvedValue(1), pushConfigured: () => true }));
 vi.mock("@/lib/storeMode", () => ({
   getStoreMode: vi.fn().mockResolvedValue("realtime"),
   isRealtimeMode: () => true,
@@ -35,7 +38,7 @@ const DB_PRODUCTS: ProductRow[] = [
 
 let insertedOrder: Record<string, unknown> | null;
 
-function makeAdmin(products: ProductRow[]) {
+function makeAdmin(products: ProductRow[], orderId = "order-1") {
   return {
     from: (table: string) => {
       if (table === "products") {
@@ -49,6 +52,22 @@ function makeAdmin(products: ProductRow[]) {
           }),
         };
       }
+      if (table === "employees") {
+        return {
+          select: () => ({
+            eq: () =>
+              Promise.resolve({
+                data: [
+                  { id: "owner-1", role: "owner", roles: ["owner"], work_types: [] },
+                  { id: "customers-1", role: "customer_manager", roles: [], work_types: [] },
+                  { id: "ops-1", role: "ops_manager", roles: ["ops_manager"], work_types: [] },
+                  { id: "seller-1", role: "worker", roles: [], work_types: ["stall_seller"] },
+                ],
+                error: null,
+              }),
+          }),
+        };
+      }
       if (table === "orders") {
         return {
           insert: (row: Record<string, unknown>) => {
@@ -56,7 +75,7 @@ function makeAdmin(products: ProductRow[]) {
             return {
               select: () => ({
                 single: () =>
-                  Promise.resolve({ data: { id: "order-1", ...row }, error: null }),
+                  Promise.resolve({ data: { id: orderId, ...row }, error: null }),
               }),
             };
           },
@@ -134,6 +153,33 @@ describe("POST /api/orders server-side pricing", () => {
       { productId: ROSE, title: "זר ורדים", qty: 2, price: 155, image_url: null },
       { productId: TULIP, title: "זר צבעונים", qty: 1, price: 100, image_url: null },
     ]);
+  });
+
+  it("refuses cash with a delivery and saves nothing", async () => {
+    for (const how of [{ delivery_type: "delivery" }, { delivery_type: "pickup", fulfillment_type: "delivery" }]) {
+      const res = await POST(request(order({ ...how, delivery_address: "רחוב הדקל 5", payment_method: "cash" })));
+      expect(res.status).toBe(400);
+    }
+    expect(insertedOrder).toBeNull();
+  });
+
+  it("tells the order managers (not the workers) about the new order", async () => {
+    vi.mocked(sendPushToEmployees).mockClear();
+    expect((await POST(request(order()))).status).toBe(201);
+    expect(sendPushToEmployees).toHaveBeenCalledTimes(1);
+    const [, ids, payload] = vi.mocked(sendPushToEmployees).mock.calls[0];
+    expect(ids).toEqual(["owner-1", "customers-1"]);
+    expect(payload.url).toBe("/staff/orders");
+    expect(payload.body).toContain("זר ורדים ×2");
+  });
+
+  it("returns the customer's own link to the order", async () => {
+    vi.stubEnv("STAFF_SESSION_SECRET", "s".repeat(40));
+    const id = "3f2a9c10-1b2c-4d3e-8f4a-5b6c7d8e9f01";
+    vi.mocked(createAdminClient).mockReturnValue(makeAdmin(DB_PRODUCTS, id) as never);
+    const { link } = await (await POST(request(order()))).json();
+    expect(readOrderLinkToken(link)).toBe(id);
+    vi.unstubAllEnvs();
   });
 
   it("rejects a tampered total with 409 and does not insert", async () => {

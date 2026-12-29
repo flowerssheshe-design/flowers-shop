@@ -34,10 +34,27 @@ describe("payments view", () => {
     expect(moshe.due).toBe(250);
     expect(moshe.paid).toBe(100);
     expect(moshe.left).toBe(150);
-    expect(moshe.parts.map((p) => p.label)).toEqual(["שכר השבוע (1 משמרות, 5 שעות)", "שעה נוספת"]);
+    expect(moshe.parts.map((p) => p.label)).toEqual(["שכר השבוע (משמרת אחת, 5 שעות)", "שעה נוספת"]);
     const yael = w.people.find((p) => p.employee_id === "yael")!;
     expect(yael.parts.map((p) => p.amount)).toEqual([50, 100]);
     expect(w.left).toBe(300);
+  });
+
+  it("orders through a link: their own part beside the work, alone for who didn't work, and the ones on the way", () => {
+    const linesByWeek = new Map([["2026-11-01", [line("moshe", 165, { orders: 3, fromOrders: 15 }), line("yael", 10, { shifts: 0, hours: 0, orders: 2, fromOrders: 10 })]]]);
+    const run = (exclusions?: Set<string>) =>
+      buildPaymentsView({ ...base, linesByWeek, entries: [], payments: [], exclusions, coming: new Map([["yael", { orders: 1, amount: 5 }], ["new", { orders: 1, amount: 5 }]]) }).weeks[0];
+    const w = run();
+    expect(w.people.find((p) => p.employee_id === "moshe")!.parts.map((p) => [p.key, p.label, p.amount])).toEqual([
+      ["base", "שכר השבוע (משמרת אחת, 5 שעות)", 150],
+      ["orders", "3 הזמנות דרך הקישור", 15],
+    ]);
+    expect(w.people.find((p) => p.employee_id === "yael")).toMatchObject({ due: 10, coming: { orders: 1, amount: 5 } });
+    expect(w.people.find((p) => p.employee_id === "new")).toMatchObject({ due: 0, left: 0, parts: [] });
+    expect(w.left).toBe(175);
+    const skip = new Set([exclusionKey("2026-11-01", "moshe", "orders")]);
+    expect(run(skip).left).toBe(160);
+    expect(applyPayExclusions(linesByWeek.get("2026-11-01")!, "2026-11-01", skip, [])[0]).toMatchObject({ amount: 150, fromOrders: 0 });
   });
 
   it("a one-off item added to a closed week counts in that week", () => {

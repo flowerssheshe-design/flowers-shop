@@ -13,7 +13,7 @@ export const revalidate = 0;
 const Body = z.object({
   employee_id: z.string().uuid(),
   week_start: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  part: z.union([z.enum(["base", "responsibility"]), z.string().regex(/^entry:[0-9a-f-]{36}$/i)]),
+  part: z.union([z.enum(["base", "responsibility", "orders"]), z.string().regex(/^entry:[0-9a-f-]{36}$/i)]),
   /** true = ✗ (not paid this week), false = ✓ (paid as usual). */
   excluded: z.boolean(),
 });
@@ -38,6 +38,7 @@ export async function PUT(req: Request) {
         )
       : await admin.from("payroll_exclusions").delete().eq("week_start", week).eq("employee_id", v.employee_id).eq("part", v.part);
     if (error) {
+      if (error.code === "23514") return jsonError("צריך להריץ את מיגרציה 066 כדי לסמן ✗ על ההזמנות.", 409);
       if (isMissingTableError(error)) return jsonError("צריך להריץ את מיגרציה 047 כדי לסמן ✗ על חלק מהשכר.", 409);
       return serverError(error, "payroll exclusion PUT");
     }

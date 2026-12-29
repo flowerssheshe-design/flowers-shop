@@ -35,6 +35,9 @@
   order_approval_phone?: string;
   /** Bit group link: when set, customers pay through it (button + QR) instead of the Bit number. */
   bit_group_url?: string;
+  /** Legal name and ID/dealer number of the owner, shown to customers. "" = not shown. */
+  business_legal_name?: string;
+  business_id_number?: string;
 };
 
 export const DEFAULTS: Required<SystemSettings> = {
@@ -47,7 +50,7 @@ export const DEFAULTS: Required<SystemSettings> = {
   business_phone: "05-32455705",
   contact_phone: "05-32455705",
   business_email: "flowerssheshe@gmail.com",
-  pickup_address: "רחוב צין 37,ירוחם(ליד סופר פינתי)",
+  pickup_address: "נחל צין 37,ירוחם(ליד סופר פינתי)",
   pickup_instructions: "",
   pickup_hours: "10:00-15:00",
   business_hours: "ראשון-חמישי 08:00-18:00, שישי 09:00-14:00",
@@ -67,4 +70,6 @@ export const DEFAULTS: Required<SystemSettings> = {
   friday_pickup: true,
   order_approval_phone: "",
   bit_group_url: "",
+  business_legal_name: "",
+  business_id_number: "",
 };

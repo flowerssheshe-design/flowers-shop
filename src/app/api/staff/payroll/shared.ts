@@ -5,7 +5,7 @@ import { getServerSettings } from "@/lib/settings-server";
 import { currentBusinessWeek } from "@/lib/staff/week";
 import { HISTORY_SEED_WEEK } from "@/lib/staff/pay-context";
 import { isMissingTableError } from "@/lib/staff/owner/data";
-import { PAY_DEFAULTS_KEY, parsePayDefaults, type PayDefaults } from "@/lib/staff/pay-defaults";
+import { PAY_DEFAULTS_KEY, WEEK_PAY_KEY, joinPayDefaults, type PayDefaults } from "@/lib/staff/pay-defaults";
 
 const NOT_READY = "טבלת היסטוריית השכר עוד לא קיימת. צריך להריץ את מיגרציה 039.";
 const NEED_060 = "צריך להריץ את מיגרציה 060 כדי לשמור תשלום לכל הזמנה.";
@@ -178,9 +178,19 @@ export async function hasFoldColumns(admin: Admin): Promise<boolean> {
   return !error;
 }
 
-/** The pay by job type (system_settings "pay_defaults"); empty when never set. */
+/**
+ * The pay by job type, from its two rows; empty when never set. Throws when it
+ * can't be read: an empty answer would be shown as "nothing set", and saved.
+ */
+export async function loadPayDefaults(admin: Admin): Promise<{ defaults: PayDefaults; hasWeekRow: boolean }> {
+  const { data, error } = await admin.from("system_settings").select("key, value").in("key", [PAY_DEFAULTS_KEY, WEEK_PAY_KEY]);
+  if (error) throw new Error(`pay defaults: ${error.message}`);
+  const rows = (data ?? []) as { key: string; value: unknown }[];
+  const week = rows.find((r) => r.key === WEEK_PAY_KEY);
+  return { defaults: joinPayDefaults(rows.find((r) => r.key === PAY_DEFAULTS_KEY)?.value ?? null, week?.value), hasWeekRow: Boolean(week) };
+}
+
 export async function readPayDefaults(admin: Admin): Promise<PayDefaults> {
-  const { data } = await admin.from("system_settings").select("value").eq("key", PAY_DEFAULTS_KEY).maybeSingle();
-  return parsePayDefaults((data as { value?: unknown } | null)?.value ?? null);
+  return (await loadPayDefaults(admin)).defaults;
 }
 

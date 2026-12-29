@@ -309,7 +309,7 @@ function CreateDialog({
             />
           </div>
           {error && (
-            <p role="alert" className="text-sm text-red-700">
+            <p role="alert" className="text-sm text-attention-ink">
               {error}
             </p>
           )}
@@ -397,7 +397,7 @@ function EditDialog({
               <Label htmlFor="edit-employee">של איזה עובד</Label>
               <select
                 id="edit-employee"
-                className="h-11 w-full rounded-md border bg-background px-3"
+                className="h-11 w-full rounded-md border bg-card px-3"
                 value={employeeId}
                 onChange={(e) => setEmployeeId(e.target.value)}
               >
@@ -429,7 +429,7 @@ function EditDialog({
                   ? "שימו לב: מי שקיבל או הדפיס את הקישור הישן כבר לא ייספר. כדאי לשנות רק לפני שמפרסמים."
                   : "אפשר לשים שם קצר באנגלית, למשל dana."}
               </p>
-              {!slugOk && <p className="text-xs text-red-700">רק אותיות באנגלית קטנות, ספרות ומקפים.</p>}
+              {!slugOk && <p className="text-xs text-attention-ink">רק אותיות באנגלית קטנות, ספרות ומקפים.</p>}
             </div>
           ) : (
             <p className="text-xs text-muted-foreground">
@@ -437,7 +437,7 @@ function EditDialog({
             </p>
           )}
           {error && (
-            <p role="alert" className="text-sm text-red-700">
+            <p role="alert" className="text-sm text-attention-ink">
               {error}
             </p>
           )}

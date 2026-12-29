@@ -46,7 +46,7 @@ export function StockRequestsPanel() {
   }
 
   return (
-    <details className="rounded-lg border border-amber-200 bg-amber-50/60 p-3" open={open.length > 0}>
+    <details className="rounded-lg border border-warning/60 bg-warning-soft p-3" open={open.length > 0}>
       <summary className="cursor-pointer font-medium">
         בקשות מלקוחות לזר שאזל ({open.length} פתוחות מתוך {data.requests.length})
       </summary>
@@ -55,7 +55,7 @@ export function StockRequestsPanel() {
       </p>
       <ul className="mt-3 space-y-2">
         {data.requests.map((r) => (
-          <li key={r.id} className="rounded-md border bg-background p-2 text-sm">
+          <li key={r.id} className="rounded-md border bg-card p-2 text-sm">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div className="min-w-0">
                 <p className="font-medium">

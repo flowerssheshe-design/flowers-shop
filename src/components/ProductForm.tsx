@@ -235,7 +235,7 @@ export function ProductForm({
           />
         </div>
 
-        <div className="space-y-2 rounded-lg border p-3">
+        <div className="space-y-2 rounded-xl border bg-card p-3.5">
           <Label htmlFor="ps">מחיר (₪)</Label>
           <Input
             id="ps"
@@ -256,7 +256,7 @@ export function ProductForm({
            </div>
           </div>
 
-           <div className="space-y-2 rounded-lg border p-3">
+           <div className="space-y-2 rounded-xl border bg-card p-3.5">
              <Label htmlFor="cp">מחיר קנייה מהספק (₪)</Label>
              <Input
                id="cp"
@@ -269,7 +269,7 @@ export function ProductForm({
            </div>
 
            {withDefaultOrderQty && (
-             <div className="space-y-2 rounded-lg border p-3">
+             <div className="space-y-2 rounded-xl border bg-card p-3.5">
                <Label htmlFor="doq">כמות ברירת מחדל להזמנה מהספק</Label>
                <Input
                  id="doq"
@@ -286,7 +286,7 @@ export function ProductForm({
              </div>
            )}
 
-           <div className="space-y-3 rounded-lg border p-3">
+           <div className="space-y-3 rounded-xl border bg-card p-3.5">
              <div className="flex items-center justify-between">
                <Label>תמונות</Label>
                <span className="text-xs text-muted-foreground">
@@ -307,8 +307,8 @@ export function ProductForm({
                   resetKey={imageUrls.join("|")}
                 />
               </div>
-              {imageUrls.length > 1 && (
-                <div className="grid grid-cols-5 gap-2">
+              {imageUrls.length > 0 && (
+                <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
                   {imageUrls.map((url, index) => (
                     <div
                       key={`${url}-${index}`}
@@ -318,19 +318,9 @@ export function ProductForm({
                         src={url}
                         alt={`תמונה ${index + 1}`}
                         fill
-                        sizes="100px"
+                        sizes="(max-width: 640px) 33vw, 100px"
                         className="object-cover"
                       />
-                      <button
-                        type="button"
-                        onClick={() => {
-                          removeImageUrl(index);
-                        }}
-                        aria-label={`הסרת תמונה ${index + 1}`}
-                        className="absolute end-1 top-1 rounded-full bg-background/90 p-1 text-destructive shadow-sm"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
                       <button
                         type="button"
                         onClick={() => setPreviewIndex(index)}
@@ -342,6 +332,19 @@ export function ProductForm({
                             : "hover:bg-primary/10"
                         }`}
                       />
+                      {/* After the preview button, which covers the whole picture and would take its taps. */}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          removeImageUrl(index);
+                        }}
+                        aria-label={`הסרת תמונה ${index + 1}`}
+                        className="absolute end-0 top-0 z-10 flex h-11 w-11 items-start justify-end p-1 text-destructive"
+                      >
+                        <span className="rounded-full bg-background/90 p-1.5 shadow-sm">
+                          <Trash2 className="h-4 w-4" />
+                        </span>
+                      </button>
                     </div>
                   ))}
                 </div>
@@ -373,7 +376,7 @@ export function ProductForm({
              <div>
                <Label
                  htmlFor="file"
-                 className="inline-flex cursor-pointer items-center gap-2 rounded-md border border-dashed px-3 py-2 text-sm hover:bg-muted"
+                 className="flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-primary/40 px-3 text-sm font-medium hover:bg-muted"
                >
                  {uploading ? (
                    <Loader2 className="h-4 w-4 animate-spin" />
@@ -394,7 +397,7 @@ export function ProductForm({
              </div>
            </div>
 
-        <div className="flex items-center justify-between rounded-md border p-3">
+        <div className="flex items-center justify-between rounded-xl border bg-card p-3.5">
           <Label htmlFor="on-site">
             מופיע באתר
             <span className="block text-xs font-normal text-muted-foreground">כבוי: נמכר רק בדוכנים, לא באתר.</span>
@@ -403,7 +406,7 @@ export function ProductForm({
         </div>
 
         <div className="grid grid-cols-2 gap-3">
-          <div className="flex items-center justify-between rounded-md border p-3">
+          <div className="flex items-center justify-between rounded-xl border bg-card p-3.5">
             <Label htmlFor="active">פעיל בחנות</Label>
             <Switch
               id="active"

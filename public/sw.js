@@ -1,5 +1,5 @@
 /* Service worker: web push only (no offline caching).
- * Payload: { title, body, url } — sent by /api/staff/marketing/push. */
+ * Payload: { title, body, url, ad } — sent by /api/staff/marketing/push. */
 
 self.addEventListener("install", () => {
   self.skipWaiting();
@@ -34,13 +34,18 @@ self.addEventListener("push", (event) => {
       dir: "rtl",
       lang: "he",
       data: { url: safeUrl(data.url) },
+      // An advertisement always has a way out.
+      actions: data.ad ? [{ action: "stop", title: "הפסקת הודעות" }] : [],
     }),
   );
 });
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const target = (event.notification.data && event.notification.data.url) || self.location.origin + "/";
+  const target =
+    event.action === "stop"
+      ? self.location.origin + "/privacy#messages"
+      : (event.notification.data && event.notification.data.url) || self.location.origin + "/";
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
       for (const client of list) {

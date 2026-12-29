@@ -1,3 +1,4 @@
+import { phoneKey, phoneMatches } from "@/lib/customer-phone";
 import type { OrderItem } from "./types";
 
 // Orders the order manager makes or changes by hand (demo board "אחראי הזמנות").
@@ -58,12 +59,11 @@ export function customersFromOrders(
   limit = 8,
 ): { name: string; phone: string; address: string | null; user_id: string | null; orders: number }[] {
   const q = query.trim().toLowerCase();
-  const digits = q.replace(/\D/g, "");
   const by = new Map<string, { name: string; phone: string; address: string | null; user_id: string | null; orders: number; at: string }>();
   for (const r of rows) {
     const phone = String(r.customer_phone ?? "").trim();
     if (!phone) continue;
-    const key = phone.replace(/\D/g, "");
+    const key = phoneKey(phone);
     const cur = by.get(key);
     if (!cur) {
       by.set(key, { name: String(r.customer_name ?? ""), phone, address: r.delivery_address ?? null, user_id: r.user_id ?? null, orders: 1, at: r.created_at });
@@ -79,7 +79,7 @@ export function customersFromOrders(
     cur.user_id = cur.user_id ?? r.user_id ?? null;
   }
   return Array.from(by.values())
-    .filter((c) => !q || c.name.toLowerCase().includes(q) || (digits.length >= 3 && c.phone.replace(/\D/g, "").includes(digits)))
+    .filter((c) => !q || c.name.toLowerCase().includes(q) || phoneMatches(c.phone, q))
     .sort((a, b) => b.orders - a.orders || a.name.localeCompare(b.name, "he"))
     .slice(0, limit)
     .map(({ at: _at, ...c }) => c);

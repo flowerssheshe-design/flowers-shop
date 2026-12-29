@@ -10,9 +10,7 @@ import { useEffect, useRef, useState } from "react";
 import { ChevronDown, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-export const INK = "#1E2934";
-
-/** White card, sand border, radius 12. */
+/** White card, sand border, radius 12. Colors and their roles: .staff-theme in globals.css. */
 export function Box({ className, children, ...rest }: React.HTMLAttributes<HTMLDivElement>) {
   return (
     <div className={cn("rounded-xl border border-border bg-card px-3.5 py-3 text-[15px]", className)} {...rest}>
@@ -25,7 +23,7 @@ export function Box({ className, children, ...rest }: React.HTMLAttributes<HTMLD
 export function Line({ className, children, ...rest }: React.HTMLAttributes<HTMLDivElement>) {
   return (
     <div
-      className={cn("flex min-h-11 items-center justify-between gap-2 border-b border-[#ECE8DE] py-2 last:border-b-0", className)}
+      className={cn("flex min-h-11 items-center justify-between gap-2 border-b border-line py-2 last:border-b-0", className)}
       {...rest}
     >
       {children}
@@ -51,9 +49,9 @@ export function Btn({ tone = "ink", small, className, children, ...rest }: BtnPr
       className={cn(
         "inline-flex items-center justify-center gap-1.5 rounded-[10px] font-medium transition disabled:opacity-50",
         small ? "min-h-11 px-3 text-sm" : "min-h-12 w-full px-3 text-base lg:w-auto lg:min-w-40 lg:px-6",
-        tone === "ink" && "bg-[#1E2934] text-white hover:bg-[#1E2934]/90",
-        tone === "outline" && "border border-[#1E2934] bg-white text-[#1E2934] hover:bg-accent",
-        tone === "danger" && "bg-[#7A3A2A] text-white hover:bg-[#7A3A2A]/90",
+        tone === "ink" && "bg-primary text-white hover:bg-primary/90",
+        tone === "outline" && "border border-primary bg-white text-foreground hover:bg-accent",
+        tone === "danger" && "bg-attention-ink text-white hover:bg-attention-ink/90",
         className,
       )}
       {...rest}
@@ -63,18 +61,19 @@ export function Btn({ tone = "ink", small, className, children, ...rest }: BtnPr
   );
 }
 
-export type PillTone = "ok" | "grey" | "warn" | "ink";
+export type PillTone = "ok" | "grey" | "wait" | "warn" | "ink";
 
-/** Small rounded status chip. */
+/** Small rounded status chip: ok = done, wait = waiting, warn = needs someone now, grey = neutral, ink = chosen. */
 export function Pill({ tone = "grey", className, children }: { tone?: PillTone; className?: string; children: React.ReactNode }) {
   return (
     <span
       className={cn(
         "inline-flex shrink-0 items-center whitespace-nowrap rounded-full px-2.5 py-0.5 text-[13px]",
-        tone === "ok" && "bg-[#E1EDE3] text-[#2D5A3A]",
-        tone === "grey" && "bg-[#E2DED3] text-[#3d4550]",
-        tone === "warn" && "bg-[#F2DDD6] text-[#7A3A2A]",
-        tone === "ink" && "bg-[#1E2934] text-white",
+        tone === "ok" && "bg-success-soft text-success",
+        tone === "grey" && "bg-secondary text-foreground/80",
+        tone === "wait" && "bg-warning-soft text-warning-ink",
+        tone === "warn" && "bg-attention-soft text-attention-ink",
+        tone === "ink" && "bg-primary text-white",
         className,
       )}
     >
@@ -83,9 +82,9 @@ export function Pill({ tone = "grey", className, children }: { tone?: PillTone; 
   );
 }
 
-/** Warning text in brick. */
+/** Something that needs attention, as text. */
 export function Warn({ className, children }: { className?: string; children: React.ReactNode }) {
-  return <div className={cn("text-sm text-[#7A3A2A]", className)}>{children}</div>;
+  return <div className={cn("text-sm text-attention-ink", className)}>{children}</div>;
 }
 
 /**
@@ -129,7 +128,7 @@ export function Stepper({
   min?: number;
   max?: number;
   label: string;
-  /** Brick number (differs from what was expected). */
+  /** Number in the attention color (differs from what was expected). */
   warn?: boolean;
   big?: boolean;
 }) {
@@ -149,9 +148,9 @@ export function Stepper({
         {...typed}
         aria-label={label}
         className={cn(
-          "h-10 w-14 rounded-lg border border-[#D9D4C7] bg-white text-center font-medium tabular-nums outline-none focus:border-[#1E2934] [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none",
+          "h-10 w-14 rounded-lg border border-input bg-white text-center font-medium tabular-nums outline-none focus:border-primary [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none",
           big ? "text-2xl" : "text-lg",
-          warn && "text-[#7A3A2A]",
+          warn && "text-attention-ink",
         )}
       />
       <button type="button" className={btn} onClick={() => set(value + 1)} disabled={value >= max} aria-label="עוד">
@@ -174,7 +173,7 @@ export function Segmented<K extends string>({
   label: string;
 }) {
   return (
-    <div className="flex rounded-[10px] bg-[#E2DED3] p-[3px]" role="tablist" aria-label={label}>
+    <div className="flex rounded-[10px] bg-secondary p-[3px]" role="tablist" aria-label={label}>
       {options.map((o) => (
         <button
           key={o.key}
@@ -214,8 +213,8 @@ export function TopTabs<K extends string>({
           aria-selected={value === o.key}
           onClick={() => onChange(o.key)}
           className={cn(
-            "min-h-12 flex-1 text-[15px]",
-            value === o.key ? "font-medium text-foreground" : "text-muted-foreground",
+            "min-h-12 flex-1 border-b-2 text-[15px]",
+            value === o.key ? "border-primary font-medium text-foreground" : "border-transparent text-muted-foreground",
           )}
         >
           {o.label}
@@ -227,15 +226,15 @@ export function TopTabs<K extends string>({
 
 /** Dark summary card (the ops budget, the owner's numbers). */
 export function InkBox({ className, children }: { className?: string; children: React.ReactNode }) {
-  return <div className={cn("rounded-xl bg-[#1E2934] p-3.5 text-[15px] text-white", className)}>{children}</div>;
+  return <div className={cn("rounded-xl bg-primary p-3.5 text-[15px] text-white", className)}>{children}</div>;
 }
 
-/** Thin progress bar (blush on dark, ink on light). */
+/** Thin progress bar (gold on dark, ink on light). */
 export function Bar({ value, onDark }: { value: number; onDark?: boolean }) {
   const pct = Math.max(0, Math.min(100, Math.round(value * 100)));
   return (
-    <div className={cn("h-1.5 rounded", onDark ? "bg-[#3d4a5a]" : "bg-[#E2DED3]")}>
-      <div className={cn("h-1.5 rounded", onDark ? "bg-[#E9C9C1]" : "bg-[#1E2934]")} style={{ width: `${pct}%` }} />
+    <div className={cn("h-1.5 rounded", onDark ? "bg-white/20" : "bg-secondary")}>
+      <div className={cn("h-1.5 rounded", onDark ? "bg-gold" : "bg-primary")} style={{ width: `${pct}%` }} />
     </div>
   );
 }
@@ -251,7 +250,7 @@ export function CallLink({ phone, children, chip }: { phone: string | null | und
         chip ? "self-center" : "underline underline-offset-2",
       )}
     >
-      {chip ? <span className="rounded-full bg-white px-2.5 py-0.5 text-[#1E2934]">{children}</span> : children}
+      {chip ? <span className="rounded-full bg-white px-2.5 py-0.5 text-foreground">{children}</span> : children}
     </a>
   );
 }
@@ -334,7 +333,7 @@ export function Sheet({
       role="dialog"
       aria-modal="true"
     >
-      <button type="button" aria-label="סגירה" className="absolute inset-0 bg-[#1E2934]/35" onClick={onClose} />
+      <button type="button" aria-label="סגירה" className="absolute inset-0 bg-primary/35" onClick={onClose} />
       <div
         className={cn(
           "relative mx-auto max-h-[90vh] w-full max-w-lg overflow-y-auto bg-background px-4 transition-transform",
@@ -343,7 +342,7 @@ export function Sheet({
         style={drag && !centered ? { transform: `translateY(${drag}px)`, transition: "none" } : undefined}
       >
         <div {...(centered ? {} : swipe)} className={centered ? undefined : "touch-none lg:touch-auto"}>
-          {!centered && <div className="mx-auto mb-2 h-1.5 w-10 rounded-full bg-[#D9D4C7] lg:hidden" aria-hidden="true" />}
+          {!centered && <div className="mx-auto mb-2 h-1.5 w-10 rounded-full bg-sand lg:hidden" aria-hidden="true" />}
           <div className="mb-3 flex items-center justify-between gap-2">
             <p className="text-lg font-medium">{title}</p>
             <button type="button" onClick={onClose} aria-label="סגירה" className="-me-2 inline-flex h-11 w-11 items-center justify-center rounded-full text-muted-foreground hover:bg-accent">
@@ -406,7 +405,7 @@ export function Fold({
           <ChevronDown aria-hidden="true" className={cn("size-4 shrink-0 transition-transform", open && "rotate-180")} />
         </span>
       </button>
-      {open && <div className="border-t border-[#ECE8DE] px-3.5 pb-3 pt-2.5">{children}</div>}
+      {open && <div className="border-t border-line px-3.5 pb-3 pt-2.5">{children}</div>}
     </div>
   );
 }

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { refreshStorefront } from "@/lib/storefront-cache";
 import { z } from "zod";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { SUPABASE_CONFIGURED } from "@/lib/constants";
@@ -94,6 +95,7 @@ export async function POST(req: Request) {
         { status: 500 },
       );
     }
+    refreshStorefront();
     return NextResponse.json({ product: data as Product }, { status: 201 });
   } catch (e) {
     console.error(e);

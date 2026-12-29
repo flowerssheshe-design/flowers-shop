@@ -8,7 +8,6 @@ import { formatILS } from "@/lib/utils";
 import { applyDiscount } from "@/lib/pricing";
 import { type Product } from "@/types";
 import { useCycleTime } from "@/lib/cycleTime";
-import { useSystemSettings } from "@/lib/useSystemSettings";
 import { useStoreMode } from "@/context/StoreModeContext";
 import type { CardState } from "@/lib/site-week";
 
@@ -59,18 +58,17 @@ export function ProductCard({
     qualifiesForMember && discountedPrice < product.price_standard;
   const discountPercent = showMemberPrice ? customerDiscountPercent : 0;
 
-  const settings = useSystemSettings();
   const { isPreorderPhase: inPreorder } = useCycleTime();
   const { mode } = useStoreMode();
   const isRealtimeMode = mode === "realtime";
-  // With a week state a sold-out bouquet is never blocked: it goes to next Friday.
-  const isSoldOut = state ? false : isRealtimeMode && (stock <= 0 || product.is_available === false);
+  // With a week state a sold-out bouquet goes to next Friday, when that can be ordered.
+  const isSoldOut = state ? state.soldOut && !state.movesToNextFriday : isRealtimeMode && (stock <= 0 || product.is_available === false);
   // Two different notices: sold out (no bouquets left) / can't order right now.
   const isOutOfStock = isSoldOut || orderingClosed;
   // In the cart for this Friday: no more than what is left.
   const atMax = !!state && !state.soldOut && state.max !== null && qty >= state.max;
   const add = () => (onAdd ? onAdd(!!state?.movesToNextFriday) : onChange(qty + 1));
-  const blockedLabel = orderingClosed ? "לא ניתן להזמין כרגע" : "אזל מהמלאי";
+  const blockedLabel = orderingClosed ? "לא ניתן להזמין כרגע" : state?.soldOut ? state.note : "אזל מהמלאי";
 
   const [expanded, setExpanded] = useState(false);
   const descRef = useRef<HTMLParagraphElement>(null);
@@ -97,10 +95,12 @@ export function ProductCard({
         alt={product.title}
         resetKey={product.id}
         priority={priority}
+        // Wide on a phone, so the price shows without scrolling; the whole square picture where there is room.
+        className="sm:aspect-square"
         imageClassName="transition-transform duration-500 ease-out group-hover:scale-105"
       >
         {/* Sold out this week: a small soft tag, the card stays as it is. */}
-        {state?.soldOut && !orderingClosed && (
+        {state?.soldOut && !isOutOfStock && (
           <span className="absolute right-3 top-3 z-20 rounded-full bg-background/90 px-3 py-1 text-xs font-medium text-foreground shadow-sm">
             {state.note}
           </span>
@@ -116,13 +116,9 @@ export function ProductCard({
         )}
       </ImageCarousel>
 
-      <p className="px-5 pt-2 text-[11px] leading-snug text-muted-foreground">
-        התמונות להמחשה בלבד
-      </p>
-
-      <div className="flex flex-1 flex-col gap-3 p-5">
+      <div className="flex flex-1 flex-col gap-3 p-4 sm:p-5">
         <div className="space-y-1">
-          <h3 className="brand-serif text-lg font-bold leading-tight text-primary">
+          <h3 className="brand-serif text-xl font-bold leading-tight text-primary">
             {product.title}
           </h3>
           {product.description ? (
@@ -132,7 +128,7 @@ export function ProductCard({
                 className={
                   expanded
                     ? "text-sm text-muted-foreground"
-                    : "line-clamp-2 text-sm text-muted-foreground"
+                    : "line-clamp-4 text-sm text-muted-foreground"
                 }
               >
                 {product.description}
@@ -142,17 +138,17 @@ export function ProductCard({
                   type="button"
                   onClick={() => setExpanded((v) => !v)}
                   aria-expanded={expanded}
-                  className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:text-primary/80"
+                  className="-mb-2 inline-flex min-h-11 items-center gap-1 text-sm font-medium text-primary hover:text-primary/80"
                 >
                   {expanded ? (
                     <>
                       <ChevronUp className="h-3 w-3" />
-                      הסתר תיאור
+                      פחות
                     </>
                   ) : (
                     <>
                       <ChevronDown className="h-3 w-3" />
-                      הרחב תיאור
+                      עוד על הזר
                     </>
                   )}
                 </button>
@@ -161,65 +157,39 @@ export function ProductCard({
           ) : null}
         </div>
 
-        <div className="mt-1 space-y-1.5 rounded-lg border border-primary/10 bg-cream/60 p-3">
-          {showMemberPrice ? (
-            <>
-              <div className="flex items-center justify-between text-sm">
-                <span className="text-muted-foreground">מחיר רגיל</span>
-                <span className="text-base text-muted-foreground line-through tabular-nums">
-                  {formatILS(product.price_standard)}
-                </span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-sm font-medium text-primary">
-                  מחיר לקוח קבוע
-                </span>
-                <span className="brand-serif text-2xl font-bold text-primary tabular-nums">
-                  {formatILS(discountedPrice)}
-                </span>
-              </div>
-              {discountPercent > 0 && (
-                <p className="text-[11px] text-gold-foreground">
-                  חיסכון של {discountPercent}% במחיר לקוח קבוע
-                </p>
-              )}
-            </>
-          ) : (
-            <div className="flex items-center justify-between">
-              <span className="text-sm text-muted-foreground">מחיר</span>
-              <span className="brand-serif text-2xl font-bold text-primary tabular-nums">
-                {formatILS(product.price_standard)}
+        <div className="mt-auto flex flex-wrap items-end justify-between gap-x-3 gap-y-1">
+          <div>
+            {showMemberPrice && (
+              <p className="text-xs font-medium text-gold-foreground">
+                מחיר לקוח קבוע, {discountPercent}% הנחה
+              </p>
+            )}
+            <p className="flex items-baseline gap-2">
+              <span className="brand-serif text-3xl font-bold leading-none text-primary tabular-nums">
+                {formatILS(showMemberPrice ? discountedPrice : product.price_standard)}
               </span>
-            </div>
+              {showMemberPrice && (
+                <s className="text-sm text-muted-foreground tabular-nums">
+                  <span className="sr-only">במקום </span>
+                  {formatILS(product.price_standard)}
+                </s>
+              )}
+            </p>
+          </div>
+          {state && !isOutOfStock && (
+            <p className={state.soldOut ? "text-sm text-muted-foreground" : "text-sm font-medium text-primary"}>
+              {state.left !== null ? `נשארו ${state.left}` : state.movesToNextFriday ? "אפשר להזמין לשישי הבא" : state.note}
+            </p>
           )}
         </div>
 
-        {state && !orderingClosed && (
-          <div className="space-y-0.5 text-sm">
-            <p className={state.soldOut ? "text-muted-foreground" : "font-medium text-primary"}>
-              {state.left !== null ? `נשארו ${state.left}` : state.soldOut ? "אפשר להזמין לשישי הבא" : state.note}
-            </p>
-            {availableNow && !state.soldOut && (
-              <p className="text-xs text-muted-foreground">
-                {availableNow.length > 0 ? `זמין עכשיו: ${availableNow.join(" · ")}` : "אזל בדוכנים"}
-              </p>
-            )}
-          </div>
-        )}
-
-        {showMemberPrice ? (
-          <p className="text-[11px] leading-snug text-gold-foreground">
-            *הנחת לקוח קבוע של {discountPercent}% מוענקת לכם באופן
-            אוטומטי — {discountPercent}% הנחה על כל הזמנה
-          </p>
-        ) : (
-          <p className="text-[11px] leading-snug text-muted-foreground">
-            *הנחת לקוח קבוע של {settings.member_discount_percent}% זמינה למשתמשים רשומים
-            שביצעו {settings.club_discount_threshold} הזמנות או יותר באתר
+        {state && !orderingClosed && availableNow && !state.soldOut && (
+          <p className="text-xs text-muted-foreground">
+            {availableNow.length > 0 ? `זמין עכשיו: ${availableNow.join(" · ")}` : "אזל בדוכנים"}
           </p>
         )}
 
-        <div className="mt-auto pt-1">
+        <div className="pt-1">
           {qty === 0 ? (
             <Button
               variant={isOutOfStock ? "outline" : "default"}
@@ -239,26 +209,26 @@ export function ProductCard({
                 : "הוסף לסל"}
             </Button>
           ) : (
-            <div className="flex items-center justify-between rounded-full border border-primary/20 bg-primary/5 px-2 py-1">
+            <div className="flex items-center justify-between rounded-full border border-primary/20 bg-primary/5">
               <Button
                 variant="ghost"
                 size="icon"
-                className="h-8 w-8 rounded-full"
+                className="rounded-full"
                 onClick={() => onChange(qty + 1)}
-                aria-label="הוסף עוד אחד"
+                aria-label={`הוספת עוד ${product.title}`}
                 disabled={isOutOfStock || atMax}
               >
                 <Plus className="h-4 w-4" />
               </Button>
-              <span className="min-w-6 text-center font-bold tabular-nums text-primary">
+              <span aria-live="polite" className="min-w-6 text-center font-bold tabular-nums text-primary">
                 {qty}
               </span>
               <Button
                 variant="ghost"
                 size="icon"
-                className="h-8 w-8 rounded-full"
+                className="rounded-full"
                 onClick={() => onChange(qty - 1)}
-                aria-label="הסר אחד"
+                aria-label={`הפחתת ${product.title}`}
               >
                 <Minus className="h-4 w-4" />
               </Button>
@@ -268,7 +238,7 @@ export function ProductCard({
             <button
               type="button"
               onClick={onRequest}
-              className="mt-2 w-full text-center text-xs font-medium text-primary underline-offset-2 hover:underline"
+              className="mt-1 min-h-11 w-full text-center text-sm font-medium text-primary underline-offset-2 hover:underline"
             >
               {requestLabel}
             </button>

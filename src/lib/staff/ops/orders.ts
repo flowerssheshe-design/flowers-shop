@@ -2,6 +2,7 @@
 // the stock plan (mirrors PATCH /api/admin/orders/[id]), normalisation and
 // the weekly summary. No server-only imports (tested in vitest).
 
+import { phoneMatches } from "@/lib/customer-phone";
 import type { OrderItem, OrderStatus, OrderType, OrdersSummary, StaffOrder } from "./types";
 
 /** Columns the staff orders API reads. */
@@ -9,7 +10,10 @@ import type { OrderItem, OrderStatus, OrderType, OrdersSummary, StaffOrder } fro
 // come along when they exist, and the page still works before the migration.
 export const ORDER_COLUMNS = "*";
 
-export type OrderAction = "approve" | "unapprove" | "complete" | "cancel";
+export type OrderAction = "approve" | "unapprove" | "complete" | "cancel" | "reopen" | "restore";
+
+/** Taking back a finished or a cancelled order: owners only. */
+export const OWNER_ACTIONS: readonly OrderAction[] = ["reopen", "restore"];
 
 export const ORDER_STATUSES: OrderStatus[] = ["pending_payment", "approved", "completed", "cancelled", "archived"];
 export const ORDER_TYPES: OrderType[] = ["preorder", "live", "stall", "manual"];
@@ -20,6 +24,10 @@ const ACTION_TARGET: Record<OrderAction, OrderStatus> = {
   unapprove: "pending_payment",
   complete: "completed",
   cancel: "cancelled",
+  // Marked as picked up by mistake.
+  reopen: "approved",
+  // Cancelled by mistake; an order that was paid and not refunded goes back to approved (restoredStatus).
+  restore: "pending_payment",
 };
 
 const ACTION_FROM: Record<OrderAction, OrderStatus[]> = {
@@ -27,7 +35,26 @@ const ACTION_FROM: Record<OrderAction, OrderStatus[]> = {
   unapprove: ["approved"],
   complete: ["pending_payment", "approved"],
   cancel: ["pending_payment", "approved", "completed"],
+  reopen: ["completed"],
+  restore: ["cancelled"],
 };
+
+/**
+ * What a cancelled order goes back to: approved when it was approved and the
+ * money was not sent back (or it is cash on pickup), else it waits for payment.
+ */
+export function restoredStatus(o: { refund_due?: unknown; refunded_at?: unknown; approved_by?: unknown; payment_method?: unknown; fulfillment_type?: unknown; delivery_type?: unknown }): OrderStatus {
+  if (o.refunded_at) return "pending_payment";
+  if (o.refund_due != null || o.approved_by) return "approved";
+  const delivery = (o.fulfillment_type ?? o.delivery_type) === "delivery";
+  return o.payment_method === "cash" && !delivery ? "approved" : "pending_payment";
+}
+
+/** Was the order for a week that already closed? `weekOpened`: when the week before closed. */
+export function isPastOrder(o: { for_friday?: unknown; created_at?: unknown }, thisFriday: string, weekOpened: Date): boolean {
+  if (o.for_friday) return String(o.for_friday) < thisFriday;
+  return new Date(String(o.created_at)) < weekOpened;
+}
 
 export function targetStatus(action: OrderAction): OrderStatus {
   return ACTION_TARGET[action];
@@ -37,8 +64,17 @@ export function canApplyAction(action: OrderAction, from: string): boolean {
   return (ACTION_FROM[action] as string[]).includes(from);
 }
 
-export function actionsFor(status: string): OrderAction[] {
-  return (Object.keys(ACTION_FROM) as OrderAction[]).filter((a) => canApplyAction(a, status));
+/**
+ * Is this action an approval of payment (or taking one back)? Completing an order
+ * that still waits for payment says it was paid, so it counts too.
+ */
+export function needsApprover(action: OrderAction, from: string | null): boolean {
+  return action === "approve" || action === "unapprove" || (action === "complete" && from === "pending_payment");
+}
+
+/** What can be done with an order in this status; canApprove: approving is this person's to do; owner: also take back a finished or cancelled one. */
+export function actionsFor(status: string, canApprove = true, owner = false): OrderAction[] {
+  return (Object.keys(ACTION_FROM) as OrderAction[]).filter((a) => canApplyAction(a, status) && (canApprove || !needsApprover(a, status)) && (owner || !OWNER_ACTIONS.includes(a)));
 }
 
 /**
@@ -148,7 +184,6 @@ export type OrderFilters = {
 
 export function filterOrders(orders: StaffOrder[], f: OrderFilters): StaffOrder[] {
   const q = f.query.trim().toLowerCase();
-  const qDigits = q.replace(/\D/g, "");
   return orders.filter((o) => {
     if (f.status !== "all" && o.status !== f.status) return false;
     if (f.type !== "all" && o.order_type !== f.type) return false;
@@ -156,7 +191,7 @@ export function filterOrders(orders: StaffOrder[], f: OrderFilters): StaffOrder[
     if (f.fulfillment === "pickup" && isDelivery(o)) return false;
     if (q) {
       const byName = o.customer_name.toLowerCase().includes(q);
-      const byPhone = qDigits.length >= 3 && o.customer_phone.replace(/\D/g, "").includes(qDigits);
+      const byPhone = phoneMatches(o.customer_phone, q);
       if (!byName && !byPhone) return false;
     }
     return true;
@@ -187,4 +222,18 @@ export function refundDueFor(o: { status: string; payment_method: string | null;
  */
 export function orderHoldsStock(o: { inventory_deducted: boolean; order_type: string }, supplierOrdered: boolean): boolean {
   return o.inventory_deducted || (o.order_type === "preorder" && supplierOrdered);
+}
+
+type OrdersData = { orders: StaffOrder[]; upcoming?: StaffOrder[] };
+
+/** Orders waiting for a payment check, this week's and later Fridays', the longest wait first. */
+export function waitingOrders(d: OrdersData): StaffOrder[] {
+  const byId = new Map([...d.orders, ...(d.upcoming ?? [])].map((o) => [o.id, o]));
+  return [...byId.values()].filter((o) => o.status === "pending_payment").sort((a, b) => a.created_at.localeCompare(b.created_at));
+}
+
+/** Cancelled orders that were paid and whose money was not sent back yet. */
+export function refundsOwed(d: OrdersData): StaffOrder[] {
+  const byId = new Map([...d.orders, ...(d.upcoming ?? [])].map((o) => [o.id, o]));
+  return [...byId.values()].filter((o) => o.refund_due !== null && !o.refunded_at);
 }

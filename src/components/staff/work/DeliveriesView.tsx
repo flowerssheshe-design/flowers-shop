@@ -1,21 +1,18 @@
 "use client";
 
-// The courier on Friday (demo board "שליח"): pick up by stall (tick what was
-// taken, "לקחתי (N)"), then deliver what is in hand (navigate, call, "מסרתי"
-// with an undo bar). Everything is paid in advance: the courier never collects.
+// The courier on Friday (polished 2026-12-29): "לאסוף" by stall, one tap per
+// order; then "למסור", where the name and address always show and a tap opens
+// the rest with "מסרתי". Every tap has "ביטול". Everything is paid in advance:
+// the courier never collects.
 
-import { useEffect, useMemo, useState } from "react";
+import * as React from "react";
+import { Navigation, Phone } from "lucide-react";
 import { useToast } from "@/components/ui/toaster";
 import { StaffPageHeader } from "@/components/staff/StaffShell";
-import {
-  Box,
-  Btn,
-  CallLink,
-  Line,
-  Muted,
-  Quiet,
-} from "@/components/staff/ui/kit";
-import { cn } from "@/lib/utils";
+import { Bar, Box, Btn, Quiet } from "@/components/staff/ui/kit";
+import { OpenRow, OrderNotes, notesLine } from "@/components/staff/ui/OpenRow";
+import { Some } from "@/components/staff/ui/Some";
+import { UndoBar, useUndo } from "@/components/staff/ui/UndoBar";
 import { T } from "@/lib/staff/labels";
 import { api, formatTime, useStaffData } from "@/lib/staff/work/client";
 import { telLink, wazeLink } from "@/lib/staff/work/links";
@@ -48,291 +45,234 @@ type DeliveriesData = {
   delivered?: DeliveryOrder[];
 };
 
-const items = (o: DeliveryOrder) =>
-  (o.items ?? [])
-    .map((it) => `${it.qty > 1 ? `${it.qty} × ` : ""}${it.title}`)
-    .join(", ");
-const first = (name: string) => name.split(" ")[0];
+/** Where an order is now. */
+type Place = "stall" | "hand" | "done";
 
-function StallBand({
-  from,
-  prefix = "",
-  muted,
-}: {
-  from: TakeFrom;
-  prefix?: string;
-  muted?: boolean;
-}) {
+const TAKE = "/api/staff/deliveries/take";
+const ICON = "inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-border bg-white hover:bg-accent";
+const items = (o: DeliveryOrder) => (o.items ?? []).map((it) => `${it.qty > 1 ? `${it.qty} × ` : ""}${it.title}`).join(", ");
+
+function Call({ phone, label }: { phone: string | null | undefined; label: string }) {
+  if (!phone) return null;
   return (
-    <div
-      className={cn(
-        "flex items-center justify-between gap-2 px-3.5 py-2.5 text-white",
-        muted ? "bg-[#5d6570]" : "bg-[#1E2934]",
-      )}
-    >
-      <b className="font-medium">
-        {from ? `${prefix}${from.name}` : "בלי דוכן"}
-      </b>
-      {from?.seller && (
-        <CallLink chip phone={from.seller.phone}>
-          חייג ל{first(from.seller.name)}
-        </CallLink>
-      )}
-    </div>
+    <a href={telLink(phone)} aria-label={label} className={ICON}>
+      <Phone className="h-[18px] w-[18px]" aria-hidden="true" />
+    </a>
+  );
+}
+
+/** The heading of a part: what to do, and how many. */
+function Part({ title, end, children }: { title: string; end?: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <section aria-label={title} className="flex flex-col gap-2">
+      <div className="flex min-h-6 items-baseline justify-between gap-3 px-1">
+        <h2 className="text-lg font-medium [font-family:inherit]">{title}</h2>
+        <span className="text-sm tabular-nums text-muted-foreground">{end}</span>
+      </div>
+      {children}
+    </section>
   );
 }
 
 export function DeliveriesView() {
   const { toast } = useToast();
-  const { data, error, loading, reload } = useStaffData<DeliveriesData>(
-    "/api/staff/deliveries",
-    30_000,
-  );
-  const [ticked, setTicked] = useState<Set<string>>(new Set());
-  const [busy, setBusy] = useState<string | null>(null);
-  const [justDelivered, setJustDelivered] = useState<DeliveryOrder | null>(
-    null,
-  );
+  const { data, error, loading, reload } = useStaffData<DeliveriesData>("/api/staff/deliveries", 30_000);
+  const undo = useUndo();
+  // A tap shows at once; it goes when the server's answer has it.
+  const [moved, setMoved] = React.useState<Record<string, Place>>({});
+  /** The opened delivery; undefined = the first one. */
+  const [open, setOpen] = React.useState<string | null | undefined>(undefined);
+  const [q, setQ] = React.useState("");
+  /** The opened stall when there are many; undefined = the first one. */
+  const [stallOpen, setStallOpen] = React.useState<string | null | undefined>(undefined);
+  const [showDone, setShowDone] = React.useState(false);
 
-  useEffect(() => {
-    if (!justDelivered) return;
-    const t = window.setTimeout(() => setJustDelivered(null), 8000);
-    return () => window.clearTimeout(t);
-  }, [justDelivered]);
-
-  async function run(id: string, fn: () => Promise<unknown>) {
-    setBusy(id);
+  async function move(list: DeliveryOrder[], to: Place, send: () => Promise<unknown>): Promise<boolean> {
+    setMoved((m) => ({ ...m, ...Object.fromEntries(list.map((o) => [o.id, to])) }));
+    let ok = true;
     try {
-      await fn();
-      void reload(true);
+      await send();
+      await reload(true);
     } catch (e) {
-      toast({
-        title: e instanceof Error ? e.message : T.saveError,
-        variant: "error",
-      });
-    } finally {
-      setBusy(null);
+      ok = false;
+      toast({ title: e instanceof Error ? e.message : T.saveError, variant: "error" });
     }
+    setMoved((m) => Object.fromEntries(Object.entries(m).filter(([id]) => !list.some((o) => o.id === id))));
+    return ok;
+  }
+  const take = (list: DeliveryOrder[], back = false) => move(list, back ? "stall" : "hand", () => api(TAKE, { method: "POST", json: { ids: list.map((o) => o.id), ...(back ? { undo: true } : {}) } }));
+
+  async function took(list: DeliveryOrder[]) {
+    if (await take(list)) undo.show(list.length === 1 ? `לקחת: ${list[0].customer_name}` : `לקחת ${list.length} הזמנות`, () => take(list, true));
+  }
+  async function deliver(o: DeliveryOrder) {
+    setOpen(undefined);
+    const url = `/api/staff/deliveries/${o.id}`;
+    if (await move([o], "done", () => api(url, { method: "POST" }))) undo.show(`נמסר: ${o.customer_name}`, () => move([o], "hand", () => api(url, { method: "DELETE" })));
   }
 
-  const pending = useMemo(() => data?.pending ?? [], [data?.pending]);
-  const delivered = data?.delivered ?? [];
   const ready = data?.handoffReady !== false;
-  const toTake = ready ? pending.filter((o) => !o.with_courier) : [];
-  const inHand = ready ? pending.filter((o) => o.with_courier) : pending;
-  const groups = useMemo(() => {
-    const m = new Map<string, { from: TakeFrom; list: DeliveryOrder[] }>();
-    for (const o of toTake) {
-      const key = o.take_from?.id ?? "none";
-      const g = m.get(key) ?? { from: o.take_from ?? null, list: [] };
-      g.list.push(o);
-      m.set(key, g);
-    }
-    return Array.from(m.values());
-  }, [toTake]);
+  const all = [...(data?.pending ?? []), ...(data?.delivered ?? [])];
+  const placeOf = (o: DeliveryOrder): Place => moved[o.id] ?? (o.delivered_at ? "done" : ready && !o.with_courier ? "stall" : "hand");
+  const toTake = all.filter((o) => placeOf(o) === "stall");
+  const inHand = all.filter((o) => placeOf(o) === "hand");
+  const done = all.filter((o) => placeOf(o) === "done");
+  const stalls = new Map<string, { from: TakeFrom; list: DeliveryOrder[] }>();
+  for (const o of toTake) {
+    const key = o.take_from?.id ?? "none";
+    const g = stalls.get(key) ?? { from: o.take_from ?? null, list: [] };
+    g.list.push(o);
+    stalls.set(key, g);
+  }
+  const opened = open === undefined ? inHand[0]?.id : open;
+  const manyToTake = stalls.size > 1 && toTake.length > 6;
+  const openStall = stallOpen === undefined ? Array.from(stalls.keys())[0] : stallOpen;
+  const word = q.trim();
+  const deliverTo = word && inHand.length > 8 ? inHand.filter((o) => o.customer_name.includes(word) || (o.delivery_address ?? "").includes(word)) : inHand;
+  // Tapped and not saved yet: a second tap would only fail.
+  const waiting = (list: DeliveryOrder[]) => list.some((o) => moved[o.id] !== undefined);
 
-  const total = pending.length + delivered.length;
-  const header = (
-    <StaffPageHeader
-      title="משלוחים"
-      sub={
-        data?.allowed ? `${delivered.length} נמסרו מתוך ${total}` : undefined
-      }
-    />
-  );
-
+  const header = <StaffPageHeader title="משלוחים" />;
   if (loading && !data) return header;
-  if (error && !data)
+  if (!data || !data.allowed)
     return (
       <>
         {header}
-        <Quiet>{error}</Quiet>
-      </>
-    );
-  if (!data) return null;
-  if (!data.allowed)
-    return (
-      <>
-        {header}
-        <Quiet>
-          {data.courier.name
-            ? `השבוע השליח הוא ${data.courier.name}`
-            : "השבוע לא שובצת כשליח"}
-        </Quiet>
+        <Quiet>{!data ? (error ?? T.loadError) : data.courier.name ? `השבוע השליח הוא ${data.courier.name}` : "השבוע לא שובצת כשליח"}</Quiet>
       </>
     );
 
   return (
     <>
       {header}
-      <div className="flex flex-col gap-2.5 pb-16">
-        {total === 0 && <Quiet>אין משלוחים השבוע</Quiet>}
+      <div className="flex flex-col gap-5 pb-20 lg:max-w-2xl">
+        {all.length === 0 && <Quiet>אין משלוחים השבוע</Quiet>}
+        {all.length > 0 && (
+          <div className="px-1">
+            <p className={done.length === all.length ? "pb-1.5 text-success" : "pb-1.5 text-muted-foreground"}>
+              {done.length === all.length ? "הכל נמסר ✓" : `נמסרו ${done.length} מתוך ${all.length}`}
+            </p>
+            <Bar value={done.length / all.length} />
+          </div>
+        )}
 
-        {groups.length > 0 && <Muted className="font-medium">לאסוף</Muted>}
-        {groups.map((g) => {
-          const ids = g.list.map((o) => o.id).filter((id) => ticked.has(id));
-          const key = g.from?.id ?? "none";
-          return (
-            <div
-              key={key}
-              className="overflow-hidden rounded-xl border border-border bg-card"
-            >
-              <StallBand from={g.from} />
-              <div className="px-3.5 pb-3 pt-1">
-                {g.list.map((o) => (
-                  <Line key={o.id}>
-                    <label className="flex min-h-11 flex-1 cursor-pointer items-center gap-2.5">
-                      <input
-                        type="checkbox"
-                        className="h-5 w-5 accent-[#1E2934]"
-                        checked={ticked.has(o.id)}
-                        onChange={(e) =>
-                          setTicked((t) => {
-                            const n = new Set(t);
-                            if (e.target.checked) n.add(o.id);
-                            else n.delete(o.id);
-                            return n;
-                          })
-                        }
+        {toTake.length > 0 && (
+          <Part title="לאסוף" end={toTake.length}>
+            {Array.from(stalls, ([key, g]) => {
+              const shown = !manyToTake || openStall === key;
+              return (
+                <Box key={key} className="py-0">
+                  <OpenRow
+                    title={<b className="font-medium">{g.from?.name ?? "עוד לא נקבע דוכן"}</b>}
+                    sub={g.from?.seller ? `אצל ${g.from.seller.name}` : undefined}
+                    end={manyToTake ? g.list.length : undefined}
+                    open={shown}
+                    onToggle={manyToTake ? () => setStallOpen(shown ? null : key) : undefined}
+                    actions={<Call phone={g.from?.seller?.phone} label={`להתקשר אל ${g.from?.seller?.name}`} />}
+                  >
+                    <div className="-mb-3 border-t border-line">
+                      <Some
+                        list={g.list}
+                        row={(o) => (
+                          <div key={o.id} className="flex min-h-[60px] items-center gap-3 border-b border-line last:border-b-0">
+                            <span className="min-w-0 flex-1 py-2">
+                              <span className="block">{items(o)}</span>
+                              <span className="block text-sm text-muted-foreground">של {o.customer_name}</span>
+                              {notesLine(o) && <span className="line-clamp-2 text-sm">{notesLine(o)}</span>}
+                            </span>
+                            <button
+                              type="button"
+                              aria-label={`לקחתי: ${o.customer_name}`}
+                              disabled={waiting([o])}
+                              onClick={() => void took([o])}
+                              className="h-11 shrink-0 rounded-xl border border-primary bg-white px-4 font-medium disabled:opacity-50"
+                            >
+                              לקחתי
+                            </button>
+                          </div>
+                        )}
                       />
-                      <span>
-                        {o.customer_name} · {items(o)}
-                      </span>
-                    </label>
-                  </Line>
-                ))}
-                <Btn
-                  className="mt-2"
-                  disabled={ids.length === 0 || busy === key}
-                  onClick={() =>
-                    void run(key, async () => {
-                      await api("/api/staff/deliveries/take", {
-                        method: "POST",
-                        json: { ids },
-                      });
-                      setTicked(
-                        (t) =>
-                          new Set(
-                            Array.from(t).filter((id) => !ids.includes(id)),
-                          ),
-                      );
-                    })
-                  }
-                >
-                  לקחתי ({ids.length})
-                </Btn>
-              </div>
-            </div>
-          );
-        })}
+                      {g.list.length > 1 && (
+                        <div className="py-3">
+                          <Btn disabled={waiting(g.list)} onClick={() => void took(g.list)}>
+                            לקחתי את כל ה-{g.list.length}
+                          </Btn>
+                        </div>
+                      )}
+                    </div>
+                  </OpenRow>
+                </Box>
+              );
+            })}
+          </Part>
+        )}
 
         {inHand.length > 0 && (
-          <Muted className="mt-1 font-medium">אצלי, למסירה</Muted>
+          <Part title="למסור" end={inHand.length}>
+            {inHand.length > 8 && (
+              <input
+                type="search"
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                placeholder="חיפוש לפי שם או רחוב"
+                aria-label="חיפוש משלוח"
+                className="h-11 w-full rounded-[10px] border border-input bg-white px-3 text-base outline-none placeholder:text-muted-foreground focus:border-primary"
+              />
+            )}
+            <Box className="py-0">
+              {deliverTo.length === 0 && <Quiet>לא נמצא משלוח</Quiet>}
+              <Some
+                key={word}
+                list={deliverTo}
+                row={(o) => (
+                  <OpenRow
+                    key={o.id}
+                    title={o.customer_name}
+                    sub={<span className="whitespace-normal">{o.delivery_address ?? "אין כתובת, מתקשרים ללקוח"}</span>}
+                    open={opened === o.id}
+                    onToggle={() => setOpen(opened === o.id ? null : o.id)}
+                    actions={
+                      <span className="flex gap-2 ps-1">
+                        {o.delivery_address && (
+                          <a href={wazeLink(o.delivery_address)} target="_blank" rel="noreferrer" aria-label={`ניווט אל ${o.customer_name}`} className={ICON}>
+                            <Navigation className="h-[18px] w-[18px]" aria-hidden="true" />
+                          </a>
+                        )}
+                        <Call phone={o.customer_phone} label={`להתקשר אל ${o.customer_name}`} />
+                      </span>
+                    }
+                  >
+                    <p>{items(o)}</p>
+                    <OrderNotes notes={o.notes} greeting_note={o.greeting_note} />
+                    <Btn className="mt-3" disabled={waiting([o])} onClick={() => void deliver(o)}>
+                      מסרתי
+                    </Btn>
+                    {ready && (
+                      <button type="button" disabled={waiting([o])} onClick={() => void take([o], true)} className="-mb-2 mt-1 min-h-11 w-full text-center text-sm text-muted-foreground">
+                        ההזמנה עוד לא אצלי
+                      </button>
+                    )}
+                  </OpenRow>
+                )}
+              />
+            </Box>
+          </Part>
         )}
-        {inHand.map((o) => (
-          <div
-            key={o.id}
-            className="overflow-hidden rounded-xl border border-border bg-card"
-          >
-            <StallBand from={o.take_from ?? null} prefix="מ" />
-            <div className="px-3.5 py-3">
-              <b className="font-medium">{o.customer_name}</b>
-              <Muted>
-                {items(o)}
-                {o.greeting_note ? " · יש כרטיס ברכה" : ""}
-              </Muted>
-              {o.notes && <Muted>הערה: {o.notes}</Muted>}
-              <div className="my-2.5 flex gap-2">
-                {o.delivery_address && (
-                  <a
-                    href={wazeLink(o.delivery_address)}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="flex min-h-11 min-w-0 flex-1 items-center justify-center truncate rounded-[10px] border border-[#1E2934] px-2 text-sm"
-                  >
-                    ניווט: {o.delivery_address}
-                  </a>
-                )}
-                {o.customer_phone && (
-                  <a
-                    href={telLink(o.customer_phone)}
-                    className="flex min-h-11 flex-1 items-center justify-center rounded-[10px] border border-[#1E2934] px-2 text-sm"
-                  >
-                    חייג ללקוח
-                  </a>
-                )}
-              </div>
-              <Btn
-                disabled={busy === o.id}
-                onClick={() =>
-                  void run(o.id, async () => {
-                    await api(`/api/staff/deliveries/${o.id}`, {
-                      method: "POST",
-                    });
-                    setJustDelivered(o);
-                  })
-                }
-              >
-                מסרתי
-              </Btn>
-              {ready && (
-                <button
-                  type="button"
-                  className="mt-1 min-h-11 w-full text-center text-sm text-muted-foreground underline underline-offset-2"
-                  disabled={busy === o.id}
-                  onClick={() =>
-                    void run(o.id, () =>
-                      api("/api/staff/deliveries/take", {
-                        method: "POST",
-                        json: { ids: [o.id], undo: true },
-                      }),
-                    )
-                  }
-                >
-                  עוד לא לקחתי
-                </button>
-              )}
-            </div>
-          </div>
-        ))}
 
-        {delivered.length > 0 && (
-          <Muted className="mt-1 font-medium">נמסרו</Muted>
-        )}
-        {delivered.map((o) => (
-          <Box
-            key={o.id}
-            className="flex items-center justify-between border-[#B9D3BF] bg-[#E1EDE3] text-[#2D5A3A]"
-          >
-            <b className="font-medium">{o.customer_name}</b>
-            <span>
-              {o.delivered_at ? `${formatTime(o.delivered_at)} ✓` : "✓"}
-            </span>
+        {done.length > 0 && (
+          <Box className="py-0">
+            <OpenRow title={<span className="text-success">נמסרו ✓</span>} end={done.length} open={showDone} onToggle={() => setShowDone((v) => !v)}>
+              {done.map((o) => (
+                <div key={o.id} className="flex min-h-9 items-center justify-between gap-2 text-sm text-muted-foreground">
+                  <span className="min-w-0 truncate">{o.customer_name}</span>
+                  {o.delivered_at && <span className="tabular-nums">{formatTime(o.delivered_at)}</span>}
+                </div>
+              ))}
+            </OpenRow>
           </Box>
-        ))}
+        )}
       </div>
-
-      {justDelivered && (
-        <div
-          role="status"
-          className="fixed inset-x-3 bottom-4 z-40 mx-auto flex max-w-md items-center justify-between gap-3 rounded-[10px] bg-[#1E2934] px-3.5 py-2.5 text-white shadow-lg"
-        >
-          <span className="truncate">נמסר: {justDelivered.customer_name}</span>
-          <button
-            type="button"
-            className="min-h-11 shrink-0 font-medium underline underline-offset-2"
-            onClick={() => {
-              const o = justDelivered;
-              setJustDelivered(null);
-              void run(o.id, () =>
-                api(`/api/staff/deliveries/${o.id}`, { method: "DELETE" }),
-              );
-            }}
-          >
-            ביטול
-          </button>
-        </div>
-      )}
+      <UndoBar state={undo} />
     </>
   );
 }

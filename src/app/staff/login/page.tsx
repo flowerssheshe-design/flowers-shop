@@ -1,7 +1,6 @@
 "use client";
 
-import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRef, useState } from "react";
 import { Loader2, Lock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -10,7 +9,8 @@ import { homeHref, type StaffIdentity } from "@/lib/staff/access";
 import { T } from "@/lib/staff/labels";
 
 export default function StaffLoginPage() {
-  const router = useRouter();
+  const phoneRef = useRef<HTMLInputElement>(null);
+  const pinRef = useRef<HTMLInputElement>(null);
   const [phone, setPhone] = useState("");
   const [pin, setPin] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -19,7 +19,10 @@ export default function StaffLoginPage() {
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (submitting) return;
-    if (!phone.trim() || !pin.trim()) {
+    // What is really in the fields: a phone that fills them in by itself may do it before the page is ready.
+    const typedPhone = (phoneRef.current?.value ?? phone).trim();
+    const typedPin = (pinRef.current?.value ?? pin).trim();
+    if (!typedPhone || !typedPin) {
       setError("הזינו טלפון וקוד");
       return;
     }
@@ -29,19 +32,20 @@ export default function StaffLoginPage() {
       const res = await fetch("/api/staff/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ phone: phone.trim(), pin: pin.trim() }),
+        body: JSON.stringify({ phone: typedPhone, pin: typedPin }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(data.error ?? "הכניסה נכשלה");
+        setSubmitting(false);
         return;
       }
       const employee = data.employee as StaffIdentity;
-      router.replace(homeHref(employee));
-      router.refresh();
+      // A full load: nothing kept from before the login can send them back here. The button
+      // stays on "נכנס…" until the next page is up, so nobody has to press again.
+      window.location.replace(homeHref(employee));
     } catch {
       setError(T.networkError);
-    } finally {
       setSubmitting(false);
     }
   }
@@ -54,7 +58,7 @@ export default function StaffLoginPage() {
       >
         <div className="flex flex-col items-center gap-2 text-center">
           <div className="flex h-12 w-12 items-center justify-center rounded-full bg-primary/10 text-primary">
-            <Lock className="h-6 w-6" />
+            <Lock className="h-6 w-6" aria-hidden="true" />
           </div>
           <h1 className="text-xl font-bold">כניסת צוות</h1>
           <p className="text-sm text-muted-foreground">טלפון וקוד אישי</p>
@@ -64,6 +68,7 @@ export default function StaffLoginPage() {
           <Label htmlFor="phone">טלפון</Label>
           <Input
             id="phone"
+            ref={phoneRef}
             type="tel"
             inputMode="tel"
             autoComplete="username"
@@ -79,6 +84,7 @@ export default function StaffLoginPage() {
           <Label htmlFor="pin">קוד אישי</Label>
           <Input
             id="pin"
+            ref={pinRef}
             type="password"
             inputMode="numeric"
             autoComplete="current-password"
@@ -91,7 +97,7 @@ export default function StaffLoginPage() {
         </div>
 
         {error && (
-          <p className="rounded-md border border-destructive/40 bg-destructive/10 p-2 text-sm text-destructive">
+          <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 p-2 text-sm text-destructive">
             {error}
           </p>
         )}

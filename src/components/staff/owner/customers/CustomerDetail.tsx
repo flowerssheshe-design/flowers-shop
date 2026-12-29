@@ -135,7 +135,7 @@ export function CustomerDetail({ id }: { id: string }) {
         <div className="grid gap-4 lg:grid-cols-2">
           <div className="space-y-4">
             <Card title="ההנחה שהלקוח מקבל">
-              <div className="text-3xl font-bold tabular-nums text-emerald-700">{data.discount.discountPercent}%</div>
+              <div className="text-3xl font-bold tabular-nums text-success">{data.discount.discountPercent}%</div>
               <p className="text-sm text-muted-foreground">{discountReason(data.discount)}</p>
               <div className="mt-2">
                 <Line label="הזמנות שהושלמו" value={String(data.discount.completedCount)} />
@@ -191,8 +191,15 @@ export function CustomerDetail({ id }: { id: string }) {
                   />
                 </div>
                 <div className="flex items-center justify-between gap-3 rounded-lg border p-3">
-                  <Label htmlFor="c-optin">מאשר לקבל הודעות</Label>
-                  <Switch id="c-optin" checked={form.notification_opt_in} onCheckedChange={(v) => setForm({ ...form, notification_opt_in: v })} />
+                  <Label htmlFor="c-optin">
+                    מאשר לקבל פרסומות
+                    <span className="block text-xs font-normal text-muted-foreground">
+                      {data.customer.notification_opt_in
+                        ? "הלקוח ביקש להפסיק? מכבים כאן. להפעיל מחדש רק הלקוח יכול."
+                        : "רק הלקוח יכול להפעיל, בפרטי החשבון שלו באתר."}
+                    </span>
+                  </Label>
+                  <Switch id="c-optin" checked={form.notification_opt_in} disabled={!data.customer.notification_opt_in} onCheckedChange={(v) => setForm({ ...form, notification_opt_in: v })} />
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="c-notes">הערה פנימית</Label>

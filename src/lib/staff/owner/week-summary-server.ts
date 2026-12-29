@@ -7,7 +7,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { getServerSettings } from "@/lib/settings-server";
 import { exclusionKey } from "@/lib/staff/owner/payments";
 import { buildMoneyReport, moneyWeekList } from "@/lib/staff/owner/money";
-import { inWindow, weekWindow, type OrderRow } from "@/lib/staff/owner/week-math";
+import { inWindow, isCounted, orderChannel, weekWindow, type OrderRow } from "@/lib/staff/owner/week-math";
 import { addDays, businessWeekOf, currentBusinessWeek, israelDate, type BusinessWeek } from "@/lib/staff/week";
 import { fridayOfWeek, ordersHaveFriday } from "@/lib/staff/order-week";
 import { isMissingTableError } from "@/lib/staff/owner/data";
@@ -50,6 +50,10 @@ export type SummaryResponse = {
   approvedBy: string | null;
   /** The newest week the summary can show (no going past it). */
   latestWeek: string;
+  /** What the profit is made of. */
+  money: { sales: number; flowers: number; pay: number; expenses: number; net: number };
+  /** Website orders of the week, and how many reached the customer. */
+  web: { total: number; done: number };
 };
 
 export async function loadWeekSummary(admin: Admin, param: string | null, now: Date = new Date()): Promise<SummaryResponse> {
@@ -121,7 +125,7 @@ export async function loadWeekSummary(admin: Admin, param: string | null, now: D
       .gte("created_at", win.from.toISOString())
       .lt("created_at", win.to.toISOString())
       .limit(5000),
-    admin.from("stall_closings").select("stall_id, lines, gap_note").eq("work_date", friday),
+    admin.from("stall_closings").select("stall_id, lines, gap_note, cash_expected, cash_counted").eq("work_date", friday),
     admin.from("business_weeks").select("*").eq("week_start", week.weekStart).maybeSingle(),
     loadAhead(admin, friday),
   ]);
@@ -130,6 +134,7 @@ export async function loadWeekSummary(admin: Admin, param: string | null, now: D
   const bw = (approval.data ?? {}) as { summary_approved_at?: string | null; summary_approved_by?: string | null };
 
   const names = new Map(employees.map((e) => [String(e.id), String(e.full_name)]));
+  const web = weekOrders.filter((o) => isCounted(o) && orderChannel(o) !== "stall");
   const summary = buildWeekSummary({
     weekStart: week.weekStart,
     friday,
@@ -145,6 +150,7 @@ export async function loadWeekSummary(admin: Admin, param: string | null, now: D
       stall_id: String(c.stall_id),
       lines: Array.isArray(c.lines) ? (c.lines as SummaryClosing["lines"]) : [],
       gap_note: (c.gap_note as string | null) ?? null,
+      cashGap: c.cash_counted === null || c.cash_expected === null ? null : Number(c.cash_counted) - Number(c.cash_expected),
     })),
     supplierLines: supplierLines.filter((l) => l.week_start === week.weekStart),
     ahead,
@@ -156,6 +162,8 @@ export async function loadWeekSummary(admin: Admin, param: string | null, now: D
     approvedAt: bw.summary_approved_at ?? null,
     approvedBy: bw.summary_approved_by ? names.get(String(bw.summary_approved_by)) ?? null : null,
     latestWeek: latest.weekStart,
+    money: { sales: finance.revenue.total, flowers: finance.supplierCost, pay: finance.payroll, expenses: finance.expenses.total, net: finance.netProfit },
+    web: { total: web.length, done: web.filter((o) => o.status === "completed").length },
   };
 }
 

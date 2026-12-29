@@ -11,9 +11,12 @@ export type OrderState = {
     phone: string;
     address: string;
     notes: string;
+    greetingNote?: string;
     deliveryType: DeliveryType;
     paymentMethod: PaymentMethod | "";
   };
+  /** The order form was open: open it again after the login. */
+  resume?: boolean;
   savedAt: number;
 };
 

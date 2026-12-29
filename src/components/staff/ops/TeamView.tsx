@@ -1,37 +1,52 @@
 "use client";
 
+import { phoneMatches } from "@/lib/customer-phone";
 import * as React from "react";
 import Link from "next/link";
-import { KeyRound, Lock, Pencil, Phone, Plus, Trash2, Unlock } from "lucide-react";
+import { ChevronDown, KeyRound, MessageCircle, Pencil, Phone, Plus, Search, Trash2, Unlock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useToast } from "@/components/ui/toaster";
+import { JoinRequests } from "@/components/staff/team/JoinRequests";
 import { StaffPageHeader, type ShellEmployee } from "@/components/staff/StaffShell";
 import { RESPONSIBILITIES, ROLE_LABELS, WORK_TYPE_LABELS, canManageTeam, type StaffRole, type WorkType } from "@/lib/staff/access";
 import { T } from "@/lib/staff/labels";
-import { formatILS } from "@/lib/utils";
+import { cn, formatILS } from "@/lib/utils";
 import { OPS } from "@/lib/staff/ops/labels";
 import { opsFetch } from "@/lib/staff/ops/client";
 import { OPS_WORK_TYPES, WORK_TYPES, isLocked, isOpsManageable } from "@/lib/staff/ops/team";
 import type { TeamMember, TeamMemberOwnerView } from "@/lib/staff/ops/types";
-import { ConfirmDialog, EmptyBlock, ErrorBlock, Field, FormError, FormSheet, LoadingBlock, useOpsData } from "./common";
+import { telLink, whatsappLink } from "@/lib/staff/work/links";
+import { formatPhone } from "@/lib/shop";
+import { Box, Chip, Muted, Pill, Quiet } from "@/components/staff/ui/kit";
+import { IconButton } from "@/components/staff/ui/IconButton";
+import { OpenRow } from "@/components/staff/ui/OpenRow";
+import { ConfirmDialog, ErrorBlock, Field, FormError, FormSheet, useOpsData } from "./common";
 
 type Responsibility = Exclude<StaffRole, "worker">;
 
 const RESPONSIBILITY_HINTS: Record<Responsibility, string> = {
-  owner: "רואה ומשנה הכל: כסף, שכר, מוצרים והגדרות.",
-  ops_manager: "שיבוץ, רשימה לספק, חלוקה לדוכנים, שטח בשישי, ובברירת מחדל אחראי הדוכנים.",
-  customer_manager: "הזמנות האתר, אישור ביט/פייבוקס, וואטסאפ עם לקוחות ושיווק. אפשר לסמן לכל עובד (גם לכמה) ולהוריד בכל רגע; תשלום על זה לא חובה.",
-  marketing: "הזמנות האתר, אישור ביט/פייבוקס, וואטסאפ עם לקוחות ושיווק.",
+  owner: "רואה ומשנה הכל: כסף, שכר, מוצרים והגדרות",
+  ops_manager: "שיבוץ, רשימה לספק, חלוקה לדוכנים ושטח בשישי",
+  customer_manager: "הלקוחות שולחים לוואטסאפ שלו את ההזמנה, והוא מאשר. אחד בלבד",
+  marketing: "הלקוחות שולחים לוואטסאפ שלו את ההזמנה, והוא מאשר. אחד בלבד",
 };
 
-/** "מנהל ראשי · אחראי לקוחות ואתר", or "עובד" when there is no responsibility. */
-function rolesText(m: { role: StaffRole; roles?: Responsibility[] }): string {
+/** From this many people on there is a search field. */
+const SEARCH_FROM = 9;
+
+/** "מנהל תפעול · מוכר בדוכן", or "עובד" when there is neither. */
+function jobsText(m: { role: StaffRole; roles?: Responsibility[]; work_types: WorkType[] }): string {
   const list = m.roles?.length ? m.roles : m.role === "worker" ? [] : [m.role as Responsibility];
-  return list.length ? list.map((r) => ROLE_LABELS[r]).join(" · ") : ROLE_LABELS.worker;
+  const words = [...list.map((r) => ROLE_LABELS[r]), ...m.work_types.map((w) => WORK_TYPE_LABELS[w])];
+  return Array.from(new Set(words)).join(" · ") || ROLE_LABELS.worker;
+}
+
+/** By name, phone or job ("מוכר"). */
+function matches(m: Member, query: string): boolean {
+  return `${m.full_name} ${jobsText(m)}`.toLowerCase().includes(query.toLowerCase()) || phoneMatches(m.phone, query);
 }
 
 type Member = TeamMember & Partial<Omit<TeamMemberOwnerView, keyof TeamMember>>;
@@ -58,8 +73,18 @@ export function TeamView({ me }: { me: ShellEmployee }) {
   const canAdd = canManage || isOps;
   const canEdit = (m: Member) => canManage || (isOps && isOpsManageable(m));
 
-  const list = (data?.employees ?? []).filter((m) => showInactive || m.is_active);
-  const inactiveCount = (data?.employees ?? []).filter((m) => !m.is_active).length;
+  const [query, setQuery] = React.useState("");
+  /** The row that is open, one at a time. */
+  const [openId, setOpenId] = React.useState<string | null>(null);
+
+  const all = data?.employees ?? [];
+  const q = query.trim();
+  const found = q ? all.filter((m) => matches(m, q)) : all;
+  const active = found.filter((m) => m.is_active);
+  const inactive = canAdd ? found.filter((m) => !m.is_active) : [];
+  // A search looks at everyone, also in the folded group.
+  const inactiveOpen = showInactive || q !== "";
+  const activeCount = all.filter((m) => m.is_active).length;
 
   function upsertLocal(m: Member) {
     setData((d) => {
@@ -81,169 +106,91 @@ export function TeamView({ me }: { me: ShellEmployee }) {
     }
   }
 
+  const row = (m: Member) => (
+    <PersonRow
+      key={m.id}
+      m={m}
+      isMe={m.id === me.id}
+      open={openId === m.id}
+      onToggle={() => setOpenId(openId === m.id ? null : m.id)}
+      pay={canManage && canEdit(m) ? payText(m) : null}
+      onEdit={canEdit(m) ? () => setEditing(m) : undefined}
+      onUnlock={canEdit(m) && isLocked({ locked_until: m.locked_until ?? null }) ? () => void unlock(m) : undefined}
+    />
+  );
+
   return (
     <div>
-      <StaffPageHeader
-        title={T.employees}
-        description={
-          canManage
-            ? "הוספה ועריכה של עובדים, תפקידים וקוד כניסה. את השכר קובעים בדף שכר."
-            : isOps
-              ? "מוסיפים ועורכים מוכרי דוכן ושליחים. את השכר שלהם מחלקים מהתקציב השבועי בדף השיבוץ."
-              : "רשימת העובדים הפעילים."
-        }
-        actions={
-          canAdd && (
-            <Button className="h-11 md:h-10" onClick={() => setEditing("new")}>
-              <Plus className="h-4 w-4" aria-hidden="true" />
-              {OPS.addEmployee}
-            </Button>
-          )
-        }
-      />
+      <StaffPageHeader title={T.employees} />
 
-      {canAdd && inactiveCount > 0 && (
-        <label className="mb-4 flex w-fit items-center gap-2 text-sm">
-          <Switch checked={showInactive} onCheckedChange={setShowInactive} />
-          {OPS.showInactive} ({inactiveCount})
-        </label>
-      )}
+      <div className="flex flex-col gap-2 lg:max-w-3xl">
+        {canManage && <JoinRequests onApproved={() => void reload()} />}
 
-      {loading && !data ? (
-        <LoadingBlock />
-      ) : error && !data ? (
-        <ErrorBlock message={error} onRetry={reload} />
-      ) : list.length === 0 ? (
-        <EmptyBlock message={OPS.noEmployees} />
-      ) : (
-        <>
-          {/* Mobile cards */}
-          <ul className="space-y-3 md:hidden">
-            {list.map((m) => (
-              <li key={m.id} className="rounded-lg border bg-background p-4">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="flex items-center gap-2 font-medium">
-                      <span className="truncate">{m.full_name}</span>
-                      {m.id === me.id && <span className="text-xs text-muted-foreground">(את/ה)</span>}
-                    </p>
-                    <p className="text-sm text-muted-foreground">{rolesText(m)}</p>
-                  </div>
-                  <StatusBadges m={m} />
-                </div>
-                <a href={`tel:${m.phone}`} dir="ltr" className="mt-2 inline-flex items-center gap-1 text-sm text-primary">
-                  <Phone className="h-3.5 w-3.5" aria-hidden="true" />
-                  {m.phone}
-                </a>
-                {m.work_types.length > 0 && (
-                  <div className="mt-2 flex flex-wrap gap-1">
-                    {m.work_types.map((w) => (
-                      <Badge key={w} variant="secondary">
-                        {WORK_TYPE_LABELS[w]}
-                      </Badge>
-                    ))}
-                  </div>
-                )}
-                {canEdit(m) && (
-                  <>
-                    {canManage && (
-                      <p className="mt-2 text-sm">
-                        <span className="text-muted-foreground">{T.payroll}: </span>
-                        {payText(m)}
-                      </p>
-                    )}
-                    <div className="mt-3 flex gap-2">
-                      <Button variant="outline" className="h-11 flex-1" onClick={() => setEditing(m)}>
-                        <Pencil className="h-4 w-4" aria-hidden="true" />
-                        {T.edit}
-                      </Button>
-                      {isLocked({ locked_until: m.locked_until ?? null }) && (
-                        <Button variant="outline" className="h-11 flex-1" onClick={() => unlock(m)}>
-                          <Unlock className="h-4 w-4" aria-hidden="true" />
-                          {OPS.unlock}
-                        </Button>
-                      )}
-                    </div>
-                  </>
-                )}
-              </li>
-            ))}
-          </ul>
-
-          {/* Desktop table */}
-          <div className="hidden overflow-x-auto rounded-lg border bg-background md:block">
-            <table className="w-full text-sm">
-              <thead className="bg-muted/50 text-right text-xs text-muted-foreground">
-                <tr>
-                  <th className="p-3 font-medium">{OPS.fullName}</th>
-                  <th className="p-3 font-medium">{OPS.phone}</th>
-                  <th className="p-3 font-medium">{OPS.role}</th>
-                  <th className="p-3 font-medium">{OPS.workTypes}</th>
-                  {canManage && <th className="p-3 font-medium">{T.payroll}</th>}
-                  <th className="p-3 font-medium">מצב</th>
-                  {canAdd && <th className="p-3" />}
-                </tr>
-              </thead>
-              <tbody>
-                {list.map((m) => (
-                  <tr key={m.id} className="border-t">
-                    <td className="p-3 font-medium">
-                      {m.full_name}
-                      {m.id === me.id && <span className="ms-1 text-xs text-muted-foreground">(את/ה)</span>}
-                    </td>
-                    <td className="p-3" dir="ltr" style={{ textAlign: "right" }}>
-                      {m.phone}
-                    </td>
-                    <td className="p-3">{rolesText(m)}</td>
-                    <td className="p-3">
-                      <div className="flex flex-wrap gap-1">
-                        {m.work_types.length === 0
-                          ? "—"
-                          : m.work_types.map((w) => (
-                              <Badge key={w} variant="secondary">
-                                {WORK_TYPE_LABELS[w]}
-                              </Badge>
-                            ))}
-                      </div>
-                    </td>
-                    {canManage && <td className="p-3">{payText(m)}</td>}
-                    <td className="p-3">
-                      <StatusBadges m={m} />
-                    </td>
-                    {canAdd && !canEdit(m) && <td className="p-3" />}
-                    {canEdit(m) && (
-                      <td className="p-3">
-                        <div className="flex justify-end gap-1">
-                          {isLocked({ locked_until: m.locked_until ?? null }) && (
-                            <Button variant="ghost" size="sm" onClick={() => unlock(m)}>
-                              <Unlock className="h-4 w-4" aria-hidden="true" />
-                              {OPS.unlock}
-                            </Button>
-                          )}
-                          <Button variant="ghost" size="sm" onClick={() => setEditing(m)}>
-                            <Pencil className="h-4 w-4" aria-hidden="true" />
-                            {T.edit}
-                          </Button>
-                        </div>
-                      </td>
-                    )}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+        <div className="flex min-h-11 items-center gap-2">
+          <div className="min-w-0 flex-1">
+            {data && all.length >= SEARCH_FROM ? (
+              <label className="relative block">
+                <Search className="pointer-events-none absolute right-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+                <Input
+                  type="search"
+                  className="rounded-full pr-10 text-base"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="שם, טלפון או תפקיד"
+                  aria-label="חיפוש עובד לפי שם, טלפון או תפקיד"
+                />
+              </label>
+            ) : (
+              data && activeCount > 0 && <Muted className="px-1">{activeCount === 1 ? "עובד אחד" : `${activeCount} עובדים`}</Muted>
+            )}
           </div>
-        </>
-      )}
+          {canAdd && (
+            <IconButton label={OPS.addEmployee} className="bg-primary text-white [&>span]:left-0 [&>span]:translate-x-0" onClick={() => setEditing("new")}>
+              <Plus className="size-5" aria-hidden="true" />
+            </IconButton>
+          )}
+        </div>
+
+        {loading && !data ? (
+          <Quiet>{T.loading}</Quiet>
+        ) : error && !data ? (
+          <ErrorBlock message={error} onRetry={reload} />
+        ) : active.length + inactive.length === 0 ? (
+          <Quiet>{q ? "לא נמצא עובד כזה" : OPS.noEmployees}</Quiet>
+        ) : (
+          <Box className="py-1">
+            {active.length > 0 && <div className="lg:grid lg:grid-cols-2 lg:items-start lg:gap-x-10">{active.map(row)}</div>}
+            {inactive.length > 0 && (
+              <div className={cn(active.length > 0 && "border-t border-line")}>
+                <button
+                  type="button"
+                  aria-expanded={inactiveOpen}
+                  disabled={q !== ""}
+                  onClick={() => setShowInactive((v) => !v)}
+                  className="flex min-h-12 w-full items-center justify-between gap-2 text-start text-sm text-muted-foreground"
+                >
+                  <span>לא פעילים · {inactive.length}</span>
+                  <ChevronDown aria-hidden="true" className={cn("size-4 shrink-0 transition-transform", inactiveOpen && "rotate-180")} />
+                </button>
+                {inactiveOpen && <div className="border-t border-line lg:grid lg:grid-cols-2 lg:items-start lg:gap-x-10">{inactive.map(row)}</div>}
+              </div>
+            )}
+          </Box>
+        )}
+      </div>
 
       {canAdd && editing && (
         <EmployeeForm
           limited={!canManage}
+          ordersNow={all.find((m) => m.is_active && (m.roles as string[] | undefined)?.includes("customer_manager")) ?? null}
           key={editing === "new" ? "new" : editing.id}
           member={editing === "new" ? null : editing}
           isMe={editing !== "new" && editing.id === me.id}
           onClose={() => setEditing(null)}
           onSaved={(m) => {
             upsertLocal(m);
+            // The orders manager is one: the one before may have changed too.
+            if (canManage) void reload();
             setEditing(null);
             toast({ title: T.saved, variant: "success" });
           }}
@@ -258,23 +205,84 @@ export function TeamView({ me }: { me: ShellEmployee }) {
   );
 }
 
-function StatusBadges({ m }: { m: Member }) {
+const ICON = "inline-flex size-11 shrink-0 items-center justify-center rounded-full transition hover:bg-accent active:opacity-70";
+
+/** One worker, one line: name, jobs, a call icon. Open: phone, WhatsApp, pay and the pencil. */
+function PersonRow({
+  m,
+  isMe,
+  open,
+  onToggle,
+  pay,
+  onEdit,
+  onUnlock,
+}: {
+  m: Member;
+  isMe: boolean;
+  open: boolean;
+  onToggle: () => void;
+  /** null: not for this viewer. */
+  pay: string | null;
+  onEdit?: () => void;
+  /** Only while the account is locked. */
+  onUnlock?: () => void;
+}) {
+  const wa = m.phone ? whatsappLink(m.phone) : null;
+  const locked = isLocked({ locked_until: m.locked_until ?? null });
   return (
-    <div className="flex flex-wrap justify-end gap-1">
-      {m.is_active ? (
-        <Badge variant="outline" className="border-primary/40 text-primary">
-          {OPS.active}
-        </Badge>
-      ) : (
-        <Badge variant="outline">{OPS.inactive}</Badge>
-      )}
-      {isLocked({ locked_until: m.locked_until ?? null }) && (
-        <Badge variant="destructive">
-          <Lock className="h-3 w-3" aria-hidden="true" />
-          {OPS.locked}
-        </Badge>
-      )}
-    </div>
+    <OpenRow
+      title={
+        <>
+          <span className={cn(!m.is_active && "text-muted-foreground")}>{m.full_name}</span>
+          {isMe && <span className="text-sm text-muted-foreground"> (את/ה)</span>}
+        </>
+      }
+      sub={<span className={cn(open && "whitespace-normal")}>{jobsText(m)}</span>}
+      end={locked && <Pill tone="warn">{OPS.locked}</Pill>}
+      open={open}
+      onToggle={onToggle}
+      actions={
+        m.phone && (
+          // The icon itself lines up with the edge of the text above and below.
+          <a href={telLink(m.phone)} aria-label={`להתקשר ל${m.full_name}`} className={cn(ICON, "-me-3.5 -ms-1")}>
+            <Phone className="size-4" aria-hidden="true" />
+          </a>
+        )
+      }
+    >
+      <div className="flex min-h-11 items-center gap-1">
+        <div className="min-w-0 flex-1 text-sm">
+          {m.phone ? (
+            <bdi dir="ltr" className="tabular-nums">
+              {formatPhone(m.phone)}
+            </bdi>
+          ) : (
+            <span className="text-muted-foreground">אין טלפון</span>
+          )}
+          {!m.is_active && <span className="text-muted-foreground"> · {OPS.inactive}</span>}
+          {pay && (
+            <span className="block break-words text-muted-foreground">
+              {T.payroll}: {pay}
+            </span>
+          )}
+        </div>
+        {onUnlock && (
+          <IconButton label={OPS.unlock} className="hover:bg-accent" onClick={onUnlock}>
+            <Unlock className="size-4" aria-hidden="true" />
+          </IconButton>
+        )}
+        {wa && (
+          <a href={wa} target="_blank" rel="noopener noreferrer" aria-label={`וואטסאפ ל${m.full_name}`} className={ICON}>
+            <MessageCircle className="size-4" aria-hidden="true" />
+          </a>
+        )}
+        {onEdit && (
+          <IconButton label={T.edit} className="-me-3.5 hover:bg-accent" onClick={onEdit}>
+            <Pencil className="size-4" aria-hidden="true" />
+          </IconButton>
+        )}
+      </div>
+    </OpenRow>
   );
 }
 
@@ -282,6 +290,7 @@ function EmployeeForm({
   member,
   isMe,
   limited = false,
+  ordersNow = null,
   onClose,
   onSaved,
   onDeleted,
@@ -290,6 +299,8 @@ function EmployeeForm({
   isMe: boolean;
   /** Shift manager: stall sellers and couriers only, no role or pay. */
   limited?: boolean;
+  /** Who the orders manager is now: it is one person. */
+  ordersNow?: Member | null;
   onClose: () => void;
   onSaved: (m: Member) => void;
   onDeleted: (id: string) => void;
@@ -381,35 +392,35 @@ function EmployeeForm({
       onOpenChange={(o) => !o && !busy && onClose()}
       title={isNew ? OPS.addEmployee : OPS.editEmployee}
       footer={
-        <>
+        // One line on a phone too: save first, delete as a quiet icon at the end.
+        <div className="flex w-full items-center gap-2 sm:justify-start">
+          <Button className="h-11 min-w-0 flex-1 sm:flex-none sm:px-8" type="submit" form="employee-form" disabled={busy}>
+            {busy ? T.saving : T.save}
+          </Button>
+          <Button variant="outline" className="h-11" onClick={onClose} disabled={busy}>
+            {T.cancel}
+          </Button>
           {!isNew && !isMe && (
-            <Button
-              variant="ghost"
-              className="me-auto h-11 text-destructive hover:bg-destructive/10 hover:text-destructive sm:h-10"
+            <IconButton
+              label="מחיקת עובד"
+              className="ms-auto text-destructive hover:bg-destructive/10 disabled:opacity-50 [&>span]:left-0 [&>span]:translate-x-0"
               onClick={() => setConfirmDelete(true)}
               disabled={busy || deleting}
             >
-              <Trash2 className="h-4 w-4" aria-hidden="true" />
-              מחיקת עובד
-            </Button>
+              <Trash2 className="size-4" aria-hidden="true" />
+            </IconButton>
           )}
-          <Button variant="outline" className="h-11 sm:h-10" onClick={onClose} disabled={busy}>
-            {T.cancel}
-          </Button>
-          <Button className="h-11 sm:h-10" type="submit" form="employee-form" disabled={busy}>
-            {busy ? T.saving : T.save}
-          </Button>
-        </>
+        </div>
       }
     >
       <form id="employee-form" onSubmit={submit} className="space-y-4">
         <Field label={OPS.fullName} htmlFor="emp-name">
-          <Input id="emp-name" className="h-11 md:h-10" value={fullName} onChange={(e) => setFullName(e.target.value)} autoComplete="off" />
+          <Input id="emp-name" className="text-base" value={fullName} onChange={(e) => setFullName(e.target.value)} autoComplete="off" />
         </Field>
-        <Field label={OPS.phone} htmlFor="emp-phone" hint="העובד נכנס עם המספר הזה.">
+        <Field label={OPS.phone} htmlFor="emp-phone" hint="איתו נכנסים למערכת.">
           <Input
             id="emp-phone"
-            className="h-11 md:h-10"
+            className="text-base"
             dir="ltr"
             inputMode="tel"
             value={phone}
@@ -419,52 +430,48 @@ function EmployeeForm({
           />
         </Field>
         {!limited && (
-          <fieldset className="space-y-2">
-            <legend className="text-sm font-medium">אחריות</legend>
-            <p className="text-xs text-muted-foreground">
-              אפשר לסמן כמה, או אף אחת לעובד רגיל. האחריות קובעת מה רואים במערכת.
-            </p>
-            <div className="grid gap-2">
+          <fieldset>
+            <legend className="mb-1.5 text-sm font-medium">
+              אחריות <span className="font-normal text-muted-foreground">· אפשר גם בלי</span>
+            </legend>
+            <Box className="py-0">
               {RESPONSIBILITIES.map((r) => {
                 const lockSelf = isMe && r === "owner" && roles.includes("owner");
                 return (
-                  <label key={r} className="flex min-h-11 items-start gap-2 rounded-md border px-3 py-2 text-sm">
-                    <Checkbox
-                      className="mt-0.5"
-                      checked={roles.includes(r)}
-                      disabled={lockSelf}
-                      onCheckedChange={(v) => toggleRole(r, v === true)}
-                    />
-                    <span>
-                      <span className="font-medium">{ROLE_LABELS[r]}</span>
-                      <span className="block text-xs text-muted-foreground">{RESPONSIBILITY_HINTS[r]}</span>
-                      {lockSelf && <span className="block text-xs text-muted-foreground">אי אפשר להוריד מעצמך.</span>}
+                  <label key={r} className="flex min-h-[52px] cursor-pointer items-center justify-between gap-3 border-b border-line py-1.5 last:border-b-0">
+                    <span className="min-w-0">
+                      <span className="block">{ROLE_LABELS[r]}</span>
+                      <span className="block text-[13px] leading-snug text-muted-foreground">
+                        {lockSelf
+                          ? "אי אפשר להוריד מעצמך"
+                          : r === "customer_manager" && ordersNow && ordersNow.id !== member?.id
+                            ? roles.includes(r)
+                              ? `התפקיד יעבור לכאן מ${ordersNow.full_name}`
+                              : `עכשיו: ${ordersNow.full_name}. אחד בלבד`
+                            : RESPONSIBILITY_HINTS[r]}
+                      </span>
                     </span>
+                    <Checkbox checked={roles.includes(r)} disabled={lockSelf} onCheckedChange={(v) => toggleRole(r, v === true)} />
                   </label>
                 );
               })}
-            </div>
+            </Box>
           </fieldset>
         )}
 
-        <fieldset className="space-y-2">
+        <fieldset>
           <legend className="text-sm font-medium">{OPS.workTypes}</legend>
-          <p className="text-xs text-muted-foreground">
-            {limited
-              ? "מוכר בדוכן, שליח, איסוף מהספק, מקפל, או כמה מהם."
-              : "נפרד מהאחריות: גם מנהל יכול לעבוד בדוכן. מנהלים יכולים לקבל כל משמרת גם בלי סימון."}
-          </p>
-          <div className="grid grid-cols-2 gap-2">
+          <div className="flex flex-wrap gap-x-1.5">
             {workTypeOptions.map((w) => (
-              <label key={w} className="flex min-h-11 items-center gap-2 rounded-md border px-3 py-2 text-sm">
-                <Checkbox checked={workTypes.includes(w)} onCheckedChange={(v) => toggleWork(w, v === true)} />
+              <Chip key={w} on={workTypes.includes(w)} onClick={() => toggleWork(w, !workTypes.includes(w))}>
                 {WORK_TYPE_LABELS[w]}
-              </label>
+              </Chip>
             ))}
           </div>
+          {!limited && <p className="text-[13px] text-muted-foreground">מנהלים יכולים לקבל כל משמרת גם בלי סימון.</p>}
         </fieldset>
 
-        <p className="rounded-md bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
+        <p className="text-[13px] text-muted-foreground">
           {limited ? (
             "השכר על דוכן ומשלוחים נקבע מהתקציב השבועי. את השכר על איסוף מהספק ופירוק דוכנים קובעים הבעלים בכסף ← שכר."
           ) : isOwnerRole ? (
@@ -472,36 +479,34 @@ function EmployeeForm({
           ) : (
             <>
               את השכר קובעים ב
-              <Link href="/staff/payroll" className="font-medium text-primary underline">
+              <Link href="/staff/payroll" className="inline-flex min-h-11 items-center font-medium text-foreground underline underline-offset-2">
                 דף שכר
               </Link>
-              . כאן רק הפרטים ומה העובד עושה.
             </>
           )}
         </p>
 
-        <label className="flex min-h-11 items-center justify-between gap-2 rounded-md border px-3 py-2 text-sm">
-          <span>
-            {OPS.active}
-            {isMe && <span className="block text-xs text-muted-foreground">אי אפשר להפוך את עצמך ללא פעיל.</span>}
-          </span>
-          <Switch checked={active} disabled={isMe} onCheckedChange={setActive} />
-        </label>
+        <Box className="py-0">
+          <label className="flex min-h-[52px] items-center justify-between gap-3 border-b border-line">
+            <span>
+              {OPS.active}
+              {isMe && <span className="block text-[13px] text-muted-foreground">אי אפשר להפוך את עצמך ללא פעיל</span>}
+            </span>
+            <Switch checked={active} disabled={isMe} onCheckedChange={setActive} />
+          </label>
 
-        <div className="space-y-3 rounded-md border p-3">
           {!isNew && !changePin ? (
-            <Button type="button" variant="outline" className="h-11 w-full sm:h-10" onClick={() => setChangePin(true)}>
-              <KeyRound className="h-4 w-4" aria-hidden="true" />
+            <button type="button" className="flex min-h-[52px] w-full items-center justify-between gap-3 text-start" onClick={() => setChangePin(true)}>
               {OPS.setPin}
-            </Button>
+              <KeyRound className="size-4 text-muted-foreground" aria-hidden="true" />
+            </button>
           ) : (
-            <>
-              <p className="text-sm font-medium">{isNew ? "קוד כניסה" : OPS.setPin}</p>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <Field label={OPS.newPin} htmlFor="emp-pin">
+            <div className="space-y-2 py-3">
+              <div className="grid grid-cols-2 gap-3">
+                <Field label={isNew ? "קוד כניסה" : OPS.newPin} htmlFor="emp-pin">
                   <Input
                     id="emp-pin"
-                    className="h-11 md:h-10"
+                    className="text-base"
                     type="password"
                     inputMode="numeric"
                     autoComplete="new-password"
@@ -514,7 +519,7 @@ function EmployeeForm({
                 <Field label={OPS.newPinAgain} htmlFor="emp-pin2">
                   <Input
                     id="emp-pin2"
-                    className="h-11 md:h-10"
+                    className="text-base"
                     type="password"
                     inputMode="numeric"
                     autoComplete="new-password"
@@ -525,10 +530,10 @@ function EmployeeForm({
                   />
                 </Field>
               </div>
-              <p className="text-xs text-muted-foreground">{OPS.pinHint}</p>
-            </>
+              <p className="text-[13px] text-muted-foreground">{OPS.pinHint}</p>
+            </div>
           )}
-        </div>
+        </Box>
 
         <FormError message={err} />
       </form>

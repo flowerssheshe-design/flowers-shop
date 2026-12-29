@@ -1,17 +1,18 @@
 "use client";
 
 import * as React from "react";
-import { Pill } from "@/components/staff/ui/kit";
-import { formatILS } from "@/lib/utils";
+import { Box, Muted, Pill } from "@/components/staff/ui/kit";
+import { cn, formatILS } from "@/lib/utils";
 import { paidSlices } from "@/lib/staff/owner/paid-slices";
 import type { PayrollResponse } from "@/lib/staff/owner/pay-summary";
+import { Head, Lead, Swatch, shekels } from "./FlowParts";
 import { P } from "./labels";
 
 type Period = "month" | "three" | "all";
 
-/** Slice colors: the shop's own quiet tones; "others" is always grey. */
-export const COLORS = ["#1E2934", "#2D5A3A", "#B5654A", "#C9A44C", "#7A8C9E"];
-export const OTHERS = "#C9C4B8";
+/** Slice colors: ink, green, terracotta, gold, slate (tokens in globals.css); "others" is always stone. */
+export const COLORS = ["primary", "success", "attention", "warning", "chart-5"].map((c) => `hsl(var(--${c}))`);
+export const OTHERS = "hsl(var(--sand))";
 
 function monthStart(iso: string, back: number): string {
   const [y, m] = iso.split("-").map(Number);
@@ -59,7 +60,7 @@ export function Donut({
   return (
     <div className={small ? "relative mx-auto h-36 w-36" : "relative mx-auto h-52 w-52"}>
       <svg viewBox="0 0 180 180" className="h-full w-full -rotate-90" aria-hidden="true" onMouseLeave={() => setHover(null)}>
-        <circle cx="90" cy="90" r={r} fill="none" stroke="#ECE8DE" strokeWidth="22" />
+        <circle cx="90" cy="90" r={r} fill="none" stroke="hsl(var(--line))" strokeWidth="22" />
         {total > 0 &&
           slices.map((s, i) => {
             const len = (s.amount / total) * c;
@@ -110,8 +111,9 @@ export function Donut({
 }
 
 /**
- * "שולם עד עכשיו" (owner, 2026-12-09): a period, a pie of who got what with
- * the total in the middle, the legend, and short bars by week.
+ * "שולם עד עכשיו" (owner, 2026-12-09): a period, the total beside a ring of who
+ * got what, a row per person, and short bars by week. A tapped slice or person
+ * filters the bars.
  */
 export function SummarySection({ data }: { data: PayrollResponse }) {
   const s = data.summary;
@@ -140,8 +142,8 @@ export function SummarySection({ data }: { data: PayrollResponse }) {
   const avg = weeks.length ? weeks.reduce((a, w) => a + w.total, 0) / weeks.length : 0;
 
   return (
-    <div className="flex flex-col gap-2.5">
-      <div className="flex justify-center gap-1.5" role="tablist" aria-label="תקופה">
+    <div className="flex flex-col gap-4">
+      <div className="flex gap-1.5" role="tablist" aria-label="תקופה">
         {(
           [
             ["month", "החודש"],
@@ -157,48 +159,65 @@ export function SummarySection({ data }: { data: PayrollResponse }) {
         ))}
       </div>
 
-      <div className="rounded-xl border border-border bg-card p-3.5">
-        <Donut slices={slices.map((x) => ({ ...x, label: x.name }))} total={total} count={people} picked={pick} onPick={setPick} />
-        {slices.length === 0 ? (
-          <p className="pt-2 text-center text-sm text-muted-foreground">{P.noPayYet}</p>
-        ) : (
-          <div className="mt-3">
-            {slices.map((x, i) => (
-              <button
-                key={x.key}
-                type="button"
-                onClick={() => setPick(pick === i ? null : i)}
-                aria-pressed={pick === i}
-                className={`flex min-h-10 w-full items-center justify-between gap-2 border-t border-[#ECE8DE] text-start text-[15px] transition-opacity ${pick !== null && pick !== i ? "opacity-40" : ""}`}
-              >
-                <span className="flex min-w-0 items-center gap-2">
-                  <span className="h-2.5 w-2.5 shrink-0 rounded-[3px]" style={{ background: x.color }} aria-hidden="true" />
-                  <span className="truncate">{x.name}</span>
-                </span>
-                <span className="shrink-0 tabular-nums">
-                  <span className="text-sm text-muted-foreground">{Math.round((x.amount / total) * 100)}%</span> {formatILS(x.amount)}
-                </span>
-              </button>
-            ))}
-          </div>
-        )}
+      <div className="flex items-center justify-between gap-4 px-1">
+        <Lead label="שולם" value={shekels(total)}>
+          {slices.length === 0 && <Muted>{P.noPayYet}</Muted>}
+        </Lead>
+        <div className="shrink-0 [&>div]:h-32 [&>div]:w-32">
+          <Donut
+            small
+            slices={slices.map((x) => ({ ...x, label: x.name }))}
+            total={total}
+            top="קיבלו"
+            middle={String(people)}
+            bottom={people === 1 ? "עובד" : "עובדים"}
+            picked={pick}
+            onPick={setPick}
+            format={shekels}
+          />
+        </div>
       </div>
 
+      {slices.length > 0 && (
+        <Box className="py-0.5">
+          {slices.map((x, i) => (
+            <button
+              key={x.key}
+              type="button"
+              onClick={() => setPick(pick === i ? null : i)}
+              aria-pressed={pick === i}
+              className={cn(
+                "flex min-h-11 w-full items-center justify-between gap-2 border-t border-line text-start transition-opacity first:border-t-0",
+                pick !== null && pick !== i && "opacity-40",
+              )}
+            >
+              <span className="flex min-w-0 items-center gap-2">
+                <Swatch color={x.color} />
+                <span className="truncate">{x.name}</span>
+              </span>
+              <span className="shrink-0 tabular-nums">
+                <span className="text-sm text-muted-foreground">{Math.round((x.amount / total) * 100)}%</span> {shekels(x.amount)}
+              </span>
+            </button>
+          ))}
+        </Box>
+      )}
+
       {weeks.length > 0 && (
-        <div className="rounded-xl border border-border bg-card p-3.5">
-          <div className="mb-2 flex justify-between text-sm">
-            <b className="font-medium">{pickedKey === null ? "לפי שבוע" : `לפי שבוע · ${slices[pick ?? 0]?.name ?? ""}`}</b>
-            <span className="text-muted-foreground">ממוצע {formatILS(Math.round(avg))}</span>
-          </div>
-          <div className="flex h-28 items-end gap-2">
+        <div className="flex flex-col gap-2">
+          <Head end={`ממוצע ${shekels(Math.round(avg))}`}>
+            לפי שבוע
+            {pickedKey !== null && <span className="font-normal text-muted-foreground"> · {slices[pick ?? 0]?.name ?? ""}</span>}
+          </Head>
+          <div className="flex h-28 items-end gap-2 px-1">
             {weeks.map((w) => (
-              <div key={w.weekStart} className="flex h-full flex-1 flex-col items-center justify-end gap-1" title={`${formatILS(w.total)}`}>
+              <div key={w.weekStart} className="flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-1" title={shekels(w.total)}>
                 <span className="text-[11px] tabular-nums text-muted-foreground">{w.total > 0 ? Math.round(w.total) : ""}</span>
                 <div
-                  className="w-full rounded-[4px]"
-                  style={{ height: `${Math.max(2, (w.total / max) * 72)}px`, background: w.isCurrent ? "#1E2934" : "#C9C4B8" }}
+                  className="w-full rounded-t-sm transition-all duration-300"
+                  style={{ height: `${Math.max(2, (w.total / max) * 72)}px`, background: w.isCurrent ? COLORS[0] : OTHERS }}
                 />
-                <span className="text-[11px] text-muted-foreground">{w.isCurrent ? "השבוע" : `${Number(w.weekStart.slice(8))}.${Number(w.weekStart.slice(5, 7))}`}</span>
+                <span className="whitespace-nowrap text-[11px] text-muted-foreground">{w.isCurrent ? "השבוע" : `${Number(w.weekStart.slice(8))}.${Number(w.weekStart.slice(5, 7))}`}</span>
               </div>
             ))}
           </div>

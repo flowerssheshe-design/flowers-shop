@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { applyCookies, createClientForRoute } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { claimOrder } from "@/lib/order-claim";
 import { SUPABASE_CONFIGURED } from "@/lib/constants";
 
 export const runtime = "nodejs";
@@ -10,6 +12,8 @@ export const revalidate = 0;
 const Body = z.object({
   email: z.string().email(),
   password: z.string().min(6).max(200),
+  /** Signed in from an order's own page: the order joins the account. */
+  order_token: z.string().max(100).optional(),
 });
 
 export async function POST(req: Request) {
@@ -41,6 +45,8 @@ export async function POST(req: Request) {
       cookiesToSet,
     );
   }
+
+  if (parsed.data.order_token) await claimOrder(createAdminClient(), data.user.id, parsed.data.order_token);
 
   const res = NextResponse.json({
     ok: true,

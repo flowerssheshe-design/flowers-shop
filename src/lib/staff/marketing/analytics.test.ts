@@ -50,6 +50,7 @@ describe("computeAnalytics", () => {
           items: [{ title: "ורדים", qty: 2 }],
           tracking_link_id: "L1",
           order_type: "preorder",
+          total_amount: "120.00",
         },
         {
           id: "o2",
@@ -63,6 +64,7 @@ describe("computeAnalytics", () => {
           ],
           tracking_link_id: null,
           order_type: "live",
+          total_amount: 300,
         },
         {
           id: "o3",
@@ -83,20 +85,21 @@ describe("computeAnalytics", () => {
           items: [],
           tracking_link_id: null,
           order_type: "preorder",
+          total_amount: "120.00",
         },
       ],
       priorCustomerKeys: new Set(["p:972501111111"]),
-      links: [{ id: "L1", name: "פלאייר" }],
+      links: [{ id: "L1", name: "פלאייר", employee_id: "e1" }],
     });
-    expect(r.totals).toEqual({ visits: 4, newUsers: 1, orders: 2, conversionPct: 50 });
-    expect(r.weeks).toEqual([{ weekStart: "2026-11-01", visits: 4, newUsers: 1, orders: 2 }]);
+    expect(r.totals).toEqual({ visits: 4, newUsers: 1, orders: 2, amount: 420, conversionPct: 50 });
+    expect(r.weeks).toEqual([{ weekStart: "2026-11-01", visits: 4, newUsers: 1, orders: 2, amount: 420 }]);
     expect(r.customers).toEqual({ new: 1, returning: 1 });
     expect(r.topProducts).toEqual([
       { title: "חמניות", qty: 5 },
       { title: "ורדים", qty: 3 },
     ]);
-    expect(r.sources.find((s) => s.linkId === "L1")).toMatchObject({ name: "פלאייר", visits: 1, signups: 1, orders: 1 });
-    expect(r.sources.find((s) => s.linkId === null)).toMatchObject({ name: "ישיר", visits: 3, orders: 1 });
+    expect(r.sources.find((s) => s.linkId === "L1")).toMatchObject({ name: "פלאייר", visits: 1, signups: 1, orders: 1, worker: true, amount: 120 });
+    expect(r.sources.find((s) => s.linkId === null)).toMatchObject({ name: "בלי קישור", visits: 3, orders: 1, worker: false, amount: 300 });
     // No personal data in the result.
     expect(JSON.stringify(r)).not.toMatch(/0501111111|972501111111|u1/);
   });

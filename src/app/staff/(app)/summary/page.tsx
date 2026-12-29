@@ -1,19 +1,6 @@
-import { StaffPageHeader } from "@/components/staff/StaffShell";
-import { WeekSummaryView } from "@/components/staff/owner/WeekSummaryView";
-import { requireStaffPage } from "@/lib/staff/page-guard";
+import { redirect } from "next/navigation";
 
-export const dynamic = "force-dynamic";
-
-export default async function SummaryPage() {
-  await requireStaffPage("summary");
-  return (
-    <>
-      <StaffPageHeader
-        refresh={false}
-        title="סיכום שבוע"
-        description="קודם מה שחשוב לדעת, אחר כך המספרים. החלקים נפתחים בלחיצה, ומופיעים רק כשיש בהם משהו."
-      />
-      <WeekSummaryView />
-    </>
-  );
+/** The week's summary is a part of "השבוע" (owner, 2026-12-30); old links still work. */
+export default function SummaryPage() {
+  redirect("/staff");
 }

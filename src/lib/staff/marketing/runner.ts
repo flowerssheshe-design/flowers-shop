@@ -2,6 +2,7 @@ import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { SITE_URL } from "@/lib/constants";
 import { getServerSettings } from "@/lib/settings-server";
+import { formatPhone } from "@/lib/shop";
 import { israelTimeToDate } from "@/lib/staff/week";
 import {
   isPreorderClosingDue,
@@ -11,7 +12,10 @@ import {
   selectWinBack,
   type AutomationKind,
 } from "./automations";
+import { missingAdParts, type AdSender } from "./consent";
 import { loadCustomerStats } from "./data";
+import { optedOutPhones } from "./opt-out";
+import { toIntlPhone } from "./segments";
 import { firstName } from "./templates";
 import { claimAndSend, existingRefs, loadTemplate, whatsappConfigured, type WhatsAppTemplate } from "./whatsapp-send";
 
@@ -26,7 +30,7 @@ export type AutomationRow = {
 
 export type RunSummary = Record<
   AutomationKind,
-  { status: "off" | "not_due" | "no_template" | "ran"; sent: number; failed: number; skipped: number }
+  { status: "off" | "not_due" | "no_template" | "not_compliant" | "ran"; sent: number; failed: number; skipped: number }
 >;
 
 export function formatDeadline(at: Date): string {
@@ -46,6 +50,15 @@ export async function loadAutomations(admin: Admin): Promise<Map<AutomationKind,
 
 const MAX_PER_RUN = 300;
 
+/** Reminders to buy are advertisements; the thank-you for an order is not. */
+export const AD_KINDS: ReadonlySet<AutomationKind> = new Set<AutomationKind>(["preorder_closing", "win_back"]);
+
+/** The sender details every advertisement carries. */
+export async function adSender(): Promise<AdSender> {
+  const s = await getServerSettings();
+  return { address: s.pickup_address, phone: formatPhone(s.business_phone), site: SITE_URL };
+}
+
 /** Runs every due automation once. Safe to call as often as you like. */
 export async function runAutomations(now: Date = new Date()): Promise<RunSummary | { notConfigured: true }> {
   if (!whatsappConfigured()) return { notConfigured: true };
@@ -57,11 +70,17 @@ export async function runAutomations(now: Date = new Date()): Promise<RunSummary
     win_back: { status: "off", sent: 0, failed: 0, skipped: 0 },
   };
 
+  const sender = await adSender();
+
   const templateFor = async (kind: AutomationKind): Promise<WhatsAppTemplate | null | "off"> => {
     const row = autos.get(kind);
     if (!row?.is_enabled) return "off";
     const t = await loadTemplate(admin, row.template_id);
     if (!t) summary[kind].status = "no_template";
+    else if (AD_KINDS.has(kind) && t.meta_template_name && missingAdParts(t.body, sender).length > 0) {
+      summary[kind].status = "not_compliant";
+      return null;
+    }
     return t;
   };
 
@@ -84,6 +103,7 @@ export async function runAutomations(now: Date = new Date()): Promise<RunSummary
         phone: i.phone,
         template,
         vars: { name: firstName(i.name), deadline: i.deadline, site: SITE_URL },
+        ad: AD_KINDS.has(kind) ? sender : undefined,
       });
       if (r === "sent") summary[kind].sent += 1;
       else if (r === "failed") summary[kind].failed += 1;
@@ -147,11 +167,15 @@ export async function runAutomations(now: Date = new Date()): Promise<RunSummary
         .neq("status", "cancelled")
         .in("order_type", ["preorder", "live"])
         .limit(MAX_PER_RUN);
-      const optedOut = await optedOutUsers(admin, (data ?? []).map((o) => (o as { user_id: string | null }).user_id));
-      const items = ((data ?? []) as OrderLite[])
+      const orders = (data ?? []) as OrderLite[];
+      const [optedOut, noMessages] = await Promise.all([
+        optedOutUsers(admin, orders.map((o) => o.user_id)),
+        optedOutPhones(admin, orders.map((o) => o.customer_phone)),
+      ]);
+      const items = orders
         .filter((o) => !(o.user_id && optedOut.has(o.user_id)))
-        .map((o) => ({ ...o, phone: toPhone(o.customer_phone) }))
-        .filter((o) => !!o.phone)
+        .map((o) => ({ ...o, phone: toIntlPhone(o.customer_phone) }))
+        .filter((o) => !!o.phone && !noMessages.has(o.phone))
         .map((o) => ({ ref: refs.orderThanks(o.id), userId: o.user_id, phone: o.phone!, name: o.customer_name }));
       await sendAll("order_thanks", t, items);
     }
@@ -168,14 +192,6 @@ type OrderLite = {
   status: string | null;
   order_type?: string | null;
 };
-
-function toPhone(raw: string | null): string | null {
-  if (!raw) return null;
-  const d = raw.replace(/\D/g, "");
-  if (d.length < 9 || d.length > 15) return null;
-  if (d.startsWith("972")) return d;
-  return d.startsWith("0") ? "972" + d.slice(1) : d;
-}
 
 async function optedOutUsers(admin: Admin, ids: (string | null)[]): Promise<Set<string>> {
   const list = Array.from(new Set(ids.filter((x): x is string => !!x)));
@@ -218,8 +234,9 @@ export async function sendOrderThanks(orderId: string): Promise<OrderThanksResul
     if (o.user_id && (await optedOutUsers(admin, [o.user_id])).has(o.user_id)) {
       return { status: "skipped", reason: "opted_out" };
     }
-    const phone = toPhone(o.customer_phone);
+    const phone = toIntlPhone(o.customer_phone);
     if (!phone) return { status: "skipped", reason: "no_phone" };
+    if ((await optedOutPhones(admin, [phone])).has(phone)) return { status: "skipped", reason: "opted_out" };
 
     const r = await claimAndSend(admin, {
       kind: "order_thanks",

@@ -4,7 +4,7 @@ import type { SegmentKind } from "./segments";
 import type { AutomationKind } from "./automations";
 
 export const SEGMENT_LABELS: Record<SegmentKind, string> = {
-  all: "כל הלקוחות שאישרו הודעות",
+  all: "כל הלקוחות שאישרו פרסומות",
   ordered_recently: "הזמינו בשבועות האחרונים",
   never_ordered: "נרשמו ועוד לא הזמינו",
   regulars: "לקוחות קבועים",
@@ -26,7 +26,7 @@ export const AUTOMATION_LABELS: Record<AutomationKind, { title: string; descript
   },
   order_thanks: {
     title: "תודה על ההזמנה",
-    description: "נשלחת ללקוח מיד אחרי שהוא מזמין באתר.",
+    description: "נשלחת ללקוח מיד אחרי שהוא מזמין באתר. בלי מבצעים או הזמנה לקנות שוב: אז זו כבר פרסומת.",
   },
   win_back: {
     title: "מזמן לא הזמנת",
@@ -44,6 +44,12 @@ export const ML = {
     "Meta גובה תשלום על כל הודעה שיווקית שנשלחת.",
   ],
   whatsappNotConnectedFoot: "עד אז אפשר להכין תבניות והודעות אוטומטיות, אבל שום הודעה לא תישלח.",
+  /** Under the audience count: who is left out, and why. */
+  whoGetsAds:
+    "לפי חוק הספאם, פרסומת נשלחת רק למי שסימן שהוא מסכים, או למי שכבר הזמין ולא ביקש להפסיק. מי שנרשם ועוד לא הזמין יקבל רק אם סימן בעצמו.",
+  adFormat: "לכל הודעה מתווספים לבד המילה \"פרסומת\", פרטי העסק ואיך מסירים.",
+  adFormatMeta:
+    "תבנית שאושרה ב-Meta נשלחת בדיוק כמו שאושרה. לכן הנוסח שלה חייב להתחיל במילה \"פרסומת\" ולכלול את שם העסק, הכתובת, הטלפון ו\"להסרה השיבו הסר\".",
   whatsappNotConfiguredError: "וואטסאפ עוד לא מחובר, ולכן ההודעה לא נשלחה.",
   pushNotConfiguredTitle: "התראות לטלפון עוד לא מוגדרות",
   pushNotConfiguredSteps: [

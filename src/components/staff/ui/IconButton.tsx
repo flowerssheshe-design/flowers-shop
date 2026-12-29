@@ -21,7 +21,7 @@ export function IconButton({
       {children}
       <span
         aria-hidden="true"
-        className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-1.5 -translate-x-1/2 whitespace-nowrap rounded-md bg-[#1E2934] px-2 py-1 text-xs font-normal leading-none text-white opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-hover:delay-300 group-focus-visible:opacity-100"
+        className="pointer-events-none absolute bottom-full left-1/2 z-10 hidden [@media(hover:hover)]:block mb-1.5 -translate-x-1/2 whitespace-nowrap rounded-md bg-primary px-2 py-1 text-xs font-normal leading-none text-white opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-hover:delay-300 group-focus-visible:opacity-100"
       >
         {label}
       </span>

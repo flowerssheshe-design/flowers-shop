@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { refreshStorefront } from "@/lib/storefront-cache";
 import { z } from "zod";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { SUPABASE_CONFIGURED } from "@/lib/constants";
@@ -99,6 +100,7 @@ export async function PATCH(
         { status: 500 },
       );
     }
+    refreshStorefront();
     return NextResponse.json({ product: data as Product });
   } catch (e) {
     console.error(e);
@@ -128,6 +130,7 @@ export async function DELETE(
         { status: 500 },
       );
     }
+    refreshStorefront();
     return NextResponse.json({ ok: true });
   } catch (e) {
     console.error(e);

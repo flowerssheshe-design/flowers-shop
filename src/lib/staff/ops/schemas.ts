@@ -20,10 +20,10 @@ export const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "תאריך לא 
 export const EmployeeCreateSchema = z
   .object({
     full_name: z.string().trim().min(2, "כתבו שם מלא (לפחות 2 תווים)").max(80, "השם ארוך מדי"),
-    phone: z.string().trim().min(9, "מספר טלפון לא תקין").max(20, "מספר טלפון לא תקין"),
+    phone: z.string().trim().min(9, "מספר טלפון לא תקין").max(40, "מספר טלפון לא תקין"),
     role: roleEnum.optional(),
     roles: responsibilities.optional(),
-    work_types: z.array(workTypeEnum).max(3).default([]),
+    work_types: z.array(workTypeEnum).max(4).default([]),
     pay_type: payField,
     pay_rate: payField,
     responsibility_pay: payField,
@@ -36,10 +36,10 @@ export const EmployeeCreateSchema = z
 export const EmployeeUpdateSchema = z
   .object({
     full_name: z.string().trim().min(2, "כתבו שם מלא (לפחות 2 תווים)").max(80, "השם ארוך מדי").optional(),
-    phone: z.string().trim().min(9, "מספר טלפון לא תקין").max(20, "מספר טלפון לא תקין").optional(),
+    phone: z.string().trim().min(9, "מספר טלפון לא תקין").max(40, "מספר טלפון לא תקין").optional(),
     role: roleEnum.optional(),
     roles: responsibilities.optional(),
-    work_types: z.array(workTypeEnum).max(3).optional(),
+    work_types: z.array(workTypeEnum).max(4).optional(),
     pay_type: payField,
     pay_rate: payField,
     responsibility_pay: payField,
@@ -107,7 +107,7 @@ export const CourierSchema = z.object({
 export const CopyWeekSchema = z.object({ week: isoDate });
 
 export const OrderActionSchema = z.object({
-  action: z.enum(["approve", "unapprove", "complete", "cancel"]),
+  action: z.enum(["approve", "unapprove", "complete", "cancel", "reopen", "restore"]),
 });
 
 export const InventoryUpdateSchema = z.object({

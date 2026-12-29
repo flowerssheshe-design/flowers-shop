@@ -51,7 +51,7 @@ export function Notice({
       role="note"
       className={cn(
         "mb-6 rounded-xl border p-4",
-        tone === "warning" ? "border-amber-300 bg-amber-50 text-amber-950" : "border-sky-200 bg-sky-50 text-sky-950",
+        tone === "warning" ? "border-warning/60 bg-warning-soft text-warning-ink" : "border-border bg-muted text-foreground",
       )}
     >
       <div className="flex items-start gap-3">
@@ -76,7 +76,7 @@ export function Loading({ label = T.loading }: { label?: string }) {
 
 export function ErrorState({ message, onRetry }: { message: string; onRetry?: () => void }) {
   return (
-    <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-900">
+    <div role="alert" className="rounded-xl border border-attention/40 bg-attention-soft p-4 text-sm text-attention-ink">
       <p>{message}</p>
       {onRetry && (
         <Button variant="outline" size="sm" className="mt-3" onClick={onRetry}>
@@ -98,7 +98,7 @@ export function EmptyState({ title, children }: { title: string; children?: Reac
 }
 
 export const fieldClass =
-  "flex h-11 w-full rounded-md border border-input bg-background px-3 text-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+  "flex h-11 w-full rounded-md border border-input bg-card px-3 text-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 export function formatDate(iso: string): string {
   const [y, m, d] = iso.slice(0, 10).split("-");

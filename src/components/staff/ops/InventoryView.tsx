@@ -77,7 +77,7 @@ export function InventoryView({ me }: { me: ShellEmployee }) {
           {/* Mobile cards */}
           <ul className="space-y-3 md:hidden">
             {rows.map((r) => (
-              <li key={r.product_id} className="rounded-lg border bg-background p-4">
+              <li key={r.product_id} className="rounded-lg border bg-card p-4">
                 <div className="flex items-start justify-between gap-2">
                   <p className="font-medium">
                     {r.title}
@@ -126,7 +126,7 @@ export function InventoryView({ me }: { me: ShellEmployee }) {
           </ul>
 
           {/* Desktop table */}
-          <div className="hidden overflow-x-auto rounded-lg border bg-background md:block">
+          <div className="hidden overflow-x-auto rounded-lg border bg-card md:block">
             <table className="w-full text-sm">
               <thead className="bg-muted/50 text-right text-xs text-muted-foreground">
                 <tr>

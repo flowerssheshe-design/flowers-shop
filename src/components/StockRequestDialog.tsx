@@ -8,8 +8,10 @@ import { useEffect, useState } from "react";
 import { CheckCircle2, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { PHONE_PROBLEM_TEXT, phoneProblem } from "@/lib/customer-phone";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { PrivacyNotice } from "@/components/legal/PrivacyNotice";
 import type { Product } from "@/types";
 
 type PickupPoint = { id: string; name: string };
@@ -24,7 +26,7 @@ type Props = {
   defaultName: string;
   defaultPhone: string;
   /** "להזמין לשישי הבא" instead. */
-  onOrderNextFriday: (p: Product) => void;
+  onOrderNextFriday?: (p: Product) => void;
 };
 
 export function StockRequestDialog({ product, onClose, friday, kind, pickupPoints, defaultName, defaultPhone, onOrderNextFriday }: Props) {
@@ -47,7 +49,8 @@ export function StockRequestDialog({ product, onClose, friday, kind, pickupPoint
   }, [product, defaultName, defaultPhone]);
 
   const now = kind === "now";
-  const canSend = name.trim().length >= 2 && phone.trim().length >= 9 && qty >= 1 && !busy;
+  const phoneIssue = phoneProblem(phone);
+  const canSend = name.trim().length >= 2 && phoneIssue === null && qty >= 1 && !busy;
 
   async function send() {
     if (!product || !canSend) return;
@@ -85,7 +88,7 @@ export function StockRequestDialog({ product, onClose, friday, kind, pickupPoint
           <DialogTitle>{now ? "לבקש בכל זאת" : "רשימת המתנה"}{product ? ` · ${product.title}` : ""}</DialogTitle>
         </DialogHeader>
         {sent ? (
-          <div className="space-y-3 p-4 pt-0 text-center text-sm">
+          <div className="space-y-3 p-4 text-center text-sm">
             <CheckCircle2 className="mx-auto h-8 w-8 text-primary" aria-hidden="true" />
             <p className="font-medium">קיבלנו את הבקשה</p>
             <p className="text-muted-foreground">
@@ -98,7 +101,7 @@ export function StockRequestDialog({ product, onClose, friday, kind, pickupPoint
             </Button>
           </div>
         ) : (
-          <div className="space-y-3 p-4 pt-0 text-sm">
+          <div className="space-y-3 p-4 text-sm">
             <p className="text-muted-foreground">
               {now
                 ? "הזר אזל לפי המערכת, אבל לפעמים נשאר בדוכן. השאירו פרטים ונבדוק בשבילכם. זו בקשה, לא הזמנה, ואין תשלום עכשיו."
@@ -111,6 +114,9 @@ export function StockRequestDialog({ product, onClose, friday, kind, pickupPoint
             <div className="space-y-1">
               <Label htmlFor="sr-phone">טלפון (וואטסאפ)</Label>
               <Input id="sr-phone" value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" dir="ltr" autoComplete="tel" />
+              {phoneIssue && phoneIssue !== "empty" && phone.replace(/\D/g, "").length >= 9 && (
+                <p className="text-sm text-destructive">{PHONE_PROBLEM_TEXT[phoneIssue]}</p>
+              )}
             </div>
             <div className="flex items-center gap-3">
               <Label htmlFor="sr-qty">כמה זרים</Label>
@@ -132,7 +138,7 @@ export function StockRequestDialog({ product, onClose, friday, kind, pickupPoint
                   role="radio"
                   aria-checked={fulfillment === f}
                   onClick={() => setFulfillment(f)}
-                  className={`rounded-xl border p-2 text-sm font-medium ${
+                  className={`min-h-11 rounded-xl border p-2 text-sm font-medium ${
                     fulfillment === f ? "border-primary bg-primary text-primary-foreground" : "border-primary/15 bg-card"
                   }`}
                 >
@@ -142,7 +148,7 @@ export function StockRequestDialog({ product, onClose, friday, kind, pickupPoint
             </div>
             {fulfillment === "pickup" && pickupPoints.length > 1 && (
               <select
-                className="h-10 w-full rounded-md border bg-background px-3"
+                className="h-11 w-full rounded-md border bg-background px-3"
                 value={stallId}
                 onChange={(e) => setStallId(e.target.value)}
                 aria-label="מאיזה דוכן"
@@ -155,12 +161,13 @@ export function StockRequestDialog({ product, onClose, friday, kind, pickupPoint
                 ))}
               </select>
             )}
-            {error && <p className="rounded-md bg-destructive/10 p-2 text-destructive">{error}</p>}
+            {error && <p role="alert" className="rounded-md bg-destructive/10 p-2 text-destructive">{error}</p>}
             <Button className="w-full rounded-full" onClick={() => void send()} disabled={!canSend}>
               {busy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
               שליחת הבקשה
             </Button>
-            {product && (
+            <PrivacyNotice use="request" />
+            {product && onOrderNextFriday && (
               <Button variant="ghost" className="w-full" onClick={() => onOrderNextFriday(product)}>
                 או להזמין לשישי הבא
               </Button>

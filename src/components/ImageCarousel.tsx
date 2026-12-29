@@ -386,7 +386,7 @@ export function ImageCarousel({
 
           {showDots && (
             <div
-              className="absolute bottom-2 start-1/2 z-10 flex -translate-x-1/2 items-center gap-1 rounded-full bg-background/85 p-1"
+              className="absolute bottom-2 start-1/2 z-10 flex -translate-x-1/2 items-center rounded-full bg-background/85 px-1"
               role="group"
               aria-label="בחירת תמונה"
             >
@@ -397,12 +397,16 @@ export function ImageCarousel({
                   aria-label={slideLabel(i, count)}
                   aria-current={i === activeIndex ? "true" : undefined}
                   onClick={() => goTo(i)}
-                  className={`h-2 rounded-full transition-[width,background-color] duration-200 ease-out ${
-                    i === activeIndex
-                      ? "w-5 bg-primary"
-                      : "w-2 bg-foreground/40 hover:bg-foreground/70"
-                  }`}
-                />
+                  className="group/dot flex h-6 min-w-6 items-center justify-center rounded-full"
+                >
+                  <span
+                    className={`h-2 rounded-full transition-[width,background-color] duration-200 ease-out ${
+                      i === activeIndex
+                        ? "w-5 bg-primary"
+                        : "w-2 bg-foreground/50 group-hover/dot:bg-foreground/70"
+                    }`}
+                  />
+                </button>
               ))}
             </div>
           )}

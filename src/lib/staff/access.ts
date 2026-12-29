@@ -4,7 +4,7 @@
 
 /**
  * Responsibilities (docs/stock-plan.md, section 3): owner, מנהל תפעול
- * (ops_manager) and אחראי לקוחות ואתר (customer_manager). "marketing" is the
+ * (ops_manager) and אחראי הזמנות (customer_manager). "marketing" is the
  * old name of customer_manager, still read until migration 057 converts it.
  */
 export type StaffRole = "owner" | "ops_manager" | "customer_manager" | "marketing" | "worker";
@@ -132,9 +132,9 @@ export const GROUP_ORDER: SectionGroup[] = [
 
 // Order inside each topic follows this list.
 export const SECTIONS: Section[] = [
-  { key: "dashboard", href: "/staff", label: "השבוע עכשיו", group: "overview", icon: "LayoutDashboard", allow: isOwner },
+  { key: "dashboard", href: "/staff", label: "השבוע", group: "overview", icon: "LayoutDashboard", allow: isOwner },
   { key: "summary", href: "/staff/summary", label: "סיכום שבוע", group: "overview", icon: "Newspaper", allow: isOwner },
-  { key: "tasks", href: "/staff/tasks", label: "משימות", group: "overview", icon: "ListChecks", allow: isOwnerOrOps },
+  { key: "tasks", href: "/staff/tasks", label: "משימות", group: "overview", icon: "ListChecks", allow: isOwner, inMenu: () => false },
 
   { key: "stall", href: "/staff/stall", label: "מכירה בדוכן", group: "stall", icon: "ShoppingBasket", allow: hasWork("stall_seller"), inMenu: (w) => !isOwner(w) },
   // Friday's closing API (donated, gaps, transfers): the ops manager does it inside "שישי בשטח".
@@ -156,16 +156,16 @@ export const SECTIONS: Section[] = [
   { key: "guide", href: "/staff/guide", label: "מדריך", group: "team", icon: "CircleHelp", allow: () => true, inMenu: () => false },
   // The owner's "עוד" tab: every other page, by topic.
   { key: "more", href: "/staff/more", label: "עוד", group: "overview", icon: "LayoutGrid", allow: isOwner, inMenu: () => false },
-  // The shift manager staffs Friday from "ניהול דוכנים"; the full weekly grid is for owners.
-  { key: "schedule", href: "/staff/schedule", label: "לוח משמרות שבועי", group: "team", icon: "CalendarDays", allow: isOwnerOrOps, inMenu: () => false },
-  { key: "team", href: "/staff/team", label: "עובדים", group: "team", icon: "UserCog", allow: isOwnerOrOps },
+  // Who works is set in "ניהול השבוע" (pay page). The ops manager works on Friday only: no scheduling, no team (owner, 2026-12-28).
+  { key: "schedule", href: "/staff/schedule", label: "לוח משמרות שבועי", group: "team", icon: "CalendarDays", allow: isOwner, inMenu: () => false },
+  { key: "team", href: "/staff/team", label: "עובדים", group: "team", icon: "UserCog", allow: isOwner },
 
   { key: "money", href: "/staff/money", label: "כסף", group: "money", icon: "Wallet", allow: isOwner },
   { key: "expenses", href: "/staff/expenses", label: "הוצאות", group: "money", icon: "Receipt", allow: isOwner },
   { key: "payroll", href: "/staff/payroll", label: "שכר", group: "money", icon: "HandCoins", allow: isOwner, inMenu: () => false },
 
   { key: "products", href: "/staff/products", label: "זרים", group: "products", icon: "Flower2", allow: isOwner, inMenu: () => false },
-  { key: "inventory", href: "/staff/inventory", label: "מלאי", group: "products", icon: "Package", allow: isOwnerOrOps, inMenu: (w) => !isOwner(w) },
+  { key: "inventory", href: "/staff/inventory", label: "מלאי", group: "products", icon: "Package", allow: isOwnerOrOps, inMenu: () => false },
 
   { key: "customers", href: "/staff/customers", label: "לקוחות", group: "marketing", icon: "Users", allow: isOwner },
   { key: "marketing", href: "/staff/marketing", label: "נתוני שיווק", group: "marketing", icon: "TrendingUp", allow: isOwner },
@@ -199,11 +199,11 @@ export function menuSections(who: StaffIdentity): Section[] {
 export function homeHref(who: StaffIdentity): string {
   const preferred: Record<StaffRole, SectionKey[]> = {
     owner: ["dashboard"],
-    ops_manager: ["tasks", "orders", "schedule"],
+    ops_manager: ["stalls"],
     customer_manager: ["orders", "marketing_whatsapp"],
     marketing: ["orders", "marketing_whatsapp"],
-    // A worker lands on their own tool, then "my area".
-    worker: ["stall", "deliveries", "supply", "me"],
+    // A worker lands on "אזור אישי": the next shift with a button to it, asking for a Friday, pay and their link (owner, 2026-12-28).
+    worker: ["me"],
   };
   const key = preferred[who.role]?.find((k) => canAccess(who, k));
   return key ? getSection(key).href : allowedSections(who)[0]?.href ?? "/staff/me";
@@ -214,11 +214,22 @@ export function canManageTeam(who: StaffIdentity): boolean {
   return hasRole(who, "owner");
 }
 
+/**
+ * Who approves an order's payment (owner, 2026-12-28): owners always, and the
+ * orders manager they chose (customer_manager, one person). The ops manager sees, edits and cancels
+ * orders, but does not approve them.
+ */
+export function approvesOrders(who: StaffIdentity): boolean {
+  return hasRole(who, "owner") || hasRole(who, "customer_manager");
+}
+
+export const APPROVE_FORBIDDEN = "רק הבעלים ואחראי ההזמנות יכולים לעשות את זה.";
+
 export const ROLE_LABELS: Record<StaffRole, string> = {
   owner: "מנהל ראשי",
   ops_manager: "מנהל תפעול",
-  customer_manager: "אחראי לקוחות ואתר",
-  marketing: "אחראי לקוחות ואתר",
+  customer_manager: "אחראי הזמנות",
+  marketing: "אחראי הזמנות",
   worker: "עובד",
 };
 

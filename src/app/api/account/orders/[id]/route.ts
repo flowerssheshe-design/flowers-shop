@@ -1,3 +1,4 @@
+import { cleanPhone } from "@/lib/customer-phone";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
@@ -14,7 +15,7 @@ export const revalidate = 0;
 const PatchSchema = z.object({
   status: z.literal("cancelled").optional(),
   customer_name: z.string().min(2).max(100).optional(),
-  customer_phone: z.string().min(8).max(30).optional(),
+  customer_phone: z.string().max(40).transform((v, ctx) => cleanPhone(v) ?? (ctx.addIssue({ code: "custom", message: "מספר הטלפון לא תקין" }), z.NEVER)).optional(),
   delivery_address: z.string().max(300).nullish(),
   notes: z.string().max(500).nullish(),
 });

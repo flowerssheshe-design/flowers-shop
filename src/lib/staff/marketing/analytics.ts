@@ -14,23 +14,36 @@ export type AnalyticsOrderRow = {
   items: unknown;
   tracking_link_id: string | null;
   order_type?: string | null;
+  total_amount?: number | string | null;
 };
-export type LinkRow = { id: string; name: string; slug?: string };
+export type LinkRow = { id: string; name: string; slug?: string; employee_id?: string | null };
 
-export type WeekPoint = { weekStart: string; visits: number; newUsers: number; orders: number };
-export type SourcePoint = { linkId: string | null; name: string; visits: number; signups: number; orders: number };
+export type WeekPoint = { weekStart: string; visits: number; newUsers: number; orders: number; amount: number };
+export type SourcePoint = {
+  linkId: string | null;
+  name: string;
+  /** A worker's own link (not a campaign link). */
+  worker: boolean;
+  visits: number;
+  signups: number;
+  orders: number;
+  /** ₪ of the orders. */
+  amount: number;
+};
 
 export type AnalyticsResult = {
   from: string;
   to: string;
   weeks: WeekPoint[];
-  totals: { visits: number; newUsers: number; orders: number; conversionPct: number | null };
+  totals: { visits: number; newUsers: number; orders: number; amount: number; conversionPct: number | null };
   sources: SourcePoint[];
   customers: { new: number; returning: number };
   topProducts: { title: string; qty: number }[];
 };
 
-export const DIRECT_LABEL = "ישיר";
+export const DIRECT_LABEL = "בלי קישור";
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
 
 /** Sunday ("YYYY-MM-DD") of the Israel calendar week that contains `iso`. */
 export function weekStartOfDate(isoDate: string): string {
@@ -79,16 +92,17 @@ export function computeAnalytics(input: {
   links: LinkRow[];
 }): AnalyticsResult {
   const weeks = weeksBetween(input.from, input.to);
-  const weekMap = new Map<string, { sessions: Set<string>; newUsers: number; orders: number }>();
-  for (const w of weeks) weekMap.set(w, { sessions: new Set(), newUsers: 0, orders: 0 });
+  const weekMap = new Map<string, { sessions: Set<string>; newUsers: number; orders: number; amount: number }>();
+  for (const w of weeks) weekMap.set(w, { sessions: new Set(), newUsers: 0, orders: 0, amount: 0 });
 
   const linkName = new Map(input.links.map((l) => [l.id, l.name]));
-  const sources = new Map<string | null, { sessions: Set<string>; signups: number; orders: number }>();
+  const workerLinks = new Set(input.links.filter((l) => l.employee_id).map((l) => l.id));
+  const sources = new Map<string | null, { sessions: Set<string>; signups: number; orders: number; amount: number }>();
   const src = (id: string | null) => {
     const key = id && linkName.has(id) ? id : null;
     let s = sources.get(key);
     if (!s) {
-      s = { sessions: new Set(), signups: 0, orders: 0 };
+      s = { sessions: new Set(), signups: 0, orders: 0, amount: 0 };
       sources.set(key, s);
     }
     return s;
@@ -110,6 +124,7 @@ export function computeAnalytics(input: {
   const seen = new Set(input.priorCustomerKeys);
   let newCustomers = 0;
   let returning = 0;
+  let total = 0;
   const products = new Map<string, number>();
   const online = input.orders
     .filter((o) => isCountedOrder(o.status) && isOnlineOrder(o))
@@ -117,8 +132,15 @@ export function computeAnalytics(input: {
 
   for (const o of online) {
     const w = weekMap.get(weekStartOfInstant(o.created_at));
-    if (w) w.orders += 1;
-    src(o.tracking_link_id).orders += 1;
+    const amount = Number(o.total_amount) || 0;
+    if (w) {
+      w.orders += 1;
+      w.amount += amount;
+    }
+    const from = src(o.tracking_link_id);
+    from.orders += 1;
+    from.amount += amount;
+    total += amount;
 
     const key = customerKey(o);
     if (seen.has(key)) returning += 1;
@@ -145,21 +167,24 @@ export function computeAnalytics(input: {
     to: input.to,
     weeks: weeks.map((w) => {
       const b = weekMap.get(w)!;
-      return { weekStart: w, visits: b.sessions.size, newUsers: b.newUsers, orders: b.orders };
+      return { weekStart: w, visits: b.sessions.size, newUsers: b.newUsers, orders: b.orders, amount: round2(b.amount) };
     }),
     totals: {
       visits,
       newUsers: input.signups.length,
       orders: totalOrders,
+      amount: round2(total),
       conversionPct: visits > 0 ? Math.round((totalOrders / visits) * 1000) / 10 : null,
     },
     sources: Array.from(sources.entries())
       .map(([id, s]) => ({
         linkId: id,
         name: id ? linkName.get(id)! : DIRECT_LABEL,
+        worker: Boolean(id && workerLinks.has(id)),
         visits: s.sessions.size,
         signups: s.signups,
         orders: s.orders,
+        amount: round2(s.amount),
       }))
       .sort((a, b) => b.orders - a.orders || b.visits - a.visits),
     customers: { new: newCustomers, returning },

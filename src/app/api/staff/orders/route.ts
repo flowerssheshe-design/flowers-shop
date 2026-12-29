@@ -7,6 +7,10 @@ import { resolveWeek } from "@/lib/staff/ops/week-range";
 import { ORDER_COLUMNS, normalizeOrder, summarizeOrders } from "@/lib/staff/ops/orders";
 import { notConfigured, serverError } from "@/lib/staff/ops/http";
 import { loadOrderSources } from "@/lib/staff/ops/order-source";
+import { SITE_URL } from "@/lib/constants";
+import { orderLinkToken } from "@/lib/order-link";
+import { optedOutPhones } from "@/lib/staff/marketing/opt-out";
+import { toIntlPhone } from "@/lib/staff/marketing/segments";
 import { fridayOfWeek, inOrderWeek, ordersHaveFriday } from "@/lib/staff/order-week";
 
 export const runtime = "nodejs";
@@ -59,7 +63,7 @@ export async function GET(req: Request) {
     );
     const approverIds = Array.from(new Set([...rows, ...upcomingRows].map((r) => r.approved_by).filter(Boolean).map(String)));
     const names = new Map<string, string>();
-    const [, source, mine] = await Promise.all([
+    const [, source, mine, off] = await Promise.all([
       approverIds.length
         ? admin
             .from("employees")
@@ -72,8 +76,22 @@ export async function GET(req: Request) {
       loadOrderSources(admin, [...rows, ...upcomingRows]),
       // The order manager's own link, shown on their orders screen.
       admin.from("tracking_links").select("slug").eq("employee_id", guard.session.employee.id).limit(1),
+      // Unknown = treat everyone as opted out: no invite goes out by mistake, and the orders still show.
+      optedOutPhones(admin, [...rows, ...upcomingRows].map((r) => String(r.customer_phone ?? ""))).catch((e) => {
+        console.error("orders GET opt-out:", e);
+        return null;
+      }),
     ]);
-    const orders = rows.map((r) => normalizeOrder(r, names, source));
+    const view = (r: Record<string, unknown>) => {
+      const o = normalizeOrder(r, names, source);
+      const token = o.status === "pending_payment" ? orderLinkToken(o.id) : null;
+      return {
+        ...o,
+        link: token ? `${SITE_URL.replace(/\/$/, "")}/order/${token}` : null,
+        no_messages: off ? off.has(toIntlPhone(o.customer_phone) ?? "") : true,
+      };
+    };
+    const orders = rows.map(view);
     const stalls = ((stallRows ?? []) as Record<string, unknown>[]).map((s) => ({
       id: String(s.id),
       name: String(s.name),
@@ -86,7 +104,7 @@ export async function GET(req: Request) {
       weekEnd: week.weekEnd,
       isCurrentWeek: week.isCurrentWeek,
       orders,
-      upcoming: upcomingRows.map((r) => normalizeOrder(r, names, source)),
+      upcoming: upcomingRows.map(view),
       summary: summarizeOrders(orders),
       myLink: mine.error ? null : ((mine.data ?? [])[0]?.slug as string | undefined) ?? null,
     });

@@ -59,8 +59,8 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
 
   const variantClasses: Record<ToastVariant, string> = {
     default: "border-border bg-background text-foreground",
-    success: "border-emerald-200 bg-emerald-50 text-emerald-900",
-    error: "border-rose-200 bg-rose-50 text-rose-900",
+    success: "border-success/30 bg-success-soft text-success",
+    error: "border-attention/40 bg-attention-soft text-attention-ink",
   };
 
   return (
@@ -76,7 +76,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
               if (!open) dismissToast(t.id);
             }}
             className={cn(
-              "pointer-events-auto relative flex w-full max-w-sm flex-col gap-1 rounded-md border p-3 pr-10 text-sm shadow-lg",
+              "pointer-events-auto relative flex w-full max-w-sm flex-col gap-1 rounded-md border p-3 pe-11 text-sm shadow-lg",
               "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
               variantClasses[t.variant ?? "default"],
             )}
@@ -89,8 +89,9 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
                 {t.description}
               </ToastPrimitive.Description>
             ) : null}
-            <ToastPrimitive.Close className="absolute end-2 top-2 rounded p-1 opacity-60 hover:opacity-100">
-              <X className="h-4 w-4" />
+            <ToastPrimitive.Close className="absolute end-1 top-1 inline-flex h-9 w-9 items-center justify-center rounded-full opacity-70 hover:opacity-100">
+              <X className="h-4 w-4" aria-hidden="true" />
+              <span className="sr-only">סגירה</span>
             </ToastPrimitive.Close>
           </ToastPrimitive.Root>
         ))}

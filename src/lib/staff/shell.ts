@@ -26,11 +26,14 @@ const WORK_TABS: { type: string; tab: StaffTab }[] = [
   { type: "courier", tab: { key: "deliveries", label: "משלוחים", href: "/staff/deliveries", match: ["/staff/deliveries"] } },
 ];
 
+/** Everyone but the owners: the next shift, asking to work, pay and their own link. A worker's first tab. */
+const ME_TAB: StaffTab = { key: "me", label: "אזור אישי", href: "/staff/me", match: ["/staff/me"] };
+
 const ORDERS_TAB: StaffTab = { key: "orders", label: "הזמנות", href: "/staff/orders", match: ["/staff/orders"] };
 
 /**
- * The tabs of the main role first, then one tab per extra job, at most 4.
- * One tab means a single screen: the shell then shows no tab bar.
+ * The tabs of the main role first, then one tab per extra job, at most 4,
+ * and "אזור אישי". One tab means a single screen: the shell then shows no tab bar.
  * `atStall`: scheduled at a stall this week. An owner or ops manager then gets
  * "דוכן" first, on top of their own tabs, and only then (owner, 2026-12-25).
  */
@@ -48,7 +51,7 @@ function roleTabs(who: StaffIdentity): StaffTab[] {
   if (owner) {
     // Pay is a tab inside "כסף", stall management one inside "דוכנים" (owner, 2026-12-10).
     return [
-      { key: "now", label: "עכשיו", href: "/staff", match: ["/staff", "/staff/summary", "/staff/stalls"] },
+      { key: "now", label: "השבוע", href: "/staff", match: ["/staff", "/staff/summary", "/staff/stalls"] },
       { key: "money", label: "כסף", href: "/staff/money", match: ["/staff/money", "/staff/expenses", "/staff/payroll"] },
       // "זרים": statistics and management (owner, 2026-12-20).
       { key: "bouquets", label: "זרים", href: "/staff/summary/bouquets", match: ["/staff/summary/bouquets", "/staff/products"] },
@@ -57,23 +60,17 @@ function roleTabs(who: StaffIdentity): StaffTab[] {
     ];
   }
   if (ops) {
-    tabs.push(
-      {
-        key: "week",
-        label: "השבוע",
-        href: "/staff/tasks",
-        match: ["/staff/tasks", "/staff/schedule", "/staff/inventory"],
-      },
-      { key: "field", label: "שישי בשטח", href: "/staff/stalls", match: ["/staff/stalls"] },
-      { key: "team", label: "צוות", href: "/staff/team", match: ["/staff/team"] },
-    );
+    // Friday, and a checklist of what to get ready before it (owner, 2026-12-29). The plan, the supplier and the team are the owner's.
+    tabs.push({ key: "field", label: "יום שישי", href: "/staff/stalls", match: ["/staff/stalls", "/staff/inventory"] });
+    tabs.push({ key: "week", label: "מהלך השבוע", href: "/staff/week", match: ["/staff/week"] });
   }
   // The order manager: one screen of their own, or an extra tab next to the ops manager's.
   if (!owner && hasRole(who, "customer_manager")) tabs.push(ORDERS_TAB);
   for (const { type, tab } of WORK_TABS) {
     if (who.work_types.includes(type) && !tabs.some((t) => t.key === tab.key)) tabs.push(tab);
   }
-  return tabs.slice(0, MAX_TABS);
+  const jobs = tabs.slice(0, ops ? MAX_TABS + 1 : MAX_TABS);
+  return ops || hasRole(who, "customer_manager") ? [...jobs, ME_TAB] : [ME_TAB, ...jobs];
 }
 
 function matches(pathname: string, prefix: string): boolean {

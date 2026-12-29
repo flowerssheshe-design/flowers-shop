@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Bike, CheckCircle2, CreditCard, Gift, MapPin, MessageCircle, Phone, Search, ShoppingBag, StickyNote, Trash2, Undo2, XCircle } from "lucide-react";
+import { CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CreditCard, Gift, MapPin, MessageCircle, Pencil, Phone, Plus, Search, SlidersHorizontal, StickyNote, Trash2, Undo2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -12,12 +12,18 @@ import { canManageTeam, hasRole } from "@/lib/staff/access";
 import { buildWhatsAppLink, cn, formatILS } from "@/lib/utils";
 import { useSystemSettings } from "@/lib/useSystemSettings";
 import { OPS, ORDER_TYPE_LABELS, PAYMENT_LABELS } from "@/lib/staff/ops/labels";
-import { formatDateTime, opsFetch } from "@/lib/staff/ops/client";
+import { formatDate, formatDateTime, opsFetch } from "@/lib/staff/ops/client";
 import { ORDER_STATUSES, ORDER_TYPES, actionsFor, filterOrders, isDelivery, summarizeOrders, type OrderAction, type OrderFilters } from "@/lib/staff/ops/orders";
 import type { OrdersSummary, StaffOrder } from "@/lib/staff/ops/types";
 import { StockRequestsPanel } from "./StockRequestsPanel";
-import { NewOrder } from "@/components/staff/ops2/OrdersDesk";
-import { ConfirmDialog, EmptyBlock, ErrorBlock, FormSheet, LoadingBlock, NativeSelect, WeekPicker, useOpsData } from "./common";
+import { NewOrder } from "@/components/staff/ops2/NewOrder";
+import { OrderEdit } from "@/components/staff/ops2/OrderEdit";
+import { OrderLine } from "@/components/staff/ops2/OrderLine";
+import { IconButton } from "@/components/staff/ui/IconButton";
+import { Box, Muted, Pill, Quiet, ils } from "@/components/staff/ui/kit";
+import { UndoBar, useUndo } from "@/components/staff/ui/UndoBar";
+import { addDays } from "@/lib/staff/week";
+import { ConfirmDialog, ErrorBlock, FormSheet, NativeSelect, useOpsData } from "./common";
 
 type OrdersResponse = {
   weekStart: string;
@@ -39,9 +45,9 @@ function fridayLabel(iso: string): string {
 type OrderStall = { id: string; name: string; is_pickup_point: boolean; is_delivery_point: boolean };
 
 const STATUS_STYLE: Record<string, string> = {
-  pending_payment: "bg-amber-100 text-amber-900",
-  approved: "bg-sky-100 text-sky-900",
-  completed: "bg-primary/15 text-primary",
+  pending_payment: "bg-warning-soft text-warning-ink",
+  approved: "bg-success-soft text-success",
+  completed: "bg-secondary text-foreground",
   cancelled: "bg-muted text-muted-foreground line-through",
   archived: "bg-muted text-muted-foreground",
 };
@@ -68,17 +74,27 @@ const ACTION_LABEL: Record<OrderAction, string> = {
   unapprove: "ביטול אישור",
   complete: OPS.markCompleted,
   cancel: OPS.cancelOrder,
+  reopen: "להחזיר למאושרות",
+  restore: "לשחזר את ההזמנה",
 };
 
-/** tabs: the "הזמנות / סטטיסטיקה" switch, shown under the title. */
-export function OrdersView({ me, tabs }: { me: ShellEmployee; tabs?: React.ReactNode }) {
+/**
+ * tabs: the "הזמנות / סטטיסטיקה" switch, shown under the title.
+ * canApprove: may this person approve payments (decided by the page, checked by the server).
+ */
+export function OrdersView({ me, canApprove, tabs }: { me: ShellEmployee; canApprove: boolean; tabs?: React.ReactNode }) {
   const [week, setWeek] = React.useState<string | null>(null);
   const url = `/api/staff/orders${week ? `?week=${week}` : ""}`;
   const { data, error, loading, reload, setData } = useOpsData<OrdersResponse>(url, (u) => opsFetch(u));
   const [filters, setFilters] = React.useState<OrderFilters>({ status: "all", type: "all", fulfillment: "all", query: "" });
   const [openId, setOpenId] = React.useState<string | null>(null);
+  /** On a phone: the row whose details are open in the list, one at a time. */
+  const [rowId, setRowId] = React.useState<string | null>(null);
+  const [searchOpen, setSearchOpen] = React.useState(false);
+  const [filtersOpen, setFiltersOpen] = React.useState(false);
   const [creating, setCreating] = React.useState(false);
   const { toast } = useToast();
+  const undo = useUndo();
 
   const orders = React.useMemo(() => (data ? filterOrders(data.orders, filters) : []), [data, filters]);
   const stallNames = React.useMemo(() => new Map((data?.stalls ?? []).map((s) => [s.id, s.name])), [data]);
@@ -111,7 +127,9 @@ export function OrdersView({ me, tabs }: { me: ShellEmployee; tabs?: React.React
   async function quickApprove(o: StaffOrder, action: OrderAction = "approve") {
     setQuickBusy(o.id);
     try {
-      await runAction(o, action);
+      await runAction(o, action, action === "approve");
+      // One tap approves; a mistake is one tap back.
+      if (action === "approve") undo.show(`אושר ✓ · ${o.customer_name}`, () => quickApprove(o, "unapprove"));
     } catch (e) {
       toast({ title: e instanceof Error ? e.message : T.saveError, variant: "error" });
     } finally {
@@ -119,9 +137,11 @@ export function OrdersView({ me, tabs }: { me: ShellEmployee; tabs?: React.React
     }
   }
 
-  async function runAction(o: StaffOrder, action: OrderAction) {
+  async function runAction(o: StaffOrder, action: OrderAction, quiet = false) {
     const res = await opsFetch<{ order: StaffOrder }>(`/api/staff/orders/${o.id}`, { method: "PATCH", body: { action } });
-    replaceOrder(res.order);
+    // The answer is the order's row only: where it came from and its link stay as loaded.
+    replaceOrder({ ...res.order, source: o.source, link: o.link, no_messages: o.no_messages });
+    if (quiet) return;
     toast({
       title:
         action === "approve"
@@ -130,10 +150,68 @@ export function OrdersView({ me, tabs }: { me: ShellEmployee; tabs?: React.React
             ? "האישור בוטל. ההזמנה ממתינה שוב לתשלום."
             : action === "complete"
               ? "ההזמנה סומנה כהושלמה"
-              : "ההזמנה בוטלה",
+              : action === "reopen"
+                ? "ההזמנה חזרה למאושרות"
+                : action === "restore"
+                  ? "ההזמנה שוחזרה"
+                  : "ההזמנה בוטלה",
       variant: "success",
     });
   }
+
+  // The status shows by itself in the line of statuses; this marks the filter icon.
+  const filtered = filters.type !== "all" || filters.fulfillment !== "all";
+  /** Closing the search also clears it: no hidden filter stays behind. */
+  function toggleSearch() {
+    if (searchOpen) setF("query", "");
+    setSearchOpen(!searchOpen);
+  }
+  /** `ahead`: an order for a later Friday, which then comes first. */
+  const orderRow = (o: StaffOrder, ahead = false) => (
+    <OrderLine
+      key={o.id}
+      name={o.customer_name}
+      sub={[ahead && o.for_friday && fridayLabel(o.for_friday), bouquetsText(o)].filter(Boolean).join(" · ")}
+      amount={o.total_amount}
+      state={<RowState o={o} canApprove={canApprove} />}
+      onApprove={canApprove && o.status === "pending_payment" ? () => void quickApprove(o) : undefined}
+      busy={quickBusy === o.id}
+      disabled={quickBusy !== null}
+      open={rowId === o.id}
+      onToggle={() => setRowId(rowId === o.id ? null : o.id)}
+    >
+      <span className="break-words">{bouquetsText(o)}</span>
+      <Muted className="break-words">
+        {[
+          isDelivery(o) ? T.delivery : T.pickup,
+          stallName(o),
+          o.for_friday && fridayLabel(o.for_friday),
+          o.payment_method && PAYMENT_LABELS[o.payment_method],
+          formatDateTime(o.created_at),
+          `דרך ${sourceText(o)}`,
+        ]
+          .filter(Boolean)
+          .join(" · ")}
+      </Muted>
+      {o.greeting_note?.trim() && <Note icon={Gift} label={OPS.greeting} text={o.greeting_note} />}
+      {o.notes?.trim() && <Note icon={StickyNote} label={OPS.notes} text={o.notes} />}
+      <span className="flex items-center gap-1.5 pt-1">
+        <IconButton label="פרטים מלאים" className="bg-secondary" onClick={() => setOpenId(o.id)}>
+          <Pencil className="size-4" aria-hidden="true" />
+        </IconButton>
+        {o.customer_phone && (
+          <a href={`tel:${o.customer_phone}`} aria-label={`חיוג ל${o.customer_name}`} className="inline-flex size-11 items-center justify-center rounded-full bg-secondary">
+            <Phone className="size-4" aria-hidden="true" />
+          </a>
+        )}
+        {canApprove && o.status === "approved" && o.order_type !== "stall" && (
+          <IconButton label="ביטול אישור" className="bg-secondary" disabled={quickBusy !== null} onClick={() => void quickApprove(o, "unapprove")}>
+            <Undo2 className="size-4" aria-hidden="true" />
+          </IconButton>
+        )}
+      </span>
+    </OrderLine>
+  );
 
   if (creating && data)
     return (
@@ -150,120 +228,126 @@ export function OrdersView({ me, tabs }: { me: ShellEmployee; tabs?: React.React
 
   return (
     <div>
-      <StaffPageHeader
-        title={T.orders}
-        description="אישור תשלום, סימון הזמנות שהושלמו וביטול."
-        actions={
-          data && (
-            <div className="flex flex-wrap items-center gap-2">
-              <Button size="sm" onClick={() => setCreating(true)}>
-                + הזמנה חדשה
-              </Button>
-              <WeekPicker weekStart={data.weekStart} weekEnd={data.weekEnd} isCurrentWeek={data.isCurrentWeek} onChange={setWeek} />
-            </div>
-          )
-        }
-      />
-      {tabs && <div className="mb-4">{tabs}</div>}
+      <StaffPageHeader title={T.orders} />
+      {tabs && <div className="mb-2">{tabs}</div>}
+
+      {/* One line: the week, and everything one can do as icons. It keeps its place while loading. */}
+      <div className="flex min-h-11 items-center">
+        <button type="button" aria-label={OPS.prevWeek} disabled={!data} onClick={() => data && setWeek(addDays(data.weekStart, -7))} className={cn(ROUND, "-ms-3")}>
+          <ChevronRight className="size-5" aria-hidden="true" />
+        </button>
+        {data && !data.isCurrentWeek ? (
+          <button type="button" onClick={() => setWeek(null)} className="min-h-11 min-w-0 px-0.5 text-center leading-tight">
+            <span className="block whitespace-nowrap text-[15px] font-medium tabular-nums">{weekText(data)}</span>
+            <span className="block whitespace-nowrap text-xs text-muted-foreground underline underline-offset-2">{OPS.currentWeek}</span>
+          </button>
+        ) : (
+          <div className="min-w-[5.5rem] px-0.5 text-center leading-tight">
+            <span className="block whitespace-nowrap text-[15px] font-medium tabular-nums">{data ? weekText(data) : "…"}</span>
+            <span className="block text-xs text-muted-foreground">{T.thisWeek}</span>
+          </div>
+        )}
+        <button type="button" aria-label={OPS.nextWeek} disabled={!data} onClick={() => data && setWeek(addDays(data.weekStart, 7))} className={ROUND}>
+          <ChevronLeft className="size-5" aria-hidden="true" />
+        </button>
+        <span className="flex-1" />
+        <IconButton label={searchOpen ? "סגירת החיפוש" : T.search} aria-expanded={searchOpen} onClick={toggleSearch} className="hover:bg-accent">
+          {searchOpen ? <X className="size-5" aria-hidden="true" /> : <Search className="size-5" aria-hidden="true" />}
+        </IconButton>
+        <IconButton
+          label={filtered ? "סינון (פעיל)" : "סינון"}
+          aria-expanded={filtersOpen}
+          onClick={() => setFiltersOpen((v) => !v)}
+          className={cn(filtered ? "bg-secondary" : "hover:bg-accent")}
+        >
+          <SlidersHorizontal className="size-5" aria-hidden="true" />
+          {filtered && <span className="absolute right-2 top-2 size-2 rounded-full bg-attention" aria-hidden="true" />}
+        </IconButton>
+        <IconButton
+          label="הזמנה חדשה"
+          disabled={!data}
+          onClick={() => setCreating(true)}
+          className="ms-1 bg-primary text-white disabled:opacity-50 [&>span]:left-0 [&>span]:translate-x-0"
+        >
+          <Plus className="size-5" aria-hidden="true" />
+        </IconButton>
+      </div>
+
+      {searchOpen && (
+        <Input
+          autoFocus
+          type="search"
+          className="mt-2 rounded-full px-4 text-base lg:max-w-md"
+          value={filters.query}
+          onChange={(e) => setF("query", e.target.value)}
+          placeholder={OPS.searchPlaceholder}
+          aria-label={OPS.searchPlaceholder}
+        />
+      )}
+      {filtersOpen && (
+        <div className="mt-2 grid grid-cols-2 gap-2 md:grid-cols-3 lg:max-w-3xl">
+          <NativeSelect className="col-span-2 md:col-span-1" value={filters.status} onChange={(e) => setF("status", e.target.value)} aria-label="סטטוס">
+            <option value="all">{OPS.allStatuses}</option>
+            {ORDER_STATUSES.map((s) => (
+              <option key={s} value={s}>
+                {T.status[s]}
+              </option>
+            ))}
+          </NativeSelect>
+          <NativeSelect value={filters.type} onChange={(e) => setF("type", e.target.value)} aria-label="סוג הזמנה">
+            <option value="all">{OPS.allTypes}</option>
+            {ORDER_TYPES.map((t) => (
+              <option key={t} value={t}>
+                {ORDER_TYPE_LABELS[t]}
+              </option>
+            ))}
+          </NativeSelect>
+          <NativeSelect value={filters.fulfillment} onChange={(e) => setF("fulfillment", e.target.value)} aria-label="משלוח או איסוף">
+            <option value="all">{OPS.allFulfillment}</option>
+            <option value="delivery">{T.delivery}</option>
+            <option value="pickup">{T.pickup}</option>
+          </NativeSelect>
+        </div>
+      )}
 
       {loading && !data ? (
-        <LoadingBlock />
+        <div className="mt-2">
+          <Quiet>{T.loading}</Quiet>
+        </div>
       ) : error && !data ? (
-        <ErrorBlock message={error} onRetry={reload} />
+        <div className="mt-2">
+          <ErrorBlock message={error} onRetry={reload} />
+        </div>
       ) : data ? (
-        <div className={cn("space-y-4", loading && "opacity-60")}>
+        <div className={cn("space-y-2 transition-opacity", loading && "opacity-60")}>
+          {data.orders.length > 0 && <Statuses summary={data.summary} active={filters.status} onPick={(s) => setF("status", filters.status === s ? "all" : s)} />}
           {data.isCurrentWeek && <StockRequestsPanel />}
-          <Summary summary={data.summary} onPickStatus={(s) => setF("status", filters.status === s ? "all" : s)} active={filters.status} />
-
-          <div className="grid gap-2 rounded-lg border bg-background p-3 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="relative sm:col-span-2 lg:col-span-1">
-              <Search className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-              <Input
-                className="h-11 pr-9 md:h-10"
-                value={filters.query}
-                onChange={(e) => setF("query", e.target.value)}
-                placeholder={OPS.searchPlaceholder}
-                aria-label={T.search}
-              />
-            </div>
-            <NativeSelect value={filters.status} onChange={(e) => setF("status", e.target.value)} aria-label="סטטוס">
-              <option value="all">{OPS.allStatuses}</option>
-              {ORDER_STATUSES.map((s) => (
-                <option key={s} value={s}>
-                  {T.status[s]}
-                </option>
-              ))}
-            </NativeSelect>
-            <NativeSelect value={filters.type} onChange={(e) => setF("type", e.target.value)} aria-label="סוג הזמנה">
-              <option value="all">{OPS.allTypes}</option>
-              {ORDER_TYPES.map((t) => (
-                <option key={t} value={t}>
-                  {ORDER_TYPE_LABELS[t]}
-                </option>
-              ))}
-            </NativeSelect>
-            <NativeSelect value={filters.fulfillment} onChange={(e) => setF("fulfillment", e.target.value)} aria-label="משלוח או איסוף">
-              <option value="all">{OPS.allFulfillment}</option>
-              <option value="delivery">{T.delivery}</option>
-              <option value="pickup">{T.pickup}</option>
-            </NativeSelect>
-          </div>
 
           {error && <ErrorBlock message={error} onRetry={reload} />}
 
           {data.orders.length === 0 ? (
-            <EmptyBlock message={OPS.noOrders} />
+            <p className="py-10 text-center text-muted-foreground">{OPS.noOrders}</p>
           ) : orders.length === 0 ? (
-            <EmptyBlock message={OPS.noMatches}>
-              <Button variant="outline" onClick={() => setFilters({ status: "all", type: "all", fulfillment: "all", query: "" })}>
-                ניקוי הסינון
-              </Button>
-            </EmptyBlock>
+            <div className="py-8 text-center text-muted-foreground">
+              <p>{OPS.noMatches}</p>
+              <button
+                type="button"
+                className="min-h-11 px-3 text-foreground underline underline-offset-2"
+                onClick={() => {
+                  setFilters({ status: "all", type: "all", fulfillment: "all", query: "" });
+                  setSearchOpen(false);
+                }}
+              >
+                להציג הכל
+              </button>
+            </div>
           ) : (
             <>
-              <ul className="space-y-2 md:hidden">
-                {orders.map((o) => (
-                  <li key={o.id} className="space-y-1">
-                    <button
-                      type="button"
-                      onClick={() => setOpenId(o.id)}
-                      className="w-full rounded-lg border bg-background p-3 text-start transition hover:bg-accent"
-                    >
-                      <span className="flex items-start justify-between gap-2">
-                        <span className="min-w-0">
-                          <span className="block truncate font-medium">{o.customer_name || "—"}</span>
-                          <span className="block text-xs text-muted-foreground">
-                            {formatDateTime(o.created_at)} · {ORDER_TYPE_LABELS[o.order_type]}
-                          </span>
-                          <span className="block text-xs text-muted-foreground">הגיעה דרך {sourceText(o)}</span>
-                        </span>
-                        <StatusBadge status={o.status} />
-                      </span>
-                      {bouquetsText(o) && <span className="mt-1 block text-sm">{bouquetsText(o)}</span>}
-                      <span className="mt-2 flex items-center justify-between text-sm">
-                        <span className="flex items-center gap-1 text-muted-foreground">
-                          {isDelivery(o) ? <Bike className="h-4 w-4" aria-hidden="true" /> : <ShoppingBag className="h-4 w-4" aria-hidden="true" />}
-                          {isDelivery(o) ? T.delivery : T.pickup}
-                          {stallName(o) && ` · ${stallName(o)}`}
-                        </span>
-                        <span className="font-semibold">{formatILS(o.total_amount)}</span>
-                      </span>
-                      <OrderNotes order={o} compact />
-                      <RefundBadge order={o} />
-                    </button>
-                    {o.status === "pending_payment" && (
-                      <QuickApprove busy={quickBusy === o.id} onApprove={() => void quickApprove(o)} className="w-full" />
-                    )}
-                    {o.status === "approved" && o.order_type !== "stall" && (
-                      <QuickApprove undo busy={quickBusy === o.id} onApprove={() => void quickApprove(o, "unapprove")} className="w-full" />
-                    )}
-                  </li>
-                ))}
-              </ul>
+              <Box className="py-1 md:hidden">{orders.map((o) => orderRow(o))}</Box>
 
-              <div className="hidden overflow-x-auto rounded-lg border bg-background md:block">
+              <div className="hidden overflow-x-auto rounded-xl border bg-card md:block">
                 <table className="w-full text-sm">
-                  <thead className="bg-muted/50 text-right text-xs text-muted-foreground">
+                  <thead className="text-right text-xs text-muted-foreground">
                     <tr>
                       <th className="p-3 font-medium">{T.customer}</th>
                       <th className="p-3 font-medium">{OPS.date}</th>
@@ -277,7 +361,7 @@ export function OrdersView({ me, tabs }: { me: ShellEmployee; tabs?: React.React
                   </thead>
                   <tbody>
                     {orders.map((o) => (
-                      <tr key={o.id} className="cursor-pointer border-t hover:bg-accent/50" onClick={() => setOpenId(o.id)}>
+                      <tr key={o.id} className="cursor-pointer border-t border-line hover:bg-background" onClick={() => setOpenId(o.id)}>
                         <td className="p-3">
                           <button type="button" className="text-start font-medium hover:underline" onClick={() => setOpenId(o.id)}>
                             {o.customer_name || "—"}
@@ -286,9 +370,12 @@ export function OrdersView({ me, tabs }: { me: ShellEmployee; tabs?: React.React
                             {o.customer_phone}
                           </span>
                           {bouquetsText(o) && <span className="block text-xs">{bouquetsText(o)}</span>}
-                          <span className="block max-w-sm">
-                            <OrderNotes order={o} compact />
-                          </span>
+                          {(o.greeting_note?.trim() || o.notes?.trim()) && (
+                            <span className="mt-1 block max-w-sm space-y-1">
+                              {o.greeting_note?.trim() && <Note clamp icon={Gift} label={OPS.greeting} text={o.greeting_note} />}
+                              {o.notes?.trim() && <Note clamp icon={StickyNote} label={OPS.notes} text={o.notes} />}
+                            </span>
+                          )}
                         </td>
                         <td className="p-3 text-muted-foreground">{formatDateTime(o.created_at)}</td>
                         <td className="p-3">{ORDER_TYPE_LABELS[o.order_type]}</td>
@@ -303,10 +390,9 @@ export function OrdersView({ me, tabs }: { me: ShellEmployee; tabs?: React.React
                           <RefundBadge order={o} />
                         </td>
                         <td className="p-3 text-left" onClick={(e) => e.stopPropagation()}>
-                          {o.status === "pending_payment" && (
-                            <QuickApprove busy={quickBusy === o.id} onApprove={() => void quickApprove(o)} />
-                          )}
-                          {o.status === "approved" && o.order_type !== "stall" && (
+                          {o.status === "pending_payment" &&
+                            (canApprove ? <QuickApprove busy={quickBusy === o.id} onApprove={() => void quickApprove(o)} /> : <AwaitingApproval />)}
+                          {canApprove && o.status === "approved" && o.order_type !== "stall" && (
                             <QuickApprove undo busy={quickBusy === o.id} onApprove={() => void quickApprove(o, "unapprove")} />
                           )}
                         </td>
@@ -315,44 +401,27 @@ export function OrdersView({ me, tabs }: { me: ShellEmployee; tabs?: React.React
                   </tbody>
                 </table>
               </div>
-              <p className="text-xs text-muted-foreground">
-                מוצגות {orders.length} מתוך {data.orders.length} הזמנות.
-              </p>
+              <Muted className="px-1">{totalsText(data.summary, orders.length)}</Muted>
             </>
           )}
 
           {data.upcoming && data.upcoming.length > 0 && (
-            <details className="rounded-lg border bg-background p-3" open={data.upcoming.some((o) => o.status === "pending_payment")}>
-              <summary className="cursor-pointer font-medium">
-                הזמנות לשבועות הבאים ({data.upcoming.length})
-                {data.upcoming.some((o) => o.status === "pending_payment") && (
-                  <span className="ms-2 text-xs font-normal text-amber-800">
-                    {data.upcoming.filter((o) => o.status === "pending_payment").length} ממתינות לאישור תשלום
+            <Box className="py-0 lg:max-w-3xl">
+              <details className="group" open={data.upcoming.some((o) => o.status === "pending_payment")}>
+                <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-2 [&::-webkit-details-marker]:hidden">
+                  <span className="min-w-0">
+                    לשבועות הבאים · <span className="tabular-nums">{data.upcoming.length}</span>
                   </span>
-                )}
-              </summary>
-              <ul className="mt-3 space-y-2">
-                {data.upcoming.map((o) => (
-                  <li key={o.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border p-2">
-                    <button type="button" className="min-w-0 text-start" onClick={() => setOpenId(o.id)}>
-                      <span className="block font-medium">
-                        {o.customer_name || "—"}
-                        {o.for_friday && <span className="ms-2 rounded bg-primary/10 px-1.5 py-0.5 text-xs text-primary">{fridayLabel(o.for_friday)}</span>}
-                      </span>
-                      <span className="block text-xs text-muted-foreground">
-                        {bouquetsText(o)} · {isDelivery(o) ? T.delivery : T.pickup} · {formatILS(o.total_amount)} · דרך {sourceText(o)}
-                      </span>
-                    </button>
-                    <span className="flex items-center gap-2">
-                      <StatusBadge status={o.status} />
-                      {o.status === "pending_payment" && (
-                        <QuickApprove busy={quickBusy === o.id} onApprove={() => void quickApprove(o)} />
-                      )}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </details>
+                  <span className="flex shrink-0 items-center gap-2 text-sm">
+                    {data.upcoming.some((o) => o.status === "pending_payment") && (
+                      <Pill tone="wait">{data.upcoming.filter((o) => o.status === "pending_payment").length} מחכות לאישור</Pill>
+                    )}
+                    <ChevronDown aria-hidden="true" className="size-4 text-muted-foreground transition-transform group-open:rotate-180" />
+                  </span>
+                </summary>
+                <div className="border-t border-line">{data.upcoming.map((o) => orderRow(o, true))}</div>
+              </details>
+            </Box>
           )}
         </div>
       ) : null}
@@ -361,6 +430,8 @@ export function OrdersView({ me, tabs }: { me: ShellEmployee; tabs?: React.React
         <OrderSheet
           key={open.id}
           order={open}
+          canApprove={canApprove}
+          owner={canManageTeam(me)}
           onClose={() => setOpenId(null)}
           onAction={runAction}
           stalls={data?.stalls ?? []}
@@ -368,95 +439,83 @@ export function OrdersView({ me, tabs }: { me: ShellEmployee; tabs?: React.React
           onDelete={canManageTeam(me) || hasRole(me, "ops_manager") ? deleteOrder : undefined}
         />
       )}
+      <UndoBar state={undo} />
     </div>
   );
 }
 
-/**
- * The customer's greeting (for the card with the bouquet) and their notes.
- * Shown at the top of the order and, shortened, in the list.
- */
-function OrderNotes({ order, compact = false }: { order: Pick<StaffOrder, "greeting_note" | "notes">; compact?: boolean }) {
+const ROUND = "inline-flex size-11 shrink-0 items-center justify-center rounded-full transition hover:bg-accent active:opacity-70 disabled:opacity-40";
+
+/** "28.12–3.1" */
+const weekText = (d: { weekStart: string; weekEnd: string }) => `${formatDate(d.weekStart)}–${formatDate(d.weekEnd)}`;
+
+/** One quiet sentence under the list: "12 הזמנות · 3 משלוחים · 9 איסוף". */
+function totalsText(s: OrdersSummary, shown: number): string {
+  const all = s.total === 1 ? "הזמנה אחת" : `${s.total} הזמנות`;
+  return [
+    shown === s.total ? all : `מוצגות ${shown} מתוך ${s.total}`,
+    ...ORDER_TYPES.filter((t) => s.byType[t]).map((t) => `${ORDER_TYPE_LABELS[t]} ${s.byType[t]}`),
+    s.delivery > 0 && `${T.deliveries} ${s.delivery}`,
+    s.pickup > 0 && `${T.pickup} ${s.pickup}`,
+  ].filter(Boolean).join(" · ");
+}
+
+/** The customer's greeting (for the card with the bouquet) and their notes, at the top of the order. */
+function OrderNotes({ order }: { order: Pick<StaffOrder, "greeting_note" | "notes"> }) {
   const greeting = order.greeting_note?.trim();
   const notes = order.notes?.trim();
   if (!greeting && !notes) return null;
   return (
-    <span className={cn("block space-y-1.5", compact ? "mt-2" : "")}>
-      {greeting && (
-        <span className="block rounded-md border border-pink-200 bg-pink-50 px-3 py-2 text-sm text-pink-950">
-          <span className="mb-0.5 flex items-center gap-1 font-semibold">
-            <Gift className="h-4 w-4 shrink-0" aria-hidden="true" />
-            {OPS.greeting}
-          </span>
-          <span className={cn("block whitespace-pre-wrap", compact && "line-clamp-2")}>{greeting}</span>
-        </span>
-      )}
+    <div className="space-y-2 text-[15px]">
+      {greeting && <Note icon={Gift} label={OPS.greeting} text={greeting} />}
       {notes && (
-        <span className="block rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">
-          <span className="mb-0.5 flex items-center gap-1 font-semibold">
-            <StickyNote className="h-4 w-4 shrink-0" aria-hidden="true" />
-            {OPS.notes}
-          </span>
-          <span className={cn("block whitespace-pre-wrap", compact && "line-clamp-2")}>{notes}</span>
-        </span>
+        <div className="rounded-xl bg-warning-soft px-3 py-2 text-warning-ink">
+          <Note icon={StickyNote} label={OPS.notes} text={notes} />
+        </div>
       )}
-    </span>
+    </div>
   );
 }
 
-function Summary({
-  summary,
-  active,
-  onPickStatus,
-}: {
-  summary: OrdersSummary;
-  active: string;
-  onPickStatus: (s: string) => void;
-}) {
-  const statuses = ["pending_payment", "approved", "completed", "cancelled"];
+const STATUS_SHORT: [string, string][] = [
+  ["pending_payment", "ממתינות"],
+  ["approved", "מאושרות"],
+  ["completed", "הושלמו"],
+  ["cancelled", "בוטלו"],
+];
+
+/** How many in each status, as light words one can tap to see only those. Empty ones are left out. */
+function Statuses({ summary, active, onPick }: { summary: OrdersSummary; active: string; onPick: (s: string) => void }) {
+  const items: [string, string, number][] = [
+    ["all", "הכל", summary.total],
+    ...STATUS_SHORT.map(([key, label]): [string, string, number] => [key, label, summary.byStatus[key] ?? 0]).filter(([key, , n]) => n > 0 || active === key),
+  ];
   return (
-    <div className="space-y-2">
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        {statuses.map((s) => (
+    <div role="group" aria-label="סינון לפי סטטוס" className="no-scrollbar -mx-1.5 flex gap-x-1 overflow-x-auto">
+      {items.map(([key, label, n]) => {
+        const on = active === key;
+        return (
           <button
-            key={s}
+            key={key}
             type="button"
-            onClick={() => onPickStatus(s)}
-            aria-pressed={active === s}
-            className={cn(
-              "rounded-lg border bg-background p-3 text-start transition hover:bg-accent",
-              active === s && "border-primary ring-1 ring-primary",
-            )}
+            aria-pressed={on}
+            onClick={() => onPick(key)}
+            className={cn("inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center px-1.5 text-sm", on ? "font-medium text-foreground" : "text-muted-foreground")}
           >
-            <span className="block text-2xl font-bold tabular-nums">{summary.byStatus[s] ?? 0}</span>
-            <span className="block text-xs text-muted-foreground">{T.status[s]}</span>
-          </button>
-        ))}
-      </div>
-      <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
-        <span>
-          {T.total}: <b className="text-foreground">{summary.total}</b>
-        </span>
-        {ORDER_TYPES.map((t) =>
-          summary.byType[t] ? (
-            <span key={t}>
-              {ORDER_TYPE_LABELS[t]}: <b className="text-foreground">{summary.byType[t]}</b>
+            <span className={cn("border-b-2 pb-0.5", on ? "border-primary" : "border-transparent")}>
+              {label} <span className={cn("tabular-nums", key === "pending_payment" && n > 0 && "font-medium text-warning-ink")}>{n}</span>
             </span>
-          ) : null,
-        )}
-        <span>
-          {T.deliveries}: <b className="text-foreground">{summary.delivery}</b>
-        </span>
-        <span>
-          {T.pickup}: <b className="text-foreground">{summary.pickup}</b>
-        </span>
-      </div>
+          </button>
+        );
+      })}
     </div>
   );
 }
 
 function OrderSheet({
   order: o,
+  canApprove,
+  owner,
   onClose,
   onAction,
   stalls,
@@ -464,6 +523,9 @@ function OrderSheet({
   onDelete,
 }: {
   order: StaffOrder;
+  canApprove: boolean;
+  /** Owners change everything in the order, right here. */
+  owner: boolean;
   onClose: () => void;
   onAction: (o: StaffOrder, a: OrderAction) => Promise<void>;
   stalls: OrderStall[];
@@ -474,10 +536,10 @@ function OrderSheet({
 }) {
   const [busy, setBusy] = React.useState<OrderAction | null>(null);
   const [err, setErr] = React.useState<string | null>(null);
-  const [confirmCancel, setConfirmCancel] = React.useState(false);
   const [confirmDelete, setConfirmDelete] = React.useState(false);
   const [deleting, setDeleting] = React.useState(false);
-  const actions = actionsFor(o.status);
+  const editing = owner && o.order_type !== "stall";
+  const actions = actionsFor(o.status, canApprove, editing);
   const itemsTotal = o.items.reduce((sum, it) => sum + it.qty * it.price, 0);
   const settings = useSystemSettings();
   // After "אישור תשלום": a ready WhatsApp message to the customer that the payment arrived.
@@ -501,9 +563,7 @@ function OrderSheet({
     setErr(null);
     try {
       await onAction(o, a);
-      setConfirmCancel(false);
     } catch (e) {
-      setConfirmCancel(false);
       setErr(e instanceof Error ? e.message : T.saveError);
     } finally {
       setBusy(null);
@@ -516,70 +576,100 @@ function OrderSheet({
         open
         onOpenChange={(v) => !v && !busy && onClose()}
         title={OPS.orderDetails}
+        quietOpen={editing}
         footer={
-          // "ביטול הזמנה" was removed from here: "ביטול אישור" and "מחיקה" cover it.
-          actions.filter((a) => a !== "cancel").length === 0 ? (
-            <Button variant="outline" className="h-11 sm:h-10" onClick={onClose}>
-              {T.close}
-            </Button>
-          ) : (
-            <>
-              {actions.includes("unapprove") && o.order_type !== "stall" && (
-                <Button variant="outline" className="h-11 sm:h-10" disabled={!!busy} onClick={() => act("unapprove")}>
-                  <Undo2 className="h-4 w-4" aria-hidden="true" />
-                  {busy === "unapprove" ? T.saving : ACTION_LABEL.unapprove}
-                </Button>
-              )}
-              {actions.includes("complete") && (
-                <Button
-                  variant={actions.includes("approve") ? "outline" : "default"}
-                  className="h-11 sm:h-10"
-                  disabled={!!busy}
-                  onClick={() => act("complete")}
-                >
-                  <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                  {busy === "complete" ? T.saving : ACTION_LABEL.complete}
-                </Button>
-              )}
-              {actions.includes("approve") && (
-                <Button className="h-11 sm:h-10" disabled={!!busy} onClick={() => act("approve")}>
-                  <CreditCard className="h-4 w-4" aria-hidden="true" />
-                  {busy === "approve" ? T.saving : ACTION_LABEL.approve}
-                </Button>
-              )}
-            </>
-          )
+          // One line on a phone too. "ביטול הזמנה" was removed from here: "ביטול אישור" and "מחיקה" cover it.
+          <div className="flex w-full items-center gap-2">
+            {actions.includes("unapprove") && o.order_type !== "stall" && (
+              <Button variant="outline" className="h-11 flex-1 px-3" disabled={!!busy} onClick={() => act("unapprove")}>
+                <Undo2 className="h-4 w-4" aria-hidden="true" />
+                {busy === "unapprove" ? T.saving : ACTION_LABEL.unapprove}
+              </Button>
+            )}
+            {(["reopen", "restore"] as const).map(
+              (a) =>
+                actions.includes(a) && (
+                  <Button key={a} variant="outline" className="h-11 flex-1 px-3" disabled={!!busy} onClick={() => act(a)}>
+                    <Undo2 className="h-4 w-4" aria-hidden="true" />
+                    {busy === a ? T.saving : ACTION_LABEL[a]}
+                  </Button>
+                ),
+            )}
+            {actions.includes("complete") && (
+              <Button
+                variant={actions.includes("approve") ? "outline" : "default"}
+                className="h-11 flex-1 px-3"
+                disabled={!!busy}
+                onClick={() => act("complete")}
+              >
+                <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                {busy === "complete" ? T.saving : ACTION_LABEL.complete}
+              </Button>
+            )}
+            {actions.includes("approve") && (
+              <Button className="h-11 flex-1 px-3" disabled={!!busy} onClick={() => act("approve")}>
+                <CreditCard className="h-4 w-4" aria-hidden="true" />
+                {busy === "approve" ? T.saving : ACTION_LABEL.approve}
+              </Button>
+            )}
+            {actions.filter((a) => a !== "cancel").length === 0 && (
+              <Button variant="outline" className="h-11 flex-1" onClick={onClose}>
+                {T.close}
+              </Button>
+            )}
+            {onDelete && o.order_type !== "stall" && (
+              <IconButton
+                label="מחיקת ההזמנה לגמרי"
+                className="text-destructive hover:bg-destructive/10 disabled:opacity-50 [&>span]:left-0 [&>span]:translate-x-0"
+                disabled={!!busy || deleting}
+                onClick={() => setConfirmDelete(true)}
+              >
+                <Trash2 className="size-4" aria-hidden="true" />
+              </IconButton>
+            )}
+          </div>
         }
       >
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex items-start gap-2.5">
           <StatusBadge status={o.status} />
-          <Badge variant="outline">{ORDER_TYPE_LABELS[o.order_type]}</Badge>
-          <Badge variant="outline">{isDelivery(o) ? T.delivery : T.pickup}</Badge>
-          {o.is_member && <Badge variant="secondary">לקוח קבוע</Badge>}
-          <Badge variant="outline">דרך {sourceText(o)}</Badge>
+          <p className="min-w-0 pt-0.5 text-sm text-muted-foreground">
+            {[
+              !canApprove && o.status === "pending_payment" && "מחכה לאישור",
+              formatDateTime(o.created_at),
+              o.order_type !== "live" && ORDER_TYPE_LABELS[o.order_type],
+              o.is_member && "לקוח קבוע",
+              o.source && `דרך ${o.source}`,
+              o.approved_by_name && `אושרה על ידי ${o.approved_by_name}`,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </p>
         </div>
-        <p className="text-xs text-muted-foreground">{formatDateTime(o.created_at)}</p>
 
-        <OrderNotes order={o} />
-        <OrderStallPicker order={o} stalls={stalls} onPatch={onPatch} />
+        {!editing && <OrderNotes order={o} />}
+        {!editing && <OrderStallPicker order={o} stalls={stalls} onPatch={onPatch} />}
         <RefundBox order={o} onPatch={onPatch} />
 
-        {confirmLink && (
+        {!editing && confirmLink && (
           <a
             href={confirmLink}
             target="_blank"
             rel="noopener noreferrer"
-            className="flex min-h-12 items-center justify-center gap-2 rounded-md bg-[#25D366] px-3 text-base font-medium text-white hover:bg-[#1ebe5a]"
+            className="flex min-h-12 items-center justify-center gap-2 rounded-md bg-whatsapp px-3 text-base font-medium text-[#06301f] hover:bg-whatsapp/90"
           >
             <MessageCircle className="h-5 w-5" aria-hidden="true" />
             שליחת אישור תשלום ללקוח בוואטסאפ
           </a>
         )}
 
-        <section className="space-y-1.5 rounded-md border p-3 text-sm">
+        {editing ? (
+          <OrderEdit order={o} stalls={stalls} onPatch={onPatch} whatsApp={confirmLink ? { href: confirmLink, label: "לשלוח ללקוח שהתשלום אושר" } : null} />
+        ) : (
+          <>
+        <section className="border-t border-line pt-3">
           <p className="font-medium">{o.customer_name || "—"}</p>
           {o.customer_phone && (
-            <a href={`tel:${o.customer_phone}`} dir="ltr" className="inline-flex items-center gap-1 text-primary">
+            <a href={`tel:${o.customer_phone}`} dir="ltr" className="inline-flex min-h-11 items-center gap-2 tabular-nums underline underline-offset-2">
               <Phone className="h-3.5 w-3.5" aria-hidden="true" />
               {o.customer_phone}
             </a>
@@ -592,14 +682,14 @@ function OrderSheet({
           )}
         </section>
 
-        <section className="rounded-md border text-sm">
-          <p className="border-b px-3 py-2 font-medium">{OPS.items}</p>
+        <section className="border-t border-line pt-3 text-[15px]">
+          <p className="pb-1 text-sm text-muted-foreground">{OPS.items}</p>
           {o.items.length === 0 ? (
-            <p className="px-3 py-2 text-muted-foreground">{T.none}</p>
+            <p className="py-2 text-muted-foreground">{T.none}</p>
           ) : (
-            <ul className="divide-y">
+            <ul className="divide-y divide-line">
               {o.items.map((it, i) => (
-                <li key={`${it.productId}-${i}`} className="flex justify-between gap-2 px-3 py-2">
+                <li key={`${it.productId}-${i}`} className="flex justify-between gap-2 py-2">
                   <span>
                     {it.title} <span className="text-muted-foreground">×{it.qty}</span>
                   </span>
@@ -608,7 +698,7 @@ function OrderSheet({
               ))}
             </ul>
           )}
-          <div className="space-y-1 border-t px-3 py-2">
+          <div className="space-y-1 border-t border-line py-2">
             {o.delivery_fee > 0 && (
               <p className="flex justify-between text-muted-foreground">
                 <span>{OPS.deliveryFee}</span>
@@ -627,36 +717,19 @@ function OrderSheet({
             </p>
           </div>
         </section>
+          </>
+        )}
 
-        <dl className="grid grid-cols-[auto,1fr] gap-x-3 gap-y-1.5 text-sm">
-          <dt className="text-muted-foreground">{OPS.payment}</dt>
-          <dd>{o.payment_method ? PAYMENT_LABELS[o.payment_method] : "—"}</dd>
-          {o.approved_by_name && (
-            <>
-              <dt className="text-muted-foreground">{OPS.approvedBy}</dt>
-              <dd>{o.approved_by_name}</dd>
-            </>
-          )}
-        </dl>
+        {!editing && (
+          <p className="text-sm text-muted-foreground">
+            {OPS.payment}: {o.payment_method ? PAYMENT_LABELS[o.payment_method] : "—"}
+          </p>
+        )}
 
         {err && (
           <p role="alert" className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">
             {err}
           </p>
-        )}
-
-        {onDelete && o.order_type !== "stall" && (
-          <div className="border-t pt-3">
-            <Button
-              variant="ghost"
-              className="h-11 w-full text-destructive hover:bg-destructive/10 hover:text-destructive"
-              disabled={!!busy || deleting}
-              onClick={() => setConfirmDelete(true)}
-            >
-              <Trash2 className="h-4 w-4" aria-hidden="true" />
-              מחיקת ההזמנה לגמרי
-            </Button>
-          </div>
         )}
       </FormSheet>
       <ConfirmDialog
@@ -683,6 +756,29 @@ function OrderSheet({
   );
 }
 
+/** A greeting or a note inside an open row: an icon and the text, no box. */
+function Note({ icon: Icon, label, text, clamp }: { icon: typeof Gift; label: string; text: string; clamp?: boolean }) {
+  return (
+    <span className="flex items-start gap-1.5">
+      <Icon className="mt-0.5 size-4 shrink-0" role="img" aria-label={label} />
+      <span className={cn("min-w-0 whitespace-pre-wrap break-words", clamp && "line-clamp-2")}>{text.trim()}</span>
+    </span>
+  );
+}
+
+/** On a phone's row, under the amount: money to send back first, then the status in a word. */
+function RowState({ o, canApprove }: { o: StaffOrder; canApprove: boolean }) {
+  if (o.refund_due !== null && !o.refunded_at) return <Pill tone="warn">להחזיר {ils(o.refund_due)}</Pill>;
+  if (o.status === "pending_payment")
+    return <span className="text-muted-foreground">{!canApprove ? "מחכה לאישור" : o.payment_method ? PAYMENT_LABELS[o.payment_method] : ""}</span>;
+  return <Pill tone={o.status === "approved" || o.status === "completed" ? "ok" : "grey"}>{o.status === "approved" ? "מאושר" : T.status[o.status] ?? o.status}</Pill>;
+}
+
+/** In place of the approve button, for people who don't approve orders. */
+function AwaitingApproval({ className }: { className?: string }) {
+  return <span className={cn("block text-sm text-muted-foreground", className)}>מחכה לאישור</span>;
+}
+
 function QuickApprove({
   busy,
   onApprove,
@@ -696,7 +792,7 @@ function QuickApprove({
   undo?: boolean;
 }) {
   return (
-    <Button size="sm" variant={undo ? "outline" : "default"} className={cn("h-10", className)} disabled={busy} onClick={onApprove}>
+    <Button size="sm" variant={undo ? "outline" : "default"} className={cn("h-11 sm:h-11 md:h-11", className)} disabled={busy} onClick={onApprove}>
       {undo ? <Undo2 className="h-4 w-4" aria-hidden="true" /> : <CreditCard className="h-4 w-4" aria-hidden="true" />}
       {busy ? T.saving : undo ? "ביטול אישור" : OPS.approvePayment}
     </Button>
@@ -775,7 +871,7 @@ function OrderStallPicker({ order: o, stalls, onPatch }: { order: StaffOrder; st
   }
 
   return (
-    <div className="rounded-md border p-3">
+    <div className="border-t border-line pt-3">
       <label className="text-sm font-medium" htmlFor={`stall-${o.id}`}>
         {delivery ? "השליח לוקח מהדוכן" : "דוכן האיסוף"}
       </label>
@@ -784,7 +880,7 @@ function OrderStallPicker({ order: o, stalls, onPatch }: { order: StaffOrder; st
           id={`stall-${o.id}`}
           value={to}
           onChange={(e) => setTo(e.target.value)}
-          className="h-11 min-w-0 flex-1 rounded-md border bg-background px-2 text-sm sm:h-10"
+          className="h-11 min-w-0 flex-1 rounded-md border bg-card px-2 text-base"
         >
           {!o.pickup_stall_id && <option value="">בחרו דוכן</option>}
           {options.map((s) => (

@@ -82,7 +82,7 @@ export async function loadStallSplit(admin: Admin, opts: { now?: Date } = {}): P
 
   const historyFrom = israelTimeToDate(addDays(week.weekStart, -21), 0).toISOString();
   const historyTo = israelTimeToDate(week.weekStart, 0).toISOString();
-  const [weekRes, stallsRes, productsRes, invRes, planRes, ordersRes, historyRes, linesRes, webRes] = await Promise.all([
+  const [weekRes, stallsRes, productsRes, invRes, planRes, ordersRes, historyRes, linesRes, webRes, lockedRes] = await Promise.all([
     admin
       .from("business_weeks")
       // "*" so newer columns (split_reset_*, migration 048) come along when they exist.
@@ -120,6 +120,8 @@ export async function loadStallSplit(admin: Admin, opts: { now?: Date } = {}): P
       range,
       week.weekStart,
     ),
+    // Needed only once the split is locked; asked for here to save a trip.
+    admin.from("stall_inventory").select("stall_id, product_id, stock"),
   ]);
   const err =
     weekRes.error ?? stallsRes.error ?? productsRes.error ?? invRes.error ?? planRes.error ?? ordersRes.error ?? historyRes.error ?? linesRes.error ?? webRes.error;
@@ -171,7 +173,7 @@ export async function loadStallSplit(admin: Admin, opts: { now?: Date } = {}): P
 
   const lockedStock: StallQty = new Map();
   if (lockedAt) {
-    const { data, error } = await admin.from("stall_inventory").select("stall_id, product_id, stock");
+    const { data, error } = lockedRes;
     if (error) throw new Error(`stall split stock: ${error.message}`);
     for (const r of data ?? []) addQty(lockedStock, String(r.stall_id), String(r.product_id), Number(r.stock) || 0);
   }

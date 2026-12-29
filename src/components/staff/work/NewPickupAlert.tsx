@@ -55,7 +55,7 @@ export function NewPickupAlert({ stallId, orders, active }: { stallId: string; o
   if (fresh.length === 0) return null;
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="alertdialog" aria-modal="true" aria-labelledby="new-pickup-title">
-      <div className="relative w-full max-w-md rounded-xl bg-background p-5 shadow-xl">
+      <div className="relative w-full max-w-md rounded-xl bg-card p-5 shadow-xl">
         <button
           type="button"
           onClick={() => setFresh([])}

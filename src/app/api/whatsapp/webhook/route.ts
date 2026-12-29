@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { WHATSAPP_APP_SECRET, WHATSAPP_VERIFY_TOKEN } from "@/lib/constants";
 import { lowerStatuses, parseWebhook, verifySignature } from "@/lib/whatsapp-webhook";
+import { isOptOutText } from "@/lib/staff/marketing/consent";
+import { optOutPhone } from "@/lib/staff/marketing/opt-out";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -64,6 +66,9 @@ export async function POST(req: NextRequest) {
         { onConflict: "wa_message_id", ignoreDuplicates: true },
       );
       if (error) throw error;
+
+      // "הסר" stops advertisements at once. If it fails, Meta sends the message again.
+      for (const m of messages) if (isOptOutText(m.body)) await optOutPhone(admin, m.phone);
     }
 
     for (const s of statuses) {

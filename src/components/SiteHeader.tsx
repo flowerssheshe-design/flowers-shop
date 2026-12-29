@@ -13,6 +13,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
+import { SIGNED_OUT_EVENT } from "@/lib/customer";
 import type { SessionUser } from "@/types";
 
 type Props = {
@@ -32,6 +33,7 @@ export function SiteHeader({ cartCount, onCartClick, user, hasSubmittedOrder }: 
     } catch {
       // ignore
     }
+    window.dispatchEvent(new Event(SIGNED_OUT_EVENT));
     router.replace("/");
     router.refresh();
   }
@@ -42,7 +44,8 @@ export function SiteHeader({ cartCount, onCartClick, user, hasSubmittedOrder }: 
     { href: storeHref, label: "חנות" },
     { href: "/#about", label: "אודות" },
     { href: "/#contact", label: "צור קשר" },
-    { href: user ? "/profile" : "/login", label: "פרטי החשבון" },
+    // Signed out, "התחברות / הרשמה" below already leads there.
+    ...(user ? [{ href: "/profile", label: "פרטי החשבון" }] : []),
   ];
 
   function closeMobileMenu() {
@@ -56,7 +59,13 @@ export function SiteHeader({ cartCount, onCartClick, user, hasSubmittedOrder }: 
 
   return (
     <>
-      <header className="sticky top-0 z-[60] border-b border-primary/10 bg-background/85 backdrop-blur supports-[backdrop-filter]:bg-background/70">
+      <a
+        href="#main"
+        className="sr-only focus:not-sr-only focus:fixed focus:start-3 focus:top-3 focus:z-[100] focus:rounded-full focus:bg-primary focus:px-5 focus:py-3 focus:font-bold focus:text-primary-foreground"
+      >
+        דילוג לתוכן
+      </a>
+      <header className="sticky top-0 z-[60] border-b border-primary/10 bg-background/95 backdrop-blur">
       <div className="container flex items-center justify-between overflow-x-hidden py-3 sm:py-4">
         {/* Logo / Brand */}
         <Link
@@ -99,7 +108,7 @@ export function SiteHeader({ cartCount, onCartClick, user, hasSubmittedOrder }: 
                 <button
                   type="button"
                   onClick={() => void logout()}
-                  className="inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-sm font-medium text-foreground/80 transition hover:bg-accent hover:text-primary md:text-base"
+                  className="inline-flex min-h-11 items-center gap-1 rounded-full px-3 text-sm font-medium text-foreground/80 transition hover:bg-accent hover:text-primary md:text-base"
                 >
                   <LogOut className="h-4 w-4" />
                   התנתק
@@ -115,7 +124,7 @@ export function SiteHeader({ cartCount, onCartClick, user, hasSubmittedOrder }: 
                 onClick={onCartClick}
                 aria-label="פתח עגלה"
                 className={cn(
-                  "relative shrink-0 rounded-full px-3",
+                  "relative min-w-11 shrink-0 rounded-full px-3",
                   cartCount > 0
                     ? "bg-primary text-primary-foreground hover:bg-primary/90"
                     : "",
@@ -142,7 +151,7 @@ export function SiteHeader({ cartCount, onCartClick, user, hasSubmittedOrder }: 
             aria-label="פתח עגלה"
             onClick={onCartClick}
             className={cn(
-              "relative shrink-0 rounded-full px-3",
+              "relative min-w-11 shrink-0 rounded-full px-3",
               cartCount > 0
                 ? "bg-primary text-primary-foreground hover:bg-primary/90"
                 : "",
@@ -160,6 +169,7 @@ export function SiteHeader({ cartCount, onCartClick, user, hasSubmittedOrder }: 
             variant="ghost"
             size="default"
             aria-label="תפריט"
+            className="-me-2 min-w-11 rounded-full px-3"
             onClick={() => setMobileMenuOpen(true)}
           >
             <Menu className="h-5 w-5" />
@@ -174,7 +184,7 @@ export function SiteHeader({ cartCount, onCartClick, user, hasSubmittedOrder }: 
           <DialogHeader>
             <DialogTitle>תפריט</DialogTitle>
           </DialogHeader>
-          <nav aria-label="תפריט נייד" className="mt-2 flex flex-col gap-1">
+          <nav aria-label="תפריט נייד" className="flex flex-col gap-1 p-2">
             {navLinks.map((link) => (
               <MobileNavItem
                 key={link.href}
@@ -187,7 +197,7 @@ export function SiteHeader({ cartCount, onCartClick, user, hasSubmittedOrder }: 
               <button
                 type="button"
                 onClick={handleLogout}
-                className="flex items-center gap-2 rounded-full px-3 py-2 text-right text-sm font-medium text-foreground/80 transition hover:bg-accent hover:text-primary"
+                className="flex min-h-12 items-center gap-2 rounded-xl px-4 text-start text-base font-medium text-foreground/80 transition hover:bg-accent hover:text-primary"
               >
                 <LogOut className="h-4 w-4" />
                 התנתק
@@ -217,7 +227,7 @@ function NavItem({
     <li>
       <Link
         href={href}
-        className="rounded-full px-3 py-1.5 text-sm font-medium text-foreground/80 transition hover:bg-accent hover:text-primary md:text-base"
+        className="inline-flex min-h-11 items-center rounded-full px-3 text-sm font-medium text-foreground/80 transition hover:bg-accent hover:text-primary md:text-base"
       >
         {label}
       </Link>
@@ -238,7 +248,7 @@ function MobileNavItem({
     <Link
       href={href}
       onClick={onClick}
-      className="block w-full rounded-full px-3 py-2 text-center text-sm font-medium text-foreground/80 transition hover:bg-accent hover:text-primary"
+      className="flex min-h-12 w-full items-center rounded-xl px-4 text-base font-medium text-foreground/80 transition hover:bg-accent hover:text-primary"
     >
       {label}
     </Link>

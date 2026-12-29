@@ -6,37 +6,38 @@ const labels = (who: StaffIdentity) => tabsFor(who).map((t) => t.label);
 
 describe("tabsFor", () => {
   it("owner and partner: now / money (with pay) / bouquets / team / more", () => {
-    expect(labels({ role: "owner", roles: ["owner"], work_types: [] })).toEqual(["עכשיו", "כסף", "זרים", "צוות", "עוד"]);
+    expect(labels({ role: "owner", roles: ["owner"], work_types: [] })).toEqual(["השבוע", "כסף", "זרים", "צוות", "עוד"]);
   });
 
-  it("ops manager: week / Friday in the field / team", () => {
-    expect(labels({ role: "ops_manager", roles: ["ops_manager"], work_types: [] })).toEqual(["השבוע", "שישי בשטח", "צוות"]);
+  it("ops manager: Friday and their own page", () => {
+    expect(labels({ role: "ops_manager", roles: ["ops_manager"], work_types: [] })).toEqual(["יום שישי", "מהלך השבוע", "אזור אישי"]);
   });
 
-  it("single-screen roles get one tab (no bar)", () => {
-    expect(labels({ role: "worker", work_types: ["stall_seller"] })).toEqual(["דוכן"]);
-    expect(labels({ role: "worker", work_types: ["supply_runner"] })).toEqual(["נהג"]);
-    expect(labels({ role: "worker", work_types: ["courier"] })).toEqual(["משלוחים"]);
-    expect(labels({ role: "customer_manager", roles: ["customer_manager"], work_types: [] })).toEqual(["הזמנות"]);
+  it("a worker gets their own page and their job; whoever approves orders starts with the orders", () => {
+    expect(labels({ role: "worker", work_types: ["stall_seller"] })).toEqual(["אזור אישי", "דוכן"]);
+    expect(labels({ role: "worker", work_types: [] })).toEqual(["אזור אישי"]);
+    expect(labels({ role: "worker", work_types: ["supply_runner"] })).toEqual(["אזור אישי", "נהג"]);
+    expect(labels({ role: "worker", work_types: ["courier"] })).toEqual(["אזור אישי", "משלוחים"]);
+    expect(labels({ role: "customer_manager", roles: ["customer_manager"], work_types: [] })).toEqual(["הזמנות", "אזור אישי"]);
   });
 
-  it("extra jobs add a tab each, at most 4", () => {
-    expect(tabsFor({ role: "ops_manager", roles: ["ops_manager", "customer_manager"], work_types: ["courier"] })).toHaveLength(4);
-    expect(labels({ role: "customer_manager", roles: ["customer_manager"], work_types: ["courier"] })).toEqual(["הזמנות", "משלוחים"]);
+  it("extra jobs add a tab each, at most 4 and their own page", () => {
+    expect(tabsFor({ role: "ops_manager", roles: ["ops_manager", "customer_manager"], work_types: ["stall_seller", "supply_runner", "courier"] })).toHaveLength(6);
+    expect(labels({ role: "customer_manager", roles: ["customer_manager"], work_types: ["courier"] })).toEqual(["הזמנות", "משלוחים", "אזור אישי"]);
   });
 
   it("a manager scheduled at a stall gets it first and loses no tab; otherwise no stall tab", () => {
     const both: StaffIdentity = { role: "ops_manager", roles: ["ops_manager", "customer_manager"], work_types: ["stall_seller"] };
-    expect(tabsFor(both, true).map((t) => t.label)).toEqual(["דוכן", "השבוע", "שישי בשטח", "צוות", "הזמנות"]);
-    expect(labels(both)).toEqual(["השבוע", "שישי בשטח", "צוות", "הזמנות"]);
+    expect(tabsFor(both, true).map((t) => t.label)).toEqual(["דוכן", "יום שישי", "מהלך השבוע", "הזמנות", "אזור אישי"]);
+    expect(labels(both)).toEqual(["יום שישי", "מהלך השבוע", "הזמנות", "אזור אישי"]);
     const owner: StaffIdentity = { role: "owner", roles: ["owner"], work_types: [] };
-    expect(tabsFor(owner, true).map((t) => t.label)).toEqual(["דוכן", "עכשיו", "כסף", "זרים", "צוות", "עוד"]);
+    expect(tabsFor(owner, true).map((t) => t.label)).toEqual(["דוכן", "השבוע", "כסף", "זרים", "צוות", "עוד"]);
     expect(activeTab(tabsFor(owner, true), "/staff/stall")?.key).toBe("stall");
     expect(activeTab(tabsFor(owner, true), "/staff/stalls")?.key).toBe("now");
   });
 
   it("a seller's own stall tab does not depend on the schedule", () => {
-    expect(labels({ role: "worker", work_types: ["stall_seller", "courier"] })).toEqual(["דוכן", "משלוחים"]);
+    expect(labels({ role: "worker", work_types: ["stall_seller", "courier"] })).toEqual(["אזור אישי", "דוכן", "משלוחים"]);
   });
 });
 
@@ -52,9 +53,10 @@ describe("activeTab", () => {
     expect(activeTab(ops, "/staff/stalls")?.key).toBe("field");
   });
 
-  it("the owner's other pages belong to 'more'; my area to none", () => {
+  it("the owner's other pages belong to 'more'; my area to none, and to 'שלי' for the others", () => {
     expect(activeTab(owner, "/staff/customers")?.key).toBe("more");
     expect(activeTab(owner, "/staff/me")).toBeNull();
+    expect(activeTab(ops, "/staff/me")?.key).toBe("me");
     expect(activeTab(ops, "/staff/orders")).toBeNull();
   });
 

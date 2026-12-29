@@ -14,6 +14,8 @@ export type SummaryClosing = {
   stall_id: string;
   lines: ClosingLine[];
   gap_note?: string | null;
+  /** Counted minus what the sales say; null when nothing was counted. */
+  cashGap?: number | null;
 };
 
 export type SummaryStallSale = {
@@ -77,6 +79,8 @@ export type StallRowSummary = {
   peakHour: string | null;
   gap: number;
   gapNote: string | null;
+  /** Counted cash minus what the sales say (0 = right, or not counted). */
+  cashGap: number;
 };
 
 export type WeekSummary = {
@@ -100,6 +104,7 @@ export type WeekSummary = {
   sellers: { name: string; sales: number; revenue: number }[] | null;
 };
 
+const shekels = (n: number) => `₪${n.toLocaleString("he-IL")}`;
 const round2 = (n: number) => Math.round(n * 100) / 100;
 const num = (v: unknown) => {
   const n = Number(v);
@@ -275,9 +280,10 @@ export function buildWeekSummary(input: SummaryInput): WeekSummary {
         peakHour: peak,
         gap,
         gapNote: c?.gap_note ?? null,
+        cashGap: round2(c?.cashGap ?? 0),
       };
     })
-    .filter((s) => s.revenue > 0 || s.bouquets > 0 || s.gap > 0)
+    .filter((s) => s.revenue > 0 || s.bouquets > 0 || s.gap > 0 || s.cashGap !== 0)
     .sort((a, b) => b.revenue - a.revenue);
 
   // ---- Discounts and donations ----
@@ -345,6 +351,15 @@ export function buildWeekSummary(input: SummaryInput): WeekSummary {
 
   // ---- News: what really stands out, most important first ----
   const news: NewsCard[] = [];
+  const short = stalls.filter((s) => s.cashGap < 0).sort((a, b) => a.cashGap - b.cashGap);
+  if (short.length > 0) {
+    news.push({
+      key: "cash",
+      tone: "bad",
+      title: short.length === 1 ? `חסרים ${shekels(-short[0].cashGap)} בקופה של ${short[0].name}` : `חסר כסף בקופה ב-${short.length} דוכנים`,
+      text: short.length === 1 ? (short[0].gapNote ? `הסבר מהסגירה: ${short[0].gapNote}` : "בלי הסבר בסגירת שישי.") : short.map((s) => `${s.name}: ${shekels(-s.cashGap)}`).join(", "),
+    });
+  }
   const bigGap = stalls.filter((s) => s.gap >= GAP_NEEDS_NOTE).sort((a, b) => b.gap - a.gap)[0];
   if (bigGap) {
     news.push({

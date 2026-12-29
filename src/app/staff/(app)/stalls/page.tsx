@@ -8,11 +8,11 @@ import { preload } from "@/lib/staff/preload-server";
 
 export const dynamic = "force-dynamic";
 
-/** The ops manager's "שישי בשטח". The owner gets "דוכנים › ניהול", or this one with ?as=ops. */
+/** The ops manager's "יום שישי". The owner gets "דוכנים › ניהול", or this one with ?as=ops. */
 export default async function Page({ searchParams }: { searchParams: Promise<{ as?: string }> }) {
   const { employee } = await requireStaffPage("stalls");
   if (!hasRole(employee, "owner") || (await searchParams).as === "ops") {
-    const data = await preload(["/api/staff/closing", "/api/staff/supply"]);
+    const data = await preload(["/api/staff/closing/friday"]);
     return (
       <Preload data={data}>
         <OpsField />

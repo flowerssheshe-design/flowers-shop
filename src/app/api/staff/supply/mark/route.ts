@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireStaff } from "@/lib/staff/guard";
+import { canDecideDistribution } from "@/lib/staff/work/distribution";
 import { addDays } from "@/lib/staff/week";
 import { missing061, NEED_061 } from "@/lib/staff/work/m061";
 import { jsonError, parseBody, workContext } from "@/lib/staff/work/server";
@@ -15,7 +16,7 @@ const Body = z.object({
   undo: z.boolean().optional(),
 });
 
-/** The driver's "סיימתי לבדוק" (at the supplier) and "אספתי" (end of the day, per stall). */
+/** "אספתי" (end of the day, per stall), and "סיימתי לספור" of what came from the supplier (managers only). */
 export async function POST(req: Request) {
   const guard = await requireStaff(["supply", "stalls"]);
   if (!guard.ok) return guard.response;
@@ -23,6 +24,8 @@ export async function POST(req: Request) {
   if (!body.ok) return body.response;
   const v = body.data;
   if (v.kind === "collected" && !v.stall_id) return jsonError("חסר דוכן", 400);
+  // The ops manager counts what came, not the driver (owner, 2026-12-28).
+  if (v.kind === "supplier_checked" && !canDecideDistribution(guard.session.employee)) return jsonError("מנהל התפעול סופר מה הגיע.", 403);
   try {
     const { admin, week } = await workContext();
     const friday = addDays(week.weekStart, 5);

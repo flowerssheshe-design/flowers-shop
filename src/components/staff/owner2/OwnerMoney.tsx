@@ -1,20 +1,23 @@
 "use client";
 
 // The owner's "כסף" (owner 2026-12-20, like the "דוכנים" page): a period
-// slider (one Friday, or a range), the net profit, a ring for income
-// (stalls · website) and one for expenses (supplier · pay · other), how it was
-// paid, and for a range a bar per Friday. "הספק" (owners only, moved here from
+// slider (one Friday, or a range), the net profit, then one surface of rows
+// that open in place (2026-12-28: not a page of squares): income (stalls ·
+// website), expenses (supplier · pay · other) and how it was paid. For a range
+// also a bar per Friday. "הספק" (owners only, moved here from
 // the supplier page on 2026-12-09): one week's price per bouquet, cost, paid.
 
 import * as React from "react";
 import Link from "next/link";
 import { StaffPageHeader } from "@/components/staff/StaffShell";
-import { Box, Btn, Fold, Line, Muted, Quiet, ils } from "@/components/staff/ui/kit";
-import { useToast } from "@/components/ui/toaster";
+import { MoneyField, SaveNote, useAutosave } from "@/components/staff/ui/autosave";
+import { lineTotal, unitFromTotal } from "@/lib/staff/owner/unit-cost";
+import { Box, Muted, ils } from "@/components/staff/ui/kit";
 import { opsFetch } from "@/lib/staff/ops/client";
 import { T } from "@/lib/staff/labels";
 import { useJson } from "@/components/staff/ops2/OpsWeek";
-import { COLORS, Donut } from "@/components/staff/owner/payroll/SummarySection";
+import { FoldRow, Head, Lead, PartLine } from "@/components/staff/owner/payroll/FlowParts";
+import { COLORS } from "@/components/staff/owner/payroll/SummarySection";
 import { PERIODS, PeriodSlider } from "@/components/staff/owner2/StallStatsView";
 import { cn } from "@/lib/utils";
 
@@ -39,6 +42,8 @@ const addDays = (iso: string, n: number) => {
 };
 const friday = (weekStart: string) => addDays(weekStart, 5);
 const signed = (n: number) => (n < 0 ? `−${ils(-n)}` : ils(n));
+/** The minus stays on the left of the number inside Hebrew text. */
+const money = (n: number) => <bdi dir="ltr">{signed(n)}</bdi>;
 
 type Sum = { income: number; stalls: number; website: number; supplier: number; pay: number; other: number; net: number };
 function sumWeeks(weeks: MoneyWeek[]): Sum {
@@ -99,95 +104,144 @@ export function OwnerMoney({ tabs }: { tabs?: React.ReactNode }) {
   const paid = data
     ? sumPaid(chosen.map((w) => data.payments.byWeek?.[w.weekStart] ?? (w.isCurrent ? data.payments.week : undefined)))
     : null;
+  const fridays = chosen.map((w) => friday(w.weekStart)).sort();
+  /** One row open at a time; it stays open while the period changes. */
+  const [open, setOpen] = React.useState<string | null>(null);
+  const rowOf = (key: string) => ({ open: open === key, onToggle: () => setOpen(open === key ? null : key) });
+  const most = Math.max(1, t.income, out);
   const notYet = single !== null && friday(single) > today;
 
   return (
     <>
       <StaffPageHeader title="כסף" />
       {tabs}
-      <div className="flex flex-col gap-2.5 lg:max-w-3xl">
+      <div className="flex flex-col gap-5 lg:max-w-3xl">
         <PeriodSlider value={periodKey} onChange={pick} />
-      {money.error && <Quiet>{money.error}</Quiet>}
-      {!data && !money.error && <Quiet>טוען…</Quiet>}
-      {data && chosen.length === 0 && <Quiet>אין נתונים לתקופה הזאת</Quiet>}
-      {data && chosen.length > 0 && (
-        <>
-          <Box className="text-center">
-            <Muted>רווח נקי</Muted>
-            <div className={cn("text-3xl font-medium tabular-nums", t.net < 0 ? "text-[#7A3A2A]" : "text-[#2D5A3A]")}>{signed(t.net)}</div>
-            <Muted>
-              הכנסות {ils(t.income)} · הוצאות {ils(out)}
-            </Muted>
-            {notYet && <Muted className="mt-1 block text-xs">השישי עוד לא היה, אז ההוצאות צפויות והמכירות עוד לא נכנסו</Muted>}
-          </Box>
-          <div className="grid grid-cols-2 gap-2.5">
-            <Ring
-              title="הכנסות"
-              total={t.income}
-              rows={[
-                ["דוכנים", t.stalls, COLORS[0]],
-                ["אתר", t.website, COLORS[3]],
-              ]}
-            />
-            <Ring
-              title="הוצאות"
-              total={out}
-              rows={[
-                ["ספק", t.supplier, COLORS[2]],
-                ["שכר", t.pay, COLORS[1]],
-                ["אחר", t.other, COLORS[4]],
-              ]}
-            />
-          </div>
-          <WeekPaid paid={paid} />
-          {chosen.length > 1 && <NetBars weeks={[...chosen].sort((a, b) => a.weekStart.localeCompare(b.weekStart))} />}
-          {single && <SupplierCosts key={single} week={single} />}
-          <Link href="/staff/money?full=1" className="mt-1 min-h-11 py-2 text-center text-sm underline underline-offset-2">
-            כל הפירוט: חודש, מתחילת הדרך, הנמכרים ביותר
-          </Link>
-        </>
-      )}
+        {money.error && <Muted className="py-6 text-center">{money.error}</Muted>}
+        {!data && !money.error && <Muted className="py-6 text-center">טוען…</Muted>}
+        {data && chosen.length === 0 && <Muted className="py-6 text-center">אין נתונים לתקופה הזאת</Muted>}
+        {data && chosen.length > 0 && (
+          <>
+            <div className="px-1">
+              <Lead label="רווח נקי" value={signed(t.net)} tone={t.net < 0 ? "text-attention-ink" : "text-success"}>
+                {/* Two lines are always kept, so the rows stay in place when the period changes. */}
+                <div className="min-h-10 max-w-md text-[13px] leading-5 text-muted-foreground">
+                  {notYet
+                    ? "השישי עוד לא היה, אז ההוצאות צפויות והמכירות עוד לא נכנסו"
+                    : `${fridays.length === 1 ? `שישי ${short(fridays[0])}` : `${fridays.length} ימי שישי, ${short(fridays[0])} עד ${short(fridays[fridays.length - 1])}`}${t.income === 0 ? " · לא נכנסו מכירות" : ""}`}
+                </div>
+              </Lead>
+            </div>
+
+            <Box className="py-0.5">
+              <SplitRow
+                title="הכנסות"
+                total={t.income}
+                most={most}
+                color={COLORS[1]}
+                parts={[
+                  ["דוכנים", t.stalls, COLORS[0]],
+                  ["אתר", t.website, COLORS[3]],
+                ]}
+                {...rowOf("in")}
+              />
+              <SplitRow
+                title="הוצאות"
+                total={out}
+                most={most}
+                color={COLORS[0]}
+                parts={[
+                  ["ספק", t.supplier, COLORS[2]],
+                  ["שכר", t.pay, COLORS[1]],
+                  ["אחר", t.other, COLORS[4]],
+                ]}
+                {...rowOf("out")}
+              />
+              {paid && <PaidRow paid={paid} {...rowOf("paid")} />}
+              {single && <SupplierCosts key={single} week={single} onSaved={() => void money.reload()} {...rowOf("supplier")} />}
+            </Box>
+
+            {chosen.length > 1 && <NetBars key={periodKey} weeks={[...chosen].sort((a, b) => a.weekStart.localeCompare(b.weekStart))} />}
+            <Link href="/staff/money?full=1" className="inline-flex min-h-11 items-center self-start px-1 text-sm underline underline-offset-2">
+              כל הפירוט: חודש, מתחילת הדרך, הנמכרים ביותר
+            </Link>
+          </>
+        )}
       </div>
     </>
   );
 }
 
-/** A small ring with its legend underneath (income or expenses). */
-function Ring({ title, total, rows }: { title: string; total: number; rows: [string, number, string][] }) {
-  const [pick, setPick] = React.useState<number | null>(null);
+type Part = [label: string, amount: number, color: string];
+type Opening = { open: boolean; onToggle: () => void };
+
+const shareOf = (n: number, total: number) => (total > 0 ? Math.round((n / total) * 100) : 0);
+
+/** A thin bar; `of` is what its full width stands for. */
+function ThinBar({ parts, of }: { parts: Part[]; of: number }) {
   return (
-    <Box className="flex flex-col gap-2 px-3 py-3">
-      <Donut
-        small
-        slices={rows.map(([label, amount, color]) => ({ amount, color, label }))}
-        total={total}
-        top={title}
-        bottom=""
-        picked={pick}
-        onPick={setPick}
-      />
-      <div className="flex flex-col gap-1 text-[13px]">
-        {rows.map(([label, n, color], i) => (
-          <button
-            key={label}
-            type="button"
-            onClick={() => setPick(pick === i ? null : i)}
-            aria-pressed={pick === i}
-            className={cn("flex min-h-7 items-center justify-between gap-2 text-start transition-opacity", pick !== null && pick !== i && "opacity-40")}
-          >
-            <span className="flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ backgroundColor: color }} aria-hidden="true" />
-              {label}
-            </span>
-            <span className="tabular-nums">{ils(n)}</span>
-          </button>
-        ))}
-      </div>
-    </Box>
+    <span className="flex h-1.5 w-full overflow-hidden rounded-full bg-line" aria-hidden="true">
+      {parts.map(([label, n, color]) => (
+        <span key={label} className="transition-all duration-300" style={{ width: `${(Math.max(0, n) / of) * 100}%`, backgroundColor: color }} />
+      ))}
+    </span>
   );
 }
 
-/** The net profit of each Friday in a range; a loss hangs below the line. */
+/** Income or expenses: one calm bar on a shared scale; opened, it splits into its parts. */
+function SplitRow({ title, total, most, color, parts, open, onToggle }: { title: string; total: number; most: number; color: string; parts: Part[] } & Opening) {
+  return (
+    <FoldRow
+      title={title}
+      end={money(total)}
+      bar={<ThinBar of={most} parts={open ? parts : parts.map(([label, n]) => [label, n, color])} />}
+      open={open}
+      onToggle={onToggle}
+    >
+      {parts.map(([label, n, c]) => (
+        <PartLine key={label} color={c} name={label} share={shareOf(n, total)} amount={ils(n)} />
+      ))}
+    </FoldRow>
+  );
+}
+
+/** How the income was paid: the two biggest in a word, opened to all of them. */
+function PaidRow({ paid, open, onToggle }: { paid: Paid } & Opening) {
+  const parts: Part[] = [
+    ["מזומן", paid.cash, COLORS[0]],
+    ["ביט", paid.bit, COLORS[3]],
+    ["פייבוקס", paid.paybox, COLORS[4]],
+  ];
+  if (paid.other > 0) parts.push(["אחר", paid.other, COLORS[2]]);
+  const total = parts.reduce((a, [, n]) => a + n, 0);
+  const top = [...parts]
+    .filter(([, n]) => n > 0)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 2)
+    .map(([label, n]) => `${label} ${shareOf(n, total)}%`)
+    .join(" · ");
+  const waiting = paid.pending.count > 0;
+  return (
+    <FoldRow
+      title="איך שילמו"
+      sub={waiting && <span className="truncate">מחכים לתשלום ({paid.pending.count}) · {ils(paid.pending.amount)}</span>}
+      end={<span className="text-sm text-muted-foreground">{top || "עוד אין תשלומים"}</span>}
+      open={open}
+      onToggle={onToggle}
+    >
+      {total > 0 && (
+        <div className="pb-1.5">
+          <ThinBar parts={parts} of={total} />
+        </div>
+      )}
+      {parts.map(([label, n, c]) => (
+        <PartLine key={label} color={c} name={label} share={shareOf(n, total)} amount={ils(n)} />
+      ))}
+    </FoldRow>
+  );
+}
+
+/** The net profit of each Friday in a range; a loss is terracotta. Tap a bar for its exact number. */
 function NetBars({ weeks }: { weeks: MoneyWeek[] }) {
   const [picked, setPicked] = React.useState<number | null>(null);
   const nets = weeks.map((w) => w.finance.netProfit);
@@ -195,13 +249,19 @@ function NetBars({ weeks }: { weeks: MoneyWeek[] }) {
   const labeled = weeks.length <= 8;
   const shown = picked === null ? null : weeks[picked];
   return (
-    <Box className="py-3">
-      {!labeled && shown && (
-        <div className="mb-1 text-xs font-medium">
-          {short(friday(shown.weekStart))} · {signed(shown.finance.netProfit)}
-        </div>
-      )}
-      <div className={cn("flex items-end gap-1", labeled ? "h-32" : "h-20")}>
+    <div className="flex flex-col gap-2">
+      <Head
+        end={
+          shown && (
+            <span className="tabular-nums text-foreground">
+              {short(friday(shown.weekStart))} · {money(shown.finance.netProfit)}
+            </span>
+          )
+        }
+      >
+        רווח לפי שישי
+      </Head>
+      <div className={cn("flex items-end gap-1 px-1", labeled ? "h-32" : "h-20")}>
         {weeks.map((w, i) => {
           const v = nets[i];
           return (
@@ -210,9 +270,10 @@ function NetBars({ weeks }: { weeks: MoneyWeek[] }) {
               type="button"
               onClick={() => setPicked(picked === i ? null : i)}
               aria-label={`${short(friday(w.weekStart))}: ${signed(v)}`}
+              aria-pressed={picked === i}
               className="flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-0.5"
             >
-              {labeled && <span className="text-[11px] font-medium tabular-nums">{signed(v)}</span>}
+              {labeled && <span className="whitespace-nowrap text-[11px] tabular-nums">{money(Math.round(v))}</span>}
               <span
                 className="w-full rounded-t-sm transition-opacity"
                 style={{
@@ -226,64 +287,80 @@ function NetBars({ weeks }: { weeks: MoneyWeek[] }) {
           );
         })}
       </div>
-    </Box>
-  );
-}
-
-/** How the income was paid, as one split bar (cash · Bit · PayBox · other). */
-function WeekPaid({ paid }: { paid: Paid | null }) {
-  if (!paid) return null;
-  const rows: [string, number, string][] = [
-    ["מזומן", paid.cash, COLORS[0]],
-    ["ביט", paid.bit, COLORS[3]],
-    ["פייבוקס", paid.paybox, COLORS[4]],
-  ];
-  if (paid.other > 0) rows.push(["אחר", paid.other, COLORS[2]]);
-  const total = rows.reduce((a, [, n]) => a + n, 0);
-  return (
-    <Box className="flex flex-col gap-2 py-3">
-      {total > 0 && (
-        <div className="flex h-2.5 overflow-hidden rounded-full bg-[#ECE8DE]">
-          {rows.map(([label, n, color]) =>
-            n > 0 ? <span key={label} style={{ width: `${(n / total) * 100}%`, backgroundColor: color }} /> : null,
-          )}
-        </div>
-      )}
-      <div className="flex flex-wrap justify-between gap-x-3 gap-y-1 text-[13px]">
-        {rows.map(([label, n, color]) => (
-          <span key={label} className="flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: color }} aria-hidden="true" />
-            {label} <span className="tabular-nums">{ils(n)}</span>
-          </span>
-        ))}
-      </div>
-      {paid.pending.count > 0 && (
-        <Muted className="text-xs">
-          מחכים לתשלום ({paid.pending.count}) · {ils(paid.pending.amount)}
-        </Muted>
-      )}
-    </Box>
+    </div>
   );
 }
 
 type CostLine = { product_id: string; title: string; ordered: number; received: number | null; unit_cost: number | null };
 type CostWeek = { weekStart: string; paid: number | null; ready061: boolean; lines: CostLine[] };
 
-/** The week's supplier money: price per bouquet (× what came, or what was ordered), cost, paid. */
-function SupplierCosts({ week }: { week: string }) {
-  const { toast } = useToast();
+const COST_GRID = "grid grid-cols-[minmax(0,1fr)_5.25rem_6rem] items-center gap-x-2";
+const FIELD = "w-full border-transparent bg-line px-2";
+const saveWeek = (body: Record<string, unknown>) => opsFetch("/api/staff/supplier/weeks", { method: "PATCH", body });
+
+/** One bouquet: the price of one or of all of them; each fills the other, and it saves by itself. */
+function CostRow({ line, week, onSaved, onChange }: { line: CostLine; week: string; onSaved: () => void; onChange: (unit: number | null) => void }) {
+  const qty = line.received ?? line.ordered;
+  const field = useAutosave<number | null>({
+    value: line.unit_cost || null,
+    save: (unit_cost) => saveWeek({ week, lines: [{ product_id: line.product_id, unit_cost }] }),
+    onSaved,
+  });
+  const set = (v: number | null) => {
+    field.set(v);
+    onChange(v);
+  };
+  const unit = { ...field, set };
+  const all = {
+    ...field,
+    value: field.value === null ? null : lineTotal(field.value, qty),
+    set: (v: number | null) => set(v === null ? null : unitFromTotal(v, qty)),
+  };
+  return (
+    <div className="border-t border-line py-1.5">
+      <div className={COST_GRID}>
+        <span className="min-w-0">
+          <span className="line-clamp-2 break-words text-[15px] leading-tight">{line.title}</span>
+          <span className="block text-[13px] text-muted-foreground">{qty === 1 ? "זר אחד" : `${qty} זרים`}</span>
+        </span>
+        <MoneyField label={`מחיר לזר: ${line.title}`} field={unit} className={FIELD} />
+        <MoneyField label={`סך הכול: ${line.title}`} field={all} className={FIELD} />
+      </div>
+      <SaveNote field={field} />
+    </div>
+  );
+}
+
+function PaidField({ week, paid, total, onSaved }: { week: string; paid: number | null; total: number; onSaved: () => void }) {
+  const field = useAutosave<number | null>({ value: paid, save: (v) => saveWeek({ week, paid: v }), onSaved });
+  return (
+    <>
+      <div className="flex min-h-[52px] items-center justify-between gap-2 text-[15px]">
+        <span>שילמתי לספק</span>
+        <span className="flex items-center gap-2">
+          {total > 0 && field.value !== total && (
+            <button type="button" onClick={() => field.set(total, true)} className="min-h-11 text-sm underline underline-offset-2">
+              הכול
+            </button>
+          )}
+          <MoneyField label="שילמתי לספק" field={field} className="w-24 border-transparent bg-line px-2" />
+        </span>
+      </div>
+      <SaveNote field={field} />
+    </>
+  );
+}
+
+/** The week's supplier money: what each bouquet cost (× what came, or what was ordered), all of it, and what was paid. */
+function SupplierCosts({ week, open, onToggle, onSaved }: { week: string; onSaved: () => void } & Opening) {
   const [w, setW] = React.useState<CostWeek | null>(null);
   const [error, setError] = React.useState<string | null>(null);
-  const [cost, setCost] = React.useState<Record<string, string>>({});
-  const [paid, setPaid] = React.useState("");
-  const [busy, setBusy] = React.useState(false);
+  /** Typed and maybe not saved yet, so the sum moves while typing. */
+  const [typed, setTyped] = React.useState<Record<string, number | null>>({});
 
   const load = React.useCallback(async () => {
     try {
-      const d = await opsFetch<CostWeek>(`/api/staff/supplier/weeks?week=${week}`);
-      setW(d);
-      setCost(Object.fromEntries(d.lines.map((l) => [l.product_id, l.unit_cost === null ? "" : String(l.unit_cost)])));
-      setPaid(d.paid === null ? "" : String(d.paid));
+      setW(await opsFetch<CostWeek>(`/api/staff/supplier/weeks?week=${week}`));
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : T.loadError);
@@ -293,98 +370,51 @@ function SupplierCosts({ week }: { week: string }) {
     void load();
   }, [load]);
 
-  if (error) return <Quiet>{error}</Quiet>;
-  if (!w) return null;
+  if (error && !w) return <FoldRow title="הספק" sub={<span className="whitespace-normal">{error}</span>} />;
+  // The row holds its place while the week loads.
+  if (!w) return <FoldRow title="הספק" end={<span className="text-sm text-muted-foreground">…</span>} />;
   const lines = w.lines.filter((l) => (l.received ?? l.ordered) > 0);
   if (lines.length === 0 && w.paid === null) return null;
 
-  const qty = (l: CostLine) => l.received ?? l.ordered;
-  const lineCost = (l: CostLine) => qty(l) * (Number(cost[l.product_id]) || 0);
-  const total = lines.reduce((a, l) => a + lineCost(l), 0);
-  const changed = lines.filter((l) => (cost[l.product_id] ?? "") !== (l.unit_cost === null ? "" : String(l.unit_cost)));
-  const paidNum = paid.trim() === "" ? null : Number(paid);
-  const dirty = changed.length > 0 || (w.ready061 && paidNum !== w.paid);
-
-  async function save() {
-    if (!w) return;
-    setBusy(true);
-    try {
-      await opsFetch("/api/staff/supplier/weeks", {
-        method: "PATCH",
-        body: {
-          week: w.weekStart,
-          lines: changed.map((l) => ({ product_id: l.product_id, unit_cost: cost[l.product_id] === "" ? null : Number(cost[l.product_id]) })),
-          ...(w.ready061 && paidNum !== w.paid ? { paid: paidNum } : {}),
-        },
-      });
-      toast({ title: "נשמר", variant: "success" });
-      await load();
-    } catch (e) {
-      toast({ title: e instanceof Error ? e.message : T.saveError, variant: "error" });
-    } finally {
-      setBusy(false);
-    }
-  }
+  const unitOf = (l: CostLine) => (l.product_id in typed ? typed[l.product_id] : l.unit_cost) || 0;
+  const total = Math.round(lines.reduce((a, l) => a + lineTotal(unitOf(l), l.received ?? l.ordered), 0) * 100) / 100;
+  const missing = lines.filter((l) => unitOf(l) === 0).length;
+  const saved = () => {
+    void load();
+    onSaved();
+  };
 
   return (
-    <Fold
+    <FoldRow
       title="הספק"
-      summary={`עלות ${ils(total)}${paid.trim() !== "" ? ` · שולם ${ils(Number(paid) || 0)}` : ""}`}
-      
+      end={
+        <span className="text-sm text-muted-foreground">
+          עלות {ils(total)}
+          {w.paid !== null ? ` · שולם ${ils(w.paid)}` : ""}
+        </span>
+      }
+      sub={missing > 0 && <span className="text-attention-ink">{missing === 1 ? "חסר מחיר לזר אחד" : `חסר מחיר ל-${missing} זרים`}</span>}
+      open={open}
+      onToggle={onToggle}
     >
-      <div className="flex flex-col gap-2.5">
-      <Box>
-        <div className="grid grid-cols-[1fr_3rem_5rem_4.5rem] items-center gap-x-2 gap-y-2 text-[15px]">
-          <span />
-          <Muted className="text-center">זרים</Muted>
-          <Muted className="text-center">מחיר לזר</Muted>
-          <Muted className="text-center">עלות</Muted>
-          {lines.map((l) => (
-            <React.Fragment key={l.product_id}>
-              <div className="truncate">{l.title}</div>
-              <div className="text-center tabular-nums">{qty(l)}</div>
-              <input
-                type="number"
-                inputMode="decimal"
-                min={0}
-                value={cost[l.product_id] ?? ""}
-                onChange={(e) => setCost((x) => ({ ...x, [l.product_id]: e.target.value }))}
-                placeholder="₪"
-                aria-label={`מחיר ${l.title}`}
-                className="min-h-11 w-full rounded-md border border-border bg-white py-1 text-center tabular-nums"
-              />
-              <div className="text-center tabular-nums">{lineCost(l) > 0 ? ils(lineCost(l)) : "—"}</div>
-            </React.Fragment>
-          ))}
-        </div>
-        <Line className="mt-2 border-t pt-2">
-          <span>עלות</span>
-          <b className="font-medium">{ils(total)}</b>
-        </Line>
-        <Line>
-          <span>שולם לספק</span>
-          <span className="flex items-center gap-1 font-medium">
-            ₪
-            <input
-              type="number"
-              inputMode="decimal"
-              min={0}
-              value={paid}
-              onChange={(e) => setPaid(e.target.value)}
-              disabled={!w.ready061}
-              aria-label="שולם לספק"
-              className="min-h-11 w-24 rounded-md border border-border bg-white px-1 py-1 text-center tabular-nums"
-            />
-          </span>
-        </Line>
-      </Box>
-      {!w.ready061 && <Muted>כדי לרשום כמה שולם לספק צריך להריץ את מיגרציה 061</Muted>}
-      {dirty && (
-        <Btn disabled={busy} onClick={() => void save()}>
-          {busy ? "שומר…" : "שמור"}
-        </Btn>
-      )}
+      <Muted className="pb-1.5 text-[13px]">כותבים מחיר לזר או סך הכול, והשני מתמלא לבד.</Muted>
+      <div className={cn(COST_GRID, "pb-1 text-center text-[13px] text-muted-foreground")}>
+        <span />
+        <span>לזר</span>
+        <span>סך הכול</span>
       </div>
-    </Fold>
+      {lines.map((l) => (
+        <CostRow key={l.product_id} line={l} week={w.weekStart} onSaved={saved} onChange={(v) => setTyped((t) => ({ ...t, [l.product_id]: v }))} />
+      ))}
+      <div className="flex min-h-12 items-center justify-between gap-2 border-t border-line text-[15px]">
+        <span>סך הכול לכל הזרים</span>
+        <b className="text-lg font-medium tabular-nums">{ils(total)}</b>
+      </div>
+      {w.ready061 ? (
+        <PaidField week={w.weekStart} paid={w.paid} total={total} onSaved={saved} />
+      ) : (
+        <Muted className="pt-1.5">כדי לרשום כמה שולם לספק צריך להריץ את מיגרציה 061</Muted>
+      )}
+    </FoldRow>
   );
 }

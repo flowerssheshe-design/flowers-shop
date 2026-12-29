@@ -92,7 +92,7 @@ export function BitPayModal({
       <div className="flex flex-1 flex-col items-center justify-center gap-5 px-4 pb-10 text-center">
         {amount > 0 && (
           <>
-            <p className="text-lg text-gray-600">{W.bitAmount}</p>
+            <p className="text-lg text-muted-foreground">{W.bitAmount}</p>
             <p className="text-6xl font-extrabold tabular-nums">{formatILS(amount)}</p>
           </>
         )}
@@ -105,34 +105,34 @@ export function BitPayModal({
               alt="ברקוד לתשלום בביט"
               className="h-auto w-full max-w-[280px] rounded-lg border bg-white p-2"
             />
-            <p className="text-base text-gray-600">{W.bitScan}</p>
+            <p className="text-base text-muted-foreground">{W.bitScan}</p>
           </>
         ) : null}
 
         {link && (
           <a
             href={link}
-            className="inline-flex h-14 w-full max-w-xs items-center justify-center rounded-lg bg-[#00c2c9] px-6 text-lg font-bold text-white"
+            className="inline-flex h-14 w-full max-w-xs items-center justify-center rounded-lg bg-[#00c2c9] px-6 text-lg font-bold text-primary"
           >
             {group ? "פתיחת קבוצת הביט" : W.bitOpenApp}
           </a>
         )}
 
         {showNumber && (
-          <div className={group ? "w-full max-w-xs rounded-lg border border-gray-200 p-3" : undefined}>
-            <p className="text-base text-gray-600">{group ? "הקבוצה לא עובדת? אפשר לשלם למספר:" : W.bitNumber}</p>
+          <div className={group ? "w-full max-w-xs rounded-lg border border-border p-3" : undefined}>
+            <p className="text-base text-muted-foreground">{group ? "הקבוצה לא עובדת? אפשר לשלם למספר:" : W.bitNumber}</p>
             <p className={group ? "text-3xl font-bold tracking-wider" : "text-4xl font-bold tracking-wider"} dir="ltr">
               {number}
             </p>
             {group && numberLink && (
-              <a href={numberLink} className="mt-2 inline-block text-base font-medium text-[#008f94] underline">
+              <a href={numberLink} className="mt-2 inline-block text-base font-medium text-[#00757a] underline">
                 פתיחת ביט למספר הזה
               </a>
             )}
           </div>
         )}
 
-        {!group && !number && !qrUrl && <p className="max-w-xs text-base text-red-700">{W.bitNotSet}</p>}
+        {!group && !number && !qrUrl && <p className="max-w-xs text-base text-attention-ink">{W.bitNotSet}</p>}
       </div>
     </div>
   );

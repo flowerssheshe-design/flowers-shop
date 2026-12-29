@@ -1,3 +1,4 @@
+import { phoneKey } from "@/lib/customer-phone";
 import { normalizeItems } from "./orders";
 
 // "סטטיסטיקה" on the manager's orders page: where orders came from, what was
@@ -42,7 +43,7 @@ export function orderStats(rows: StatRow[], source: (linkId: unknown) => string 
     const s = source(r.tracking_link_id) ?? DIRECT;
     sources.set(s, (sources.get(s) ?? 0) + 1);
     for (const i of normalizeItems(r.items)) bouquets.set(i.title, (bouquets.get(i.title) ?? 0) + i.qty);
-    const phone = String(r.customer_phone ?? "").replace(/\D/g, "");
+    const phone = phoneKey(String(r.customer_phone ?? ""));
     const key = phone || String(r.customer_name ?? "");
     if (key) {
       const c = customers.get(key) ?? { name: String(r.customer_name ?? ""), phone: String(r.customer_phone ?? ""), orders: 0, total: 0 };

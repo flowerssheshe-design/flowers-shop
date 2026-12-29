@@ -161,7 +161,7 @@ export function WeekSummaryTab({
             <span>שכר {formatILS(f.payroll)}</span>
             <span className="col-span-2 font-bold">
               רווח נקי אחרי השינויים:{" "}
-              <span className={cn("tabular-nums", net < 0 ? "text-rose-700" : "text-emerald-700")}>{formatILS(Math.round(net * 100) / 100)}</span>
+              <span className={cn("tabular-nums", net < 0 ? "text-attention-ink" : "text-success")}>{formatILS(Math.round(net * 100) / 100)}</span>
             </span>
           </div>
 
@@ -265,7 +265,7 @@ export function WeekSummaryTab({
                 onChange={(e) => setAdj((s) => ({ ...s, note: e.target.value }))}
               />
             </Field>
-            {!data.adjustReady && <p className="text-xs text-amber-700">כדי לשמור תיקונים צריך להריץ את מיגרציה 052.</p>}
+            {!data.adjustReady && <p className="text-xs text-warning-ink">כדי לשמור תיקונים צריך להריץ את מיגרציה 052.</p>}
           </Section>
 
           <FormError message={err} />

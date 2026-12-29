@@ -221,17 +221,14 @@ export function creationPay(input: {
 }
 
 /**
- * The ops manager may manage a worker whose every work type is seller /
- * courier / driver, and an order manager (customer_manager, nothing higher:
- * the demo board "עובד חדש" offers "אחראי הזמנות" to the ops manager).
+ * The ops manager may manage a worker with no responsibility whose every work
+ * type is seller / courier / driver / folder. Whoever approves orders is the
+ * owners' to choose, edit and remove (owner, 2026-12-28).
  */
 export function isOpsManageable(target: { role: StaffRole; roles?: string[] | null; work_types: string[] | null }): boolean {
   const wt = target.work_types ?? [];
   const okWork = wt.every((w) => (OPS_WORK_TYPES as string[]).includes(w));
-  if (target.role === "customer_manager" || target.role === "marketing") {
-    return okWork && (target.roles ?? []).every((r) => r === "customer_manager" || r === "marketing");
-  }
-  return target.role === "worker" && wt.length > 0 && okWork;
+  return target.role === "worker" && (target.roles ?? []).every((r) => r === "worker") && wt.length > 0 && okWork;
 }
 
 /** Validates what a shift manager asks for. Returns a Hebrew error, or null. */
@@ -243,13 +240,12 @@ export function checkOpsEmployeeInput(input: {
   pay_rate?: unknown;
   responsibility_pay?: unknown;
 }): string | null {
-  const orderManager = (input.roles ?? []).length > 0 && (input.roles ?? []).every((r) => r === "customer_manager");
-  if (input.role !== undefined && input.role !== "worker" && !(orderManager && input.role === "customer_manager")) {
-    return "מנהל תפעול יכול להוסיף רק עובדים.";
-  }
-  if (input.roles !== undefined && input.roles.length > 0 && !orderManager) return "רק המנהלים הראשיים קובעים אחריות.";
+  const gives = [...(input.roles ?? []), ...(input.role !== undefined ? [input.role] : [])];
+  if (gives.some((r) => r === "customer_manager" || r === "marketing")) return "רק הבעלים בוחרים את אחראי ההזמנות.";
+  if (input.role !== undefined && input.role !== "worker") return "מנהל תפעול יכול להוסיף רק עובדים.";
+  if (input.roles !== undefined && input.roles.length > 0) return "רק המנהלים הראשיים קובעים אחריות.";
   if (input.work_types !== undefined) {
-    if (input.work_types.length === 0 && !orderManager) return "בחרו לפחות סוג עבודה אחד: מוכר בדוכן, שליח או איסוף מהספק.";
+    if (input.work_types.length === 0) return "בחרו לפחות סוג עבודה אחד: מוכר בדוכן, שליח או איסוף מהספק.";
     if (!input.work_types.every((w) => (OPS_WORK_TYPES as string[]).includes(w))) {
       return "מנהל תפעול יכול להוסיף רק מוכרי דוכן, שליחים, נהגים ומקפלים.";
     }

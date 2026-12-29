@@ -23,9 +23,9 @@ const Subscribe = z.object({
 
 const Unsubscribe = z.object({ endpoint: z.string().url().max(1000) });
 
-/** This phone gets the stall's "new order" notifications for the signed-in employee. */
+/** This phone gets the "new order" notifications (a seller's stall, website orders for whoever approves them) for the signed-in employee. */
 export async function POST(req: Request) {
-  const guard = await requireStaff("stall");
+  const guard = await requireStaff(["stall", "orders"]);
   if (!guard.ok) return guard.response;
   const body = await parseBody(req, Subscribe);
   if (!body.ok) return body.response;
@@ -51,7 +51,7 @@ export async function POST(req: Request) {
 
 /** Stops the notifications on this phone. */
 export async function DELETE(req: Request) {
-  const guard = await requireStaff("stall");
+  const guard = await requireStaff(["stall", "orders"]);
   if (!guard.ok) return guard.response;
   const body = await parseBody(req, Unsubscribe);
   if (!body.ok) return body.response;

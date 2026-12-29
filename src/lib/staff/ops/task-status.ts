@@ -28,3 +28,12 @@ export function splitDone(d: SplitStatusInput): boolean {
 export function scheduleDone(d: { stalls: { people: unknown[] }[]; driver: unknown; courier: unknown }): boolean {
   return d.stalls.length > 0 && d.stalls.every((s) => s.people.length > 0) && !!d.driver && !!d.courier;
 }
+
+/**
+ * How many of Friday's places have someone: every stall, the driver, folding and
+ * the courier. With no folder chosen the driver folds, so folding is not missing.
+ */
+export function fridayStaffing(d: { stalls: { people: unknown[] }[]; driver: unknown; folder: unknown; courier: unknown }): { filled: number; places: number } {
+  const rest = [d.driver, d.folder ?? d.driver, d.courier];
+  return { filled: d.stalls.filter((s) => s.people.length > 0).length + rest.filter(Boolean).length, places: d.stalls.length + rest.length };
+}

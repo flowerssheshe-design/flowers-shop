@@ -33,13 +33,19 @@ export function isMissingSchema(error: unknown): boolean {
 
 /** Every registered customer with their order history (for segments and automations). */
 export async function loadCustomerStats(admin: Admin): Promise<CustomerStat[]> {
-  const profiles = await fetchAll<ProfileRow>((a, b) =>
-    admin
-      .from("profiles")
-      .select("id, full_name, phone, notification_opt_in, customer_status")
-      .order("created_at", { ascending: true })
-      .range(a, b) as unknown as PageResult<ProfileRow>,
-  );
+  const loadProfiles = (cols: string) =>
+    fetchAll<ProfileRow>((a, b) =>
+      admin
+        .from("profiles")
+        .select(cols)
+        .order("created_at", { ascending: true })
+        .range(a, b) as unknown as PageResult<ProfileRow>,
+    );
+  const basic = "id, full_name, phone, notification_opt_in, customer_status";
+  const profiles = await loadProfiles(`${basic}, marketing_consent_at`).catch((e: unknown) => {
+    if (isMissingSchema(e)) return loadProfiles(basic); // before migration 063
+    throw e;
+  });
   const orders = await fetchAll<OrderRow>((a, b) =>
     admin
       .from("orders")

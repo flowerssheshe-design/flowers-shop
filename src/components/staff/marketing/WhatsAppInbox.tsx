@@ -103,7 +103,7 @@ export function WhatsAppInbox({ configured }: { configured: boolean }) {
               </div>
               {c.unread > 0 && (
                 <span
-                  className="flex h-6 min-w-6 items-center justify-center rounded-full bg-emerald-700 px-1.5 text-xs font-semibold text-white"
+                  className="flex h-6 min-w-6 items-center justify-center rounded-full bg-success px-1.5 text-xs font-semibold text-white"
                   aria-label={`${c.unread} הודעות שלא נקראו`}
                 >
                   {c.unread}
@@ -121,12 +121,12 @@ function StatusIcon({ m }: { m: Message }) {
   if (m.direction !== "out") return null;
   if (m.status === "failed")
     return (
-      <span title={m.error ?? "לא נמסרה"} className="inline-flex items-center gap-1 text-red-700">
+      <span title={m.error ?? "לא נמסרה"} className="inline-flex items-center gap-1 text-attention-ink">
         <TriangleAlert className="h-3.5 w-3.5" aria-hidden />
         לא נמסרה
       </span>
     );
-  if (m.status === "read") return <CheckCheck className="h-4 w-4 text-sky-600" aria-label="נקראה" />;
+  if (m.status === "read") return <CheckCheck className="h-4 w-4 text-muted-foreground" aria-label="נקראה" />;
   if (m.status === "delivered") return <CheckCheck className="h-4 w-4" aria-label="נמסרה" />;
   return <Check className="h-4 w-4" aria-label="נשלחה" />;
 }

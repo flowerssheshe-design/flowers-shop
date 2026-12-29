@@ -10,6 +10,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/components/ui/toaster";
 import { T } from "@/lib/staff/labels";
+import { adTitle } from "@/lib/staff/marketing/consent";
 import { ML } from "@/lib/staff/marketing/labels";
 import { Card, ErrorState, Loading, Notice, StatCard, api, formatDateTime } from "./ui";
 import { PushReminders } from "./PushReminders";
@@ -161,10 +162,12 @@ function PushSection({ configured }: { configured: boolean }) {
             <DialogTitle>לשלוח ל-{status?.subscribers ?? 0} מכשירים?</DialogTitle>
           </DialogHeader>
           <div className="rounded-lg border bg-muted p-3 text-sm">
-            <p className="font-bold">{title}</p>
+            <p className="font-bold">{adTitle(title)}</p>
             <p>{body}</p>
           </div>
-          <p className="text-sm text-muted-foreground">אי אפשר לבטל התראה אחרי שנשלחה.</p>
+          <p className="text-sm text-muted-foreground">
+            המילה &quot;פרסומת&quot; מתווספת לבד, כמו שהחוק דורש. מי שביקש להפסיק הודעות לא יקבל. אי אפשר לבטל התראה אחרי שנשלחה.
+          </p>
           <DialogFooter className="gap-2">
             <Button variant="outline" onClick={() => setConfirming(false)} disabled={sending}>
               {T.cancel}
@@ -235,7 +238,7 @@ function BannerSection() {
             <p className="text-xs text-muted-foreground">{text.length}/200</p>
           </div>
           {text.trim() && (
-            <div className="rounded-lg bg-[#5c6846] px-4 py-3 text-center font-bold text-white">{text}</div>
+            <div className="rounded-lg bg-brand px-4 py-3 text-center font-bold text-white">{text}</div>
           )}
           <div className="flex flex-wrap gap-2">
             <Button className="min-h-11" disabled={saving || text.trim() === saved} onClick={() => save(text)}>

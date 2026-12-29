@@ -4,7 +4,9 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { SITE_URL } from "@/lib/constants";
 import { requireStaff } from "@/lib/staff/guard";
 import { isMissingSchema, loadCustomerStats, regularThreshold } from "@/lib/staff/marketing/data";
+import { missingAdError, missingAdParts } from "@/lib/staff/marketing/consent";
 import { ML } from "@/lib/staff/marketing/labels";
+import { adSender } from "@/lib/staff/marketing/runner";
 import { SEGMENT_KINDS, inSegment, selectRecipients, type SegmentKind } from "@/lib/staff/marketing/segments";
 import { firstName } from "@/lib/staff/marketing/templates";
 import {
@@ -77,6 +79,13 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "התבנית לא נמצאה" }, { status: 404 });
     }
 
+    // A broadcast is always an advertisement.
+    const sender = await adSender();
+    if (template?.meta_template_name) {
+      const missing = missingAdParts(template.body, sender);
+      if (missing.length > 0) return NextResponse.json({ error: missingAdError(missing) }, { status: 400 });
+    }
+
     const logs: LogRow[] = [];
     let sent = 0;
     let failed = 0;
@@ -84,7 +93,7 @@ export async function POST(req: Request) {
     const worker = async () => {
       while (idx < recipients.length) {
         const c = recipients[idx++];
-        const res = await sendTemplated(c.phone!, template, { name: firstName(c.name), site: SITE_URL }, message ?? "");
+        const res = await sendTemplated(c.phone!, template, { name: firstName(c.name), site: SITE_URL }, message ?? "", sender);
         if (res.ok) sent += 1;
         else failed += 1;
         logs.push({

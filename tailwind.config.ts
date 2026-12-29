@@ -11,7 +11,7 @@ const config: Config = {
     },
     extend: {
       fontFamily: {
-        sans: ["Heebo", "system-ui", "sans-serif"],
+        sans: ["var(--font-heebo)", "system-ui", "sans-serif"],
       },
       colors: {
         border: "hsl(var(--border))",
@@ -51,6 +51,22 @@ const config: Config = {
           DEFAULT: "hsl(var(--cream))",
           foreground: "hsl(var(--cream-foreground))",
         },
+        // Roles and values: .staff-theme in globals.css.
+        success: { DEFAULT: "hsl(var(--success))", soft: "hsl(var(--success-soft))" },
+        attention: {
+          DEFAULT: "hsl(var(--attention))",
+          ink: "hsl(var(--attention-ink))",
+          soft: "hsl(var(--attention-soft))",
+        },
+        warning: {
+          DEFAULT: "hsl(var(--warning))",
+          ink: "hsl(var(--warning-ink))",
+          soft: "hsl(var(--warning-soft))",
+        },
+        sand: "hsl(var(--sand))",
+        line: "hsl(var(--line))",
+        // The shop's emerald, also when shown inside the staff area (a preview of a customer screen).
+        brand: "hsl(158 64% 22%)",
         whatsapp: "#25D366",
       },
       borderRadius: {

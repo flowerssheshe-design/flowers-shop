@@ -85,7 +85,7 @@ export function MoneyView() {
               <label className="flex items-center gap-2 text-sm">
                 <span className="text-muted-foreground">כמה שבועות</span>
                 <select
-                  className="h-10 rounded-md border bg-background px-2"
+                  className="h-10 rounded-md border bg-card px-2"
                   value={count}
                   onChange={(e) => setCount(Number(e.target.value))}
                 >

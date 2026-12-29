@@ -6,6 +6,7 @@
 // starts from (`effective_week`, a Sunday), and a week is paid with the latest
 // setting whose effective_week <= that week.
 
+import { countsForPay, isEarned } from "@/lib/staff/marketing/link-pay";
 import type { PayType } from "@/lib/staff/payroll";
 
 export type PayRate = {
@@ -40,6 +41,8 @@ export type PayContext = {
   entries: PayEntry[];
   /** week (Sunday) → employee_id → completed website orders through their own link (for order_pay). */
   handled?: Map<string, Map<string, number>>;
+  /** The same, for orders still on their way (not earned yet, so not in any pay). */
+  coming?: Map<string, Map<string, number>>;
 };
 
 /** Completed website orders that came through the employee's own link in a week. */
@@ -48,20 +51,27 @@ export function handledOrders(ctx: PayContext | undefined, employeeId: string, w
 }
 
 /**
- * Counts completed website orders per link owner and week. `linkOwner` maps a
+ * Counts website orders that earned their pay (isEarned) per link owner and week. `linkOwner` maps a
  * tracking link to its employee; orders through other links (or none) don't
  * count. The week is the one of the Friday the order was for, else the Sunday
- * of the day it was made.
+ * of the day it was made. With `phones` (employee → their own phone), an order
+ * for the employee's own phone doesn't count (see link-pay.ts).
  */
 export function countHandled(
-  rows: { tracking_link_id: string | null; created_at: string; for_friday?: string | null }[],
+  rows: { tracking_link_id: string | null; created_at: string; for_friday?: string | null; customer_phone?: string | null; status: string; status_before_archive?: string | null }[],
   linkOwner: Map<string, string>,
+  phones?: Map<string, string | null>,
+  today: string = israelDay(new Date().toISOString()),
+  /** Count the ones still on their way instead. */
+  coming = false,
 ): Map<string, Map<string, number>> {
   const out = new Map<string, Map<string, number>>();
   for (const r of rows) {
     const employee = r.tracking_link_id ? linkOwner.get(r.tracking_link_id) : undefined;
     if (!employee) continue;
     const week = r.for_friday ? sundayOf(String(r.for_friday)) : sundayOf(israelDay(r.created_at));
+    if (coming ? isEarned(r, week, today) || !["pending_payment", "approved"].includes(r.status) : !isEarned(r, week, today)) continue;
+    if (!countsForPay(week, phones?.get(employee), r.customer_phone)) continue;
     const m = out.get(week) ?? new Map<string, number>();
     m.set(employee, (m.get(employee) ?? 0) + 1);
     out.set(week, m);

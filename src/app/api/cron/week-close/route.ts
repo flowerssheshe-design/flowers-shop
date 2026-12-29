@@ -3,6 +3,7 @@ import { SUPABASE_CONFIGURED } from "@/lib/constants";
 import { runWeekClose } from "@/lib/staff/owner/week-close-store";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { autoMarkSupplierOrderIfDue } from "@/lib/staff/owner/supplier-server";
+import { closeForgottenStalls } from "@/lib/stalls/close-forgotten";
 import { isAuthorizedCron } from "@/lib/staff/owner/cron-auth";
 
 export const runtime = "nodejs";
@@ -23,6 +24,7 @@ export async function POST(req: Request) {
   try {
     const result = await runWeekClose();
     await autoMarkSupplierOrderIfDue(createAdminClient());
+    await closeForgottenStalls(createAdminClient());
     return NextResponse.json(result, { status: result.errors.length ? 500 : 200 });
   } catch (e) {
     console.error("[cron/week-close]", e);

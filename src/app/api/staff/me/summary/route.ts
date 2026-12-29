@@ -12,7 +12,11 @@ import {
   type PayShift,
 } from "@/lib/staff/payroll";
 import { dateSpanRange, monthSpan, weekStartsInSpan } from "@/lib/staff/work/ranges";
+import { readPayout } from "@/lib/staff/payout";
+import { sundayOf } from "@/lib/staff/pay-context";
+import type { FridayPay } from "@/components/staff/work/MyPayCard";
 import { jsonError, workContext } from "@/lib/staff/work/server";
+import { loadPlacements } from "@/lib/staff/work/friday-requests-server";
 import { loadPayContext } from "@/lib/staff/owner/data";
 
 export const runtime = "nodejs";
@@ -36,12 +40,18 @@ type MeRow = {
   pay_rate: number | string | null;
   responsibility_pay?: number | string | null;
   order_pay?: number | string | null;
+  fold_pay_type?: string | null;
+  fold_pay_rate?: number | string | null;
   is_active?: boolean | null;
   deleted_at?: string | null;
+  payout_method?: string | null;
+  payout_note?: string | null;
 };
 
 /** Newer columns (037 roles/deleted_at, 038 responsibility_pay) are dropped when missing. */
 const ME_SELECTS = [
+  "id, role, roles, pay_type, pay_rate, is_active, deleted_at, responsibility_pay, order_pay, fold_pay_type, fold_pay_rate, payout_method, payout_note",
+  "id, role, roles, pay_type, pay_rate, is_active, deleted_at, responsibility_pay, order_pay, fold_pay_type, fold_pay_rate",
   "id, role, roles, pay_type, pay_rate, is_active, deleted_at, responsibility_pay, order_pay",
   "id, role, roles, pay_type, pay_rate, is_active, deleted_at, responsibility_pay",
   "id, role, roles, pay_type, pay_rate, is_active, deleted_at",
@@ -72,10 +82,14 @@ export async function GET() {
     const month = monthSpan(today);
     const nextWeekEnd = addDays(week.weekStart, 13);
     // One query covers this week, next week and the whole month.
-    const from = month.first < week.weekStart ? month.first : week.weekStart;
+    // The week to be paid for is the calendar one: after Friday's closing the
+    // business week is already the next, but the money comes on Saturday night.
+    const payWeek = sundayOf(today);
+    const from = [month.first, week.weekStart, payWeek].sort()[0];
     const to = month.last > nextWeekEnd ? month.last : nextWeekEnd;
 
-    const [empRes, shiftsRes] = await Promise.all([
+    const fridays = [addDays(week.weekStart, 5), addDays(week.weekStart, 12)];
+    const [empRes, shiftsRes, placements] = await Promise.all([
       loadMe(admin, me.id),
       admin
         .from("shifts")
@@ -85,6 +99,8 @@ export async function GET() {
         .lte("work_date", to)
         .order("work_date", { ascending: true })
         .order("start_time", { ascending: true }),
+      // The courier of the week has no shift, and still works on Friday.
+      loadPlacements(admin, Array.from(new Set([addDays(payWeek, 5), ...fridays])), me.id).catch((e) => (console.error("me/summary courier:", e), null)),
     ]);
     if (empRes.error || !empRes.data) return jsonError("לא הצלחנו לטעון את הפרטים שלך", 500);
     if (shiftsRes.error) return jsonError("לא הצלחנו לטעון את המשמרות", 500);
@@ -97,6 +113,9 @@ export async function GET() {
       pay_type: (row.pay_type ?? null) as PayEmployee["pay_type"],
       pay_rate: row.pay_rate === null || row.pay_rate === undefined ? null : Number(row.pay_rate),
       responsibility_pay: row.responsibility_pay ?? null,
+      order_pay: row.order_pay ?? null,
+      fold_pay_type: (row.fold_pay_type ?? null) as PayEmployee["fold_pay_type"],
+      fold_pay_rate: row.fold_pay_rate ?? null,
       is_active: row.is_active ?? null,
       deleted_at: row.deleted_at ?? null,
     };
@@ -115,6 +134,11 @@ export async function GET() {
       hours: shiftHours(s),
     });
 
+    const courierOn = (friday: string) =>
+      (placements?.get(friday)?.get(me.id) ?? []).some((p) => p.kind === "courier")
+        ? [{ id: `courier-${friday}`, work_date: friday, start_time: "", end_time: "", shift_type: "courier", stall_name: null, notes: null, hours: 0 }]
+        : [];
+
     const weekShifts = inSpan(week.weekStart, week.weekEnd);
     const nextShifts = inSpan(addDays(week.weekStart, 7), nextWeekEnd);
     const monthShifts = inSpan(month.first, month.last);
@@ -124,6 +148,7 @@ export async function GET() {
       null;
     // The pay settings of this week (pay changes never rewrite earlier weeks).
     let payNow: PayEmployee = employee;
+    let friday: FridayPay | null = null;
 
     if (!isOwner) {
       const weekRange = dateSpanRange(week.weekStart, week.weekEnd);
@@ -149,7 +174,7 @@ export async function GET() {
           .from("weekly_pay_allocations")
           .select("week_start, amount")
           .eq("employee_id", me.id)
-          .gte("week_start", month.first < week.weekStart ? month.first : week.weekStart)
+          .gte("week_start", from)
           .lte("week_start", month.last > week.weekStart ? month.last : week.weekStart),
         // My pay history and one-off payments.
         loadPayContext(admin, { employeeId: me.id }),
@@ -176,6 +201,17 @@ export async function GET() {
         }),
       };
       payNow = employeeForWeek(employee, payContext, week.weekStart);
+      // What this Friday is worth, by the plan. Orders of my link are added on the screen (/me/link).
+      const mineNow = inSpan(payWeek, addDays(payWeek, 6));
+      const e = computeEarningsByWeek(employee, mineNow, 0, { weeks: [payWeek], allocations: allocByWeek, ctx: payContext });
+      friday = {
+        weekStart: payWeek,
+        work: Math.round((e.amount - e.fromOrders - e.fromResponsibility - e.fromEntries) * 100) / 100,
+        responsibility: e.fromResponsibility,
+        extras: e.fromEntries,
+        hasShift: mineNow.length > 0 || (placements?.get(addDays(payWeek, 5))?.get(me.id) ?? []).length > 0,
+        paid: 0,
+      };
     } else {
       // Owners see hours only.
       const hoursOf = (list: ShiftRow[]) => list.reduce((sum, s) => sum + shiftHours(s), 0);
@@ -190,7 +226,7 @@ export async function GET() {
           week: Math.round(hoursOf(weekShifts) * 100) / 100,
           month: Math.round(hoursOf(monthShifts) * 100) / 100,
         },
-        shifts: { thisWeek: weekShifts.map(toView), nextWeek: nextShifts.map(toView) },
+        shifts: { thisWeek: [...weekShifts.map(toView), ...courierOn(fridays[0])], nextWeek: [...nextShifts.map(toView), ...courierOn(fridays[1])] },
       });
     }
 
@@ -215,6 +251,8 @@ export async function GET() {
       ? { total: Math.round(paidList.reduce((s, p) => s + p.amount, 0) * 100) / 100, payments: paidList }
       : null;
 
+    if (friday) friday.paid = (paidList ?? []).filter((p) => p.week_start === payWeek).reduce((a, p) => a + p.amount, 0);
+
     // My own link to share (an order manager gets one by itself; migration 060).
     const linkRes = await admin
       .from("tracking_links")
@@ -231,6 +269,9 @@ export async function GET() {
       week: { start: week.weekStart, end: week.weekEnd },
       month,
       paidThisMonth,
+      friday,
+      // Null before migration 066.
+      payout: row.payout_method === undefined ? null : readPayout(row),
       myLink,
       pay: {
         pay_type: payNow.pay_type,
@@ -240,7 +281,7 @@ export async function GET() {
       },
       earnings,
       hours: { week: earnings.week.hours, month: earnings.month.hours },
-      shifts: { thisWeek: weekShifts.map(toView), nextWeek: nextShifts.map(toView) },
+      shifts: { thisWeek: [...weekShifts.map(toView), ...courierOn(fridays[0])], nextWeek: [...nextShifts.map(toView), ...courierOn(fridays[1])] },
     });
   } catch (e) {
     console.error("staff/me/summary failed:", e);

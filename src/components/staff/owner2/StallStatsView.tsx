@@ -75,7 +75,7 @@ export function PeriodSlider({ value, onChange }: { value: string; onChange: (v:
         onChange={(e) => setDraft(Number(e.target.value))}
         aria-label="תקופה"
         aria-valuetext={PERIODS[draft].label}
-        className="h-9 w-full cursor-pointer accent-[#1E2934]"
+        className="h-9 w-full cursor-pointer accent-primary"
       />
     </div>
   );
@@ -139,7 +139,7 @@ export function StallStatsView({ tabs }: { tabs?: React.ReactNode }) {
               </Box>
               <Box className="px-2.5">
                 <Muted className="text-xs">רווח</Muted>
-                <b className={cn("text-lg font-medium", d.totals.profit < 0 && "text-[#A32D2D]")}>
+                <b className={cn("text-lg font-medium", d.totals.profit < 0 && "text-attention-ink")}>
                   {d.totals.profit < 0 ? `−${ils(-d.totals.profit)}` : ils(d.totals.profit)}
                 </b>
               </Box>
@@ -322,7 +322,7 @@ function BouquetPie({ list }: { list: StallStat["bouquetList"] }) {
           </button>
         )}
         {rows.map((x) => (
-          <div key={x.key} className="flex min-h-10 items-center justify-between gap-2 border-t border-[#ECE8DE] text-[15px]">
+          <div key={x.key} className="flex min-h-10 items-center justify-between gap-2 border-t border-line text-[15px]">
             <span className="flex min-w-0 items-center gap-2">
               <span className="h-2.5 w-2.5 shrink-0 rounded-[3px]" style={{ background: x.color }} aria-hidden="true" />
               <span className="truncate">{x.name}</span>

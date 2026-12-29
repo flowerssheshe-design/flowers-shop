@@ -111,7 +111,7 @@ export function BouquetStatsView({ tabs }: { tabs?: React.ReactNode }) {
                         onClick={() => setSlice(slice === i ? null : i)}
                         aria-pressed={slice === i}
                         className={cn(
-                          "flex min-h-10 items-center justify-between gap-2 border-t border-[#ECE8DE] text-start text-[15px] transition-opacity",
+                          "flex min-h-10 items-center justify-between gap-2 border-t border-line text-start text-[15px] transition-opacity",
                           slice !== null && slice !== i && "opacity-40",
                         )}
                       >
@@ -280,7 +280,7 @@ function StallSplit({ list }: { list: BouquetStat["byStall"] }) {
             key={x.name}
             type="button"
             onClick={() => setPick(pick === x.i ? null : x.i)}
-            className="flex min-h-10 w-full items-center justify-between gap-2 border-t border-[#ECE8DE] text-start text-[15px]"
+            className="flex min-h-10 w-full items-center justify-between gap-2 border-t border-line text-start text-[15px]"
           >
             <span className="flex min-w-0 items-center gap-2">
               <span className="h-2.5 w-2.5 shrink-0 rounded-[3px]" style={{ background: slices[x.i].color }} aria-hidden="true" />

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireStaff } from "@/lib/staff/guard";
 import { hasRole } from "@/lib/staff/access";
+import { createStallProduct } from "@/lib/staff/work/new-product";
 import { jsonError, parseBody, workContext } from "@/lib/staff/work/server";
 
 export const runtime = "nodejs";
@@ -33,31 +34,9 @@ export async function POST(req: Request) {
 
   try {
     const { admin, week } = await workContext();
-    const { data: last } = await admin.from("products").select("sort_order").order("sort_order", { ascending: false }).limit(1);
-    const sort = (Number(last?.[0]?.sort_order) || 0) + 1;
-    const { data: product, error } = await admin
-      .from("products")
-      .insert({
-        title: v.title,
-        description: v.description || null,
-        price_standard: v.price_standard,
-        price_member: v.price_standard,
-        cost_price: v.cost_price,
-        image_url: null,
-        image_urls: [],
-        is_active: true,
-        show_on_site: false,
-        sort_order: sort,
-      })
-      .select("id, title")
-      .single();
-    if (error || !product) {
-      const missing = /show_on_site/.test(error?.message ?? "");
-      return jsonError(
-        missing ? "צריך להריץ את מיגרציה 046 לפני שמוסיפים זרים מכאן." : "יצירת הזר נכשלה. נסו שוב.",
-        missing ? 409 : 500,
-      );
-    }
+    const made = await createStallProduct(admin, { title: v.title, description: v.description, price: v.price_standard, cost: v.cost_price });
+    if (!made.ok) return jsonError(made.error, made.status);
+    const { product } = made;
 
     const qty = v.received_qty ?? 0;
     if (qty > 0) {
