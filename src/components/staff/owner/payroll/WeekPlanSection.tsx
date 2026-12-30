@@ -39,6 +39,7 @@ import {
   type WeekSaveInput,
   type WeekSaveResult,
 } from "@/lib/staff/owner/week-plan-view";
+import { staffing } from "@/lib/staff/owner/week-now";
 import { useStaffRefresh } from "@/lib/staff/refresh";
 import { addDays } from "@/lib/staff/week";
 import { cn } from "@/lib/utils";
@@ -76,18 +77,22 @@ async function getPlan(week: string | null): Promise<WeekPlan> {
 
 /**
  * `active` is false while another part of the pay page is on screen: this part
- * stays mounted. `onSaved` runs once saving is quiet again.
+ * stays mounted. `onSaved` runs once saving is quiet again. `show`: open the
+ * first empty place, or go to who asked to work; once, on the current week.
  */
-export function WeekPlanSection({ active, onSaved }: { active: boolean; onSaved: () => void }) {
+export function WeekPlanSection({ active, onSaved, show }: { active: boolean; onSaved: () => void; show?: "missing" | "askers" }) {
   /** null = the current week, as the server knows it. */
   const [week, setWeek] = React.useState<string | null>(null);
   const [current, setCurrent] = React.useState<string | null>(null);
+  const [goTo, setGoTo] = React.useState(show ?? null);
   return (
     <WeekEditor
       key={week ?? "current"}
       week={week}
       current={current}
       active={active}
+      goTo={goTo}
+      onThere={() => setGoTo(null)}
       onCurrent={setCurrent}
       onWeek={(w) => setWeek(w === current ? null : w)}
       onSaved={onSaved}
@@ -351,6 +356,8 @@ function WeekEditor({
   week,
   current,
   active,
+  goTo,
+  onThere,
   onCurrent,
   onWeek,
   onSaved,
@@ -358,6 +365,8 @@ function WeekEditor({
   week: string | null;
   current: string | null;
   active: boolean;
+  goTo: "missing" | "askers" | null;
+  onThere: () => void;
   onCurrent: (weekStart: string) => void;
   onWeek: (weekStart: string) => void;
   onSaved: () => void;
@@ -387,6 +396,21 @@ function WeekEditor({
   React.useEffect(() => {
     if (open !== null) row.current?.scrollIntoView?.({ block: "nearest" });
   }, [open, openPerson, row]);
+
+  // Sent here from "השבוע" to one thing: open it, once, when its data is in.
+  const askersRef = React.useRef<HTMLDivElement>(null);
+  const there = goTo === "missing" ? plan !== null && view !== null : goTo === "askers" ? plan !== null && requests.people !== null : false;
+  React.useEffect(() => {
+    if (!there) return;
+    onThere();
+    if (goTo === "askers") {
+      askersRef.current?.scrollIntoView?.({ block: "start" });
+      return;
+    }
+    const s = plan ? staffing(plan).missing[0] : undefined;
+    if (s) setOpened({ key: s.slot.key, kind: s.slot.kind, stallId: s.slot.stallId, nth: samePlace(view!.slots, s.slot).findIndex((x) => x.slot.key === s.slot.key) });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the data is in
+  }, [there]);
 
   /** Saves first. If that fails it stays here once; a second tap leaves anyway. */
   async function goWeek(to: string) {
@@ -556,15 +580,17 @@ function WeekEditor({
                 )}
               </Box>
             </fieldset>
-            <WhoCanWork
-              requests={requests}
-              readOnly={readOnly || moving}
-              places={view.slots.map((s) => ({ key: s.slot.key, kind: s.slot.kind, label: s.slot.label, employeeId: s.employeeId, start: s.start, end: s.end }))}
-              onAssign={(key, id) => {
-                const s = view.slots.find((x) => x.slot.key === key);
-                if (s) change((p, e) => pickPerson(p, e, s.slot, id), s.slot.label, `${key}:who`, true);
-              }}
-            />
+            <div ref={askersRef} className="scroll-mt-16 lg:scroll-mt-32">
+              <WhoCanWork
+                requests={requests}
+                readOnly={readOnly || moving}
+                places={view.slots.map((s) => ({ key: s.slot.key, kind: s.slot.kind, label: s.slot.label, employeeId: s.employeeId, start: s.start, end: s.end }))}
+                onAssign={(key, id) => {
+                  const s = view.slots.find((x) => x.slot.key === key);
+                  if (s) change((p, e) => pickPerson(p, e, s.slot, id), s.slot.label, `${key}:who`, true);
+                }}
+              />
+            </div>
             <WeekTasks week={plan.weekStart} readOnly={readOnly || moving} />
           </div>
 

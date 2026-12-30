@@ -166,3 +166,16 @@ it("whoever sells at one stall is not offered for another", async () => {
   expect(group.queryByRole("button", { name: /אבי/ })).toBeNull();
   expect(group.getByRole("button", { name: /בני/ })).toBeTruthy();
 });
+
+it("sent here for a missing seller, the empty stall is open; without that nothing is", async () => {
+  db = { ...db, stalls: [...db.stalls, { id: "s2", name: "צפון", is_active: true }], shifts: [shift("1", "a")] };
+  const { WeekPlanSection } = await import("./WeekPlanSection");
+  const { unmount } = render(<WeekPlanSection active onSaved={() => {}} show="missing" />);
+  await screen.findByRole("group", { name: "מי בצפון" });
+  // Closing it is respected: it does not open again.
+  fireEvent.click(row(/^צפון/));
+  expect(screen.queryByRole("group", { name: "מי בצפון" })).toBeNull();
+  unmount();
+  await open();
+  expect(screen.queryByRole("group", { name: /^מי ב/ })).toBeNull();
+});

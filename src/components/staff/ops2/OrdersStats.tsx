@@ -8,7 +8,7 @@ import { OpenRow } from "@/components/staff/ui/OpenRow";
 import { opsFetch } from "@/lib/staff/ops/client";
 import { cn } from "@/lib/utils";
 import type { OrderStats } from "@/lib/staff/ops/order-stats";
-import { OrdersView } from "@/components/staff/ops/OrdersView";
+import { OrdersView, type OrdersShow } from "@/components/staff/ops/OrdersView";
 import type { ShellEmployee } from "@/components/staff/StaffShell";
 
 type Tab = "orders" | "stats";
@@ -20,7 +20,7 @@ const PERIODS: { key: Period; label: string }[] = [
 ];
 
 /** The owner's / ops manager's "הזמנות": the full orders page, and a statistics tab. */
-export function ManagerOrders({ me, canApprove }: { me: ShellEmployee; canApprove: boolean }) {
+export function ManagerOrders({ me, canApprove, show }: { me: ShellEmployee; canApprove: boolean; show?: OrdersShow }) {
   const [tab, setTab] = React.useState<Tab>("orders");
   const tabs = (
     <div className="lg:w-80">
@@ -35,7 +35,7 @@ export function ManagerOrders({ me, canApprove }: { me: ShellEmployee; canApprov
     />
     </div>
   );
-  if (tab === "orders") return <OrdersView me={me} canApprove={canApprove} tabs={tabs} />;
+  if (tab === "orders") return <OrdersView me={me} canApprove={canApprove} tabs={tabs} show={show} />;
   return (
     <>
       <StaffPageHeader title="הזמנות" />

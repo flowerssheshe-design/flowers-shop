@@ -175,8 +175,11 @@ export function summarizeOrders(orders: StaffOrder[]): OrdersSummary {
   return { total: orders.length, byStatus, byType, delivery, pickup };
 }
 
+/** Cancelled after paying, and the money was not sent back yet. */
+export const owesRefund = (o: StaffOrder) => o.refund_due !== null && !o.refunded_at;
+
 export type OrderFilters = {
-  status: string; // "all" or a status
+  status: string; // "all", a status, or "refund" (money still to send back)
   type: string; // "all" or an order type
   fulfillment: string; // "all" | "delivery" | "pickup"
   query: string;
@@ -185,7 +188,9 @@ export type OrderFilters = {
 export function filterOrders(orders: StaffOrder[], f: OrderFilters): StaffOrder[] {
   const q = f.query.trim().toLowerCase();
   return orders.filter((o) => {
-    if (f.status !== "all" && o.status !== f.status) return false;
+    if (f.status === "refund") {
+      if (!owesRefund(o)) return false;
+    } else if (f.status !== "all" && o.status !== f.status) return false;
     if (f.type !== "all" && o.order_type !== f.type) return false;
     if (f.fulfillment === "delivery" && !isDelivery(o)) return false;
     if (f.fulfillment === "pickup" && isDelivery(o)) return false;
@@ -235,5 +240,5 @@ export function waitingOrders(d: OrdersData): StaffOrder[] {
 /** Cancelled orders that were paid and whose money was not sent back yet. */
 export function refundsOwed(d: OrdersData): StaffOrder[] {
   const byId = new Map([...d.orders, ...(d.upcoming ?? [])].map((o) => [o.id, o]));
-  return [...byId.values()].filter((o) => o.refund_due !== null && !o.refunded_at);
+  return [...byId.values()].filter(owesRefund);
 }

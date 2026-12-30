@@ -13,7 +13,7 @@ import { buildWhatsAppLink, cn, formatILS } from "@/lib/utils";
 import { useSystemSettings } from "@/lib/useSystemSettings";
 import { OPS, ORDER_TYPE_LABELS, PAYMENT_LABELS } from "@/lib/staff/ops/labels";
 import { formatDate, formatDateTime, opsFetch } from "@/lib/staff/ops/client";
-import { ORDER_STATUSES, ORDER_TYPES, actionsFor, filterOrders, isDelivery, summarizeOrders, type OrderAction, type OrderFilters } from "@/lib/staff/ops/orders";
+import { ORDER_STATUSES, ORDER_TYPES, actionsFor, filterOrders, isDelivery, owesRefund, summarizeOrders, type OrderAction, type OrderFilters } from "@/lib/staff/ops/orders";
 import type { OrdersSummary, StaffOrder } from "@/lib/staff/ops/types";
 import { StockRequestsPanel } from "./StockRequestsPanel";
 import { NewOrder } from "@/components/staff/ops2/NewOrder";
@@ -82,11 +82,19 @@ const ACTION_LABEL: Record<OrderAction, string> = {
  * tabs: the "הזמנות / סטטיסטיקה" switch, shown under the title.
  * canApprove: may this person approve payments (decided by the page, checked by the server).
  */
-export function OrdersView({ me, canApprove, tabs }: { me: ShellEmployee; canApprove: boolean; tabs?: React.ReactNode }) {
+/** What "השבוע" asks to open at: the orders that wait for approval, or the money to send back. */
+export type OrdersShow = "pending" | "refund";
+
+export function OrdersView({ me, canApprove, tabs, show }: { me: ShellEmployee; canApprove: boolean; tabs?: React.ReactNode; show?: OrdersShow }) {
   const [week, setWeek] = React.useState<string | null>(null);
   const url = `/api/staff/orders${week ? `?week=${week}` : ""}`;
   const { data, error, loading, reload, setData } = useOpsData<OrdersResponse>(url, (u) => opsFetch(u));
-  const [filters, setFilters] = React.useState<OrderFilters>({ status: "all", type: "all", fulfillment: "all", query: "" });
+  const [filters, setFilters] = React.useState<OrderFilters>({
+    status: show === "pending" ? "pending_payment" : show ?? "all",
+    type: "all",
+    fulfillment: "all",
+    query: "",
+  });
   const [openId, setOpenId] = React.useState<string | null>(null);
   /** On a phone: the row whose details are open in the list, one at a time. */
   const [rowId, setRowId] = React.useState<string | null>(null);
@@ -97,6 +105,11 @@ export function OrdersView({ me, canApprove, tabs }: { me: ShellEmployee; canApp
   const undo = useUndo();
 
   const orders = React.useMemo(() => (data ? filterOrders(data.orders, filters) : []), [data, filters]);
+  /** The later Fridays follow the chosen status too. */
+  const upcoming = React.useMemo(
+    () => filterOrders(data?.upcoming ?? [], { status: filters.status, type: "all", fulfillment: "all", query: "" }),
+    [data, filters.status],
+  );
   const stallNames = React.useMemo(() => new Map((data?.stalls ?? []).map((s) => [s.id, s.name])), [data]);
   const stallName = (o: StaffOrder) => (o.pickup_stall_id ? stallNames.get(o.pickup_stall_id) ?? null : null);
   const open = data?.orders.find((o) => o.id === openId) ?? data?.upcoming?.find((o) => o.id === openId) ?? null;
@@ -293,6 +306,7 @@ export function OrdersView({ me, canApprove, tabs }: { me: ShellEmployee; canApp
                 {T.status[s]}
               </option>
             ))}
+            <option value="refund">להחזיר כסף</option>
           </NativeSelect>
           <NativeSelect value={filters.type} onChange={(e) => setF("type", e.target.value)} aria-label="סוג הזמנה">
             <option value="all">{OPS.allTypes}</option>
@@ -320,12 +334,12 @@ export function OrdersView({ me, canApprove, tabs }: { me: ShellEmployee; canApp
         </div>
       ) : data ? (
         <div className={cn("space-y-2 transition-opacity", loading && "opacity-60")}>
-          {data.orders.length > 0 && <Statuses summary={data.summary} active={filters.status} onPick={(s) => setF("status", filters.status === s ? "all" : s)} />}
+          {(data.orders.length > 0 || filters.status !== "all") && <Statuses summary={data.summary} refunds={data.orders.filter(owesRefund).length} active={filters.status} onPick={(s) => setF("status", filters.status === s ? "all" : s)} />}
           {data.isCurrentWeek && <StockRequestsPanel />}
 
           {error && <ErrorBlock message={error} onRetry={reload} />}
 
-          {data.orders.length === 0 ? (
+          {orders.length === 0 && filters.status !== "all" && upcoming.length > 0 ? null : data.orders.length === 0 ? (
             <p className="py-10 text-center text-muted-foreground">{OPS.noOrders}</p>
           ) : orders.length === 0 ? (
             <div className="py-8 text-center text-muted-foreground">
@@ -405,21 +419,21 @@ export function OrdersView({ me, canApprove, tabs }: { me: ShellEmployee; canApp
             </>
           )}
 
-          {data.upcoming && data.upcoming.length > 0 && (
+          {upcoming.length > 0 && (
             <Box className="py-0 lg:max-w-3xl">
-              <details className="group" open={data.upcoming.some((o) => o.status === "pending_payment")}>
+              <details className="group" open={upcoming.some((o) => o.status === "pending_payment" || owesRefund(o))}>
                 <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-2 [&::-webkit-details-marker]:hidden">
                   <span className="min-w-0">
-                    לשבועות הבאים · <span className="tabular-nums">{data.upcoming.length}</span>
+                    לשבועות הבאים · <span className="tabular-nums">{upcoming.length}</span>
                   </span>
                   <span className="flex shrink-0 items-center gap-2 text-sm">
-                    {data.upcoming.some((o) => o.status === "pending_payment") && (
-                      <Pill tone="wait">{data.upcoming.filter((o) => o.status === "pending_payment").length} מחכות לאישור</Pill>
+                    {upcoming.some((o) => o.status === "pending_payment") && (
+                      <Pill tone="wait">{upcoming.filter((o) => o.status === "pending_payment").length} מחכות לאישור</Pill>
                     )}
                     <ChevronDown aria-hidden="true" className="size-4 text-muted-foreground transition-transform group-open:rotate-180" />
                   </span>
                 </summary>
-                <div className="border-t border-line">{data.upcoming.map((o) => orderRow(o, true))}</div>
+                <div className="border-t border-line">{upcoming.map((o) => orderRow(o, true))}</div>
               </details>
             </Box>
           )}
@@ -485,10 +499,11 @@ const STATUS_SHORT: [string, string][] = [
 ];
 
 /** How many in each status, as light words one can tap to see only those. Empty ones are left out. */
-function Statuses({ summary, active, onPick }: { summary: OrdersSummary; active: string; onPick: (s: string) => void }) {
+function Statuses({ summary, refunds, active, onPick }: { summary: OrdersSummary; /** How many wait for their money back. */ refunds: number; active: string; onPick: (s: string) => void }) {
   const items: [string, string, number][] = [
     ["all", "הכל", summary.total],
     ...STATUS_SHORT.map(([key, label]): [string, string, number] => [key, label, summary.byStatus[key] ?? 0]).filter(([key, , n]) => n > 0 || active === key),
+    ...(refunds > 0 || active === "refund" ? [["refund", "להחזיר כסף", refunds] as [string, string, number]] : []),
   ];
   return (
     <div role="group" aria-label="סינון לפי סטטוס" className="no-scrollbar -mx-1.5 flex gap-x-1 overflow-x-auto">
@@ -503,7 +518,7 @@ function Statuses({ summary, active, onPick }: { summary: OrdersSummary; active:
             className={cn("inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center px-1.5 text-sm", on ? "font-medium text-foreground" : "text-muted-foreground")}
           >
             <span className={cn("border-b-2 pb-0.5", on ? "border-primary" : "border-transparent")}>
-              {label} <span className={cn("tabular-nums", key === "pending_payment" && n > 0 && "font-medium text-warning-ink")}>{n}</span>
+              {label} <span className={cn("tabular-nums", (key === "pending_payment" || key === "refund") && n > 0 && "font-medium text-warning-ink")}>{n}</span>
             </span>
           </button>
         );
@@ -768,7 +783,7 @@ function Note({ icon: Icon, label, text, clamp }: { icon: typeof Gift; label: st
 
 /** On a phone's row, under the amount: money to send back first, then the status in a word. */
 function RowState({ o, canApprove }: { o: StaffOrder; canApprove: boolean }) {
-  if (o.refund_due !== null && !o.refunded_at) return <Pill tone="warn">להחזיר {ils(o.refund_due)}</Pill>;
+  if (owesRefund(o)) return <Pill tone="warn">להחזיר {ils(o.refund_due)}</Pill>;
   if (o.status === "pending_payment")
     return <span className="text-muted-foreground">{!canApprove ? "מחכה לאישור" : o.payment_method ? PAYMENT_LABELS[o.payment_method] : ""}</span>;
   return <Pill tone={o.status === "approved" || o.status === "completed" ? "ok" : "grey"}>{o.status === "approved" ? "מאושר" : T.status[o.status] ?? o.status}</Pill>;

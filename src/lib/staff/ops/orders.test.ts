@@ -95,6 +95,9 @@ describe("normalise, summarise, filter", () => {
   it("filters by status, type, fulfillment and search", () => {
     const all = { status: "all", type: "all", fulfillment: "all", query: "" };
     expect(filterOrders(orders, { ...all, status: "approved" }).map((o) => o.id)).toEqual(["2", "4"]);
+    const owed = { ...orders[0], refund_due: 50, refunded_at: null };
+    const back = { ...orders[1], refund_due: 50, refunded_at: "2026-12-01T10:00:00Z" };
+    expect(filterOrders([owed, back], { ...all, status: "refund" })).toEqual([owed]);
     expect(filterOrders(orders, { ...all, type: "stall" }).map((o) => o.id)).toEqual(["3"]);
     expect(filterOrders(orders, { ...all, fulfillment: "delivery" }).map((o) => o.id)).toEqual(["1"]);
     expect(filterOrders(orders, { ...all, query: "רות" }).map((o) => o.id)).toEqual(["2"]);

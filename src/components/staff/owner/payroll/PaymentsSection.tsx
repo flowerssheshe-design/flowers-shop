@@ -19,11 +19,11 @@ import { FoldRow, Head, Lead, SOFT_FIELD, shekels } from "./FlowParts";
  * "שולם". A row opens to what the pay is made of, another amount, one-off
  * items and moving money.
  */
-export function PaymentsSection({ data, onChanged }: { data: PayrollResponse; onChanged: () => void }) {
+export function PaymentsSection({ data, startWeek, onChanged }: { data: PayrollResponse; /** Open at this week, when it is in the list. */ startWeek?: string; onChanged: () => void }) {
   const view = data.payments;
   const people = data.employees.map((e) => ({ id: e.id, name: e.full_name, payout: e.payout ?? null }));
   // The first week with something to pay. It stays after the last person in it is paid, so the undo is still there.
-  const [weekStart, setWeekStart] = React.useState<string | null>(() => view?.weeks.find((w) => w.left > 0)?.weekStart ?? null);
+  const [weekStart, setWeekStart] = React.useState<string | null>(() => (view?.weeks.find((w) => w.weekStart === startWeek) ?? view?.weeks.find((w) => w.left > 0))?.weekStart ?? null);
 
   if (!view) return <Warn>כדי לרשום תשלומים צריך להריץ את מיגרציה 046.</Warn>;
   const week = view.weeks.find((w) => w.weekStart === weekStart) ?? view.weeks.find((w) => w.left > 0) ?? view.weeks[0] ?? null;

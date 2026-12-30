@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { stallsOdd, supplierOdd, weekPhase } from "./week-now";
+import { payToSend, stallsOdd, supplierOdd, weekPhase } from "./week-now";
 
 const line = (title: string, ordered: number, received: number | null, unit_cost: number | null = 20) => ({ product_id: title, title, ordered, received, unit_cost });
 const stall = (name: string, over: Partial<Parameters<typeof stallsOdd>[0][number]> = {}) => ({ id: name, name, opened: true, start: "09:00", cashGap: null, ...over });
@@ -39,4 +39,19 @@ describe("what is out of the ordinary at the stalls", () => {
     const many = stallsOdd(Array.from({ length: 20 }, (_, i) => stall(`דוכן ${i}`, { cashGap: 5, out: ["ורדים", "חמניות"] })), "12:00");
     expect(many.map((o) => [o.title, o.lines?.length])).toEqual([["הקופה לא מתאימה ב-20 דוכנים", 20], ["נגמרו זרים ב-20 דוכנים", 20]]);
   });
+});
+
+it("the pay to send is of the last Friday, only from the day after it, and until it is paid", () => {
+  const weeks = [
+    { weekStart: "2026-12-27", left: 550 },
+    { weekStart: "2026-12-20", left: 0 },
+    { weekStart: "2026-12-06", left: 50 },
+  ];
+  // Before Friday and on it: last Friday was paid, and a leftover of an older week is not a task.
+  expect(payToSend(weeks, "2026-12-30")).toBeNull();
+  expect(payToSend(weeks, "2027-01-01")).toBeNull();
+  expect(payToSend(weeks, "2027-01-02")?.left).toBe(550);
+  // The next week too, as long as it was not all paid.
+  expect(payToSend([{ weekStart: "2027-01-03", left: 300 }, ...weeks], "2027-01-05")?.weekStart).toBe("2026-12-27");
+  expect(payToSend([], "2027-01-05")).toBeNull();
 });

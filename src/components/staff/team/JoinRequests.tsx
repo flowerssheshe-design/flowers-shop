@@ -34,11 +34,9 @@ type Approved = { app: ApplicationView; result: ApproveResult };
 /** `onApproved`: someone joined the team, so the page's own list should load again. */
 export const useApplications = () => useStaffJson<ApplicationsResponse>(API);
 
-/** `source`: only the sign-ups, inside a row that has the heading itself ("לטפל" of "השבוע"). */
-export function JoinRequests({ onApproved, source }: { onApproved?: () => void; source?: ReturnType<typeof useApplications> }) {
+export function JoinRequests({ onApproved }: { onApproved?: () => void }) {
   const { toast } = useToast();
-  const own = useStaffJson<ApplicationsResponse>(source ? null : API);
-  const { data, setData, error, reload } = source ?? own;
+  const { data, setData, error, reload } = useApplications();
   const [approved, setApproved] = React.useState<Approved[]>([]);
   const [open, setOpen] = React.useState<string | null>(null);
 
@@ -58,8 +56,8 @@ export function JoinRequests({ onApproved, source }: { onApproved?: () => void; 
   }
 
   return (
-    <Box className={source ? "rounded-none border-0 bg-transparent p-0" : "py-1"}>
-      {!source && <div className="flex min-h-12 items-center justify-between gap-2">
+    <Box className="py-1">
+      <div className="flex min-h-12 items-center justify-between gap-2">
         <span className="flex min-w-0 items-center gap-2">
           <b className="font-medium">רוצים לעבוד</b>
           {list.length > 0 ? <Pill tone="wait">{list.length}</Pill> : data && <Muted>אין חדשים</Muted>}
@@ -78,7 +76,7 @@ export function JoinRequests({ onApproved, source }: { onApproved?: () => void; 
             <MessageCircle className="h-5 w-5" aria-hidden="true" />
           </a>
         </span>
-      </div>}
+      </div>
       {error && (
         <div className="flex items-center justify-between gap-2 border-t border-line">
           <Warn>{error}</Warn>

@@ -1,8 +1,8 @@
 // The owner's "השבוע" (owner, 2026-12-30): which part of the week it is, who is
-// still missing on Friday, and the place to offer someone who asked to work. Pure.
+// still missing on Friday, and who asked to work and waits for an answer. Pure.
 
 import { addDays } from "@/lib/staff/week";
-import { placesFor, type Asker } from "@/lib/staff/work/friday-requests";
+import type { Asker } from "@/lib/staff/work/friday-requests";
 import { lineTotal } from "./unit-cost";
 import type { WeekPlan } from "./week-plan-types";
 import { viewPlan, type SlotView } from "./week-plan-view";
@@ -15,6 +15,16 @@ export function weekPhase(weekStart: string, today: string): WeekPhase {
 }
 
 export const daysTo = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
+
+/**
+ * The pay to transfer: of the last Friday that is over, from the day after it
+ * until all of it is paid (owner, 2026-12-30). A small leftover of an older week
+ * is not a task; the pay page shows it at its week.
+ */
+export function payToSend(weeks: readonly { weekStart: string; left: number }[], today: string): { weekStart: string; left: number } | null {
+  const over = weeks.filter((w) => addDays(w.weekStart, 5) < today).sort((a, b) => b.weekStart.localeCompare(a.weekStart))[0];
+  return over && over.left > 0 ? over : null;
+}
 
 /** From this many days before Friday an empty place is something to handle; earlier it is only a number. */
 export const STAFF_SOON_DAYS = 2;
@@ -41,26 +51,10 @@ export function staffing(plan: WeekPlan): { places: number; filled: number; miss
   return { places, filled: places - missing.length, missing };
 }
 
-export type Offered = { asker: Asker; /** The missing place to fill with one tap. */ best: SlotView | null; /** Every other empty place they asked for. */ others: SlotView[] };
-
-/** Who asked to work and still waits for an answer, first come first, each with the places left for them. */
-export function offered(plan: WeekPlan, askers: readonly Asker[]): Offered[] {
-  const slots = viewPlan(plan, {}, false).slots;
-  const placed = new Set(slots.flatMap((s) => (s.employeeId ? [s.employeeId] : [])));
-  const missing = new Set(staffing(plan).missing.map((s) => s.slot.key));
-  const known = new Set(plan.people.map((p) => p.id));
-  return askers
-    .filter((a) => !a.declined && !placed.has(a.id))
-    .map((asker) => {
-      const free = known.has(asker.id)
-        ? placesFor(
-            asker,
-            slots.map((s) => ({ kind: s.slot.kind, employeeId: s.employeeId, view: s })),
-          ).map((x) => x.view)
-        : [];
-      const best = free.find((s) => missing.has(s.slot.key)) ?? null;
-      return { asker, best, others: free.filter((s) => s !== best) };
-    });
+/** Who asked to work and still waits for an answer, first come first. */
+export function stillAsking(plan: WeekPlan, askers: readonly Asker[]): Asker[] {
+  const placed = new Set(viewPlan(plan, {}, false).slots.flatMap((s) => (s.employeeId ? [s.employeeId] : [])));
+  return askers.filter((a) => !a.declined && !placed.has(a.id));
 }
 
 // ---------- What is out of the ordinary ----------

@@ -2,10 +2,12 @@
 
 // The owner's "השבוע" (owner, 2026-12-30): the same page all week. Before Friday
 // what is ready, on Friday how it goes, and after it how it went. What waits for
-// the owner is on top; every subject is one line that opens in place.
+// the owner is on top, each leading to where it is done; every subject is one
+// line that opens in place.
 
 import * as React from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import Link from "next/link";
+import { ChevronLeft, ChevronRight, Store } from "lucide-react";
 import { StaffPageHeader } from "@/components/staff/StaffShell";
 import { IconButton } from "@/components/staff/ui/IconButton";
 import { Box, ils } from "@/components/staff/ui/kit";
@@ -17,7 +19,7 @@ import type { PaymentsView } from "@/lib/staff/owner/payments";
 import type { SummaryResponse } from "@/lib/staff/owner/week-summary-server";
 import type { WeekPlan } from "@/lib/staff/owner/week-plan-types";
 import { compareClosings } from "@/lib/staff/owner/closing-compare";
-import { STAFF_SOON_DAYS, SUPPLIER_SOON_HOURS, daysTo, staffing, stallsOdd, weekPhase, type Odd } from "@/lib/staff/owner/week-now";
+import { STAFF_SOON_DAYS, SUPPLIER_SOON_HOURS, daysTo, payToSend, staffing, stallsOdd, weekPhase, type Odd } from "@/lib/staff/owner/week-now";
 import type { WorkRequestsResponse } from "@/lib/staff/work/friday-requests";
 import { addDays } from "@/lib/staff/week";
 import { FridayLive } from "./FridayLive";
@@ -58,6 +60,13 @@ export function OwnerWeek({ week: current, today }: { week: string; today: strin
           <IconButton label="השבוע הבא" onClick={go(7)} disabled={week >= current} className="hover:bg-accent disabled:opacity-30">
             <ChevronLeft className="size-5" aria-hidden="true" />
           </IconButton>
+          {/* Statistics and management of the stalls: always here, in every part of the week. */}
+          <Link href="/staff/summary/stalls" className="ms-auto inline-flex min-h-11 items-center active:opacity-70">
+            <span className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-secondary px-3.5 text-[15px]">
+              <Store className="size-4" aria-hidden="true" />
+              דוכנים
+            </span>
+          </Link>
         </div>
         {week === current ? <ThisWeek week={week} today={today} onSplit={() => setSplitting(true)} onLastWeek={go(-7)} /> : <WeekRecap key={week} week={week} />}
       </div>
@@ -74,28 +83,24 @@ function ThisWeek({ week, today, onSplit, onLastWeek }: { week: string; today: s
   const applications = useApplications();
   const pay = useJson<{ payments: PaymentsView | null }>("/api/staff/payroll");
 
-  // What was not transferred yet of every Friday that is over.
-  const owed = (pay.data?.payments?.weeks ?? []).filter((w) => addDays(w.weekStart, 5) < today).reduce((n, w) => n + w.left, 0);
-  const todos: Todo[] = owed > 0 ? [{ key: "pay", title: "להעביר שכר", href: "/staff/payroll", end: ils(owed) }] : [];
+  const owed = payToSend(pay.data?.payments?.weeks ?? [], today);
+  const todos: Todo[] = owed ? [{ key: "pay", title: `להעביר שכר של שישי ${short(addDays(owed.weekStart, 5))}`, href: `/staff/payroll?show=pay&week=${owed.weekStart}`, end: ils(owed.left) }] : [];
   if (plan.data && phase === "before" && daysTo(today, friday) <= STAFF_SOON_DAYS) {
     const { missing } = staffing(plan.data);
     if (missing.length > 0)
       todos.unshift({
         key: "staff",
         title: missing.length === 1 ? "חסר עובד" : "חסרים עובדים",
-        href: "/staff/payroll",
+        href: "/staff/payroll?show=missing",
         end: missing.length === 1 ? missing[0].slot.label : `${missing.length} מקומות`,
       });
   }
   const handle = (more: Todo[] = []) => (
     <ToHandle
       orders={orders.data}
-      reloadOrders={orders.reload}
       plan={phase === "after" ? null : plan.data}
-      onPlan={plan.setData}
       requests={requests.data}
-      reloadRequests={requests.reload}
-      applications={applications}
+      joining={applications.data?.applications.length ?? 0}
       todos={[...more, ...todos]}
     />
   );

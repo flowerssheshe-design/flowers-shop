@@ -19,6 +19,8 @@ import { PaymentsSection } from "./PaymentsSection";
 import { WeekPlanSection } from "./WeekPlanSection";
 
 type Tab = "week" | "pay" | "rates" | "paid";
+/** Where to open: "לשלם", the first empty place of the week, or who asked to work. */
+export type PayrollShow = "pay" | "missing" | "askers";
 
 const PARTS = [
   { key: "week", label: "ניהול השבוע", Icon: CalendarDays },
@@ -33,10 +35,10 @@ const PARTS = [
  * (with adding a bonus), "קביעת שכר", and "שולם עד עכשיו" with the bonuses and
  * extras in it.
  */
-export function PayrollView({ inMoney }: { inMoney?: boolean }) {
+export function PayrollView({ inMoney, show, payWeek }: { inMoney?: boolean; show?: PayrollShow; /** The week "לשלם" opens at. */ payWeek?: string }) {
   const { data, error, loading, reload } = useStaffJson<PayrollResponse>("/api/staff/payroll");
   const { toast } = useToast();
-  const [tab, setTab] = React.useState<Tab>("week");
+  const [tab, setTab] = React.useState<Tab>(show === "pay" ? "pay" : "week");
   const [adding, setAdding] = React.useState(false);
   const changed = () => void reload();
   const left = data?.payments?.weeks.reduce((a, w) => a + w.left, 0) ?? 0;
@@ -78,7 +80,7 @@ export function PayrollView({ inMoney }: { inMoney?: boolean }) {
       {data && !data.ready && <Warn className="pb-2.5">{P.notReady}</Warn>}
       {/* Its own request, and always mounted: what was typed there stays while looking at another part. */}
       <div className={tab === "week" ? undefined : "hidden"}>
-        <WeekPlanSection active={tab === "week"} onSaved={changed} />
+        <WeekPlanSection active={tab === "week"} onSaved={changed} show={show === "pay" ? undefined : show} />
       </div>
       <div className="flex flex-col gap-2.5 lg:max-w-3xl">
         {tab === "week" ? null : loading && !data ? (
@@ -88,7 +90,7 @@ export function PayrollView({ inMoney }: { inMoney?: boolean }) {
         ) : data ? (
           tab === "pay" ? (
             <>
-              <PaymentsSection data={data} onChanged={changed} />
+              <PaymentsSection data={data} startWeek={payWeek} onChanged={changed} />
               <button
                 type="button"
                 onClick={() => setAdding(true)}
